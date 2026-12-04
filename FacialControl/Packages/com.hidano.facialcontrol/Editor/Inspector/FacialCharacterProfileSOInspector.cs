@@ -116,6 +116,7 @@ namespace Hidano.FacialControl.Editor.Inspector
         public const string GazeConfigLookDownAngleFieldName = "gaze-config-look-down-angle";
         public const string GazeConfigOuterYawAngleFieldName = "gaze-config-outer-yaw-angle";
         public const string GazeConfigInnerYawAngleFieldName = "gaze-config-inner-yaw-angle";
+        public const string GazeExpressionBiasFoldoutName = "gaze-expression-bias-foldout";
 
         // ====================================================================
         // 共通スタイル定数
@@ -1188,6 +1189,8 @@ namespace Hidano.FacialControl.Editor.Inspector
             if (_expressionsProperty == null) return;
 
             serializedObject.Update();
+            // 目線バイアスの欄は表情ごとに並ぶので、表情の追加・削除・改名に合わせて作り直す。
+            RebuildGazeExpressionBiasFoldout(_rootElement?.Q<Foldout>(GazeExpressionBiasFoldoutName));
             if (_expressionsProperty.arraySize == 0)
             {
                 var empty = new Label("No Expressions.");
@@ -1282,6 +1285,109 @@ namespace Hidano.FacialControl.Editor.Inspector
             UpdateGazeChannelBoneResolutionHelp(help, channel);
             help.TrackPropertyValue(channel.FindPropertyRelative("leftEyeBonePath"), _ => UpdateGazeChannelBoneResolutionHelp(help, channel));
             help.TrackPropertyValue(channel.FindPropertyRelative("rightEyeBonePath"), _ => UpdateGazeChannelBoneResolutionHelp(help, channel));
+
+            var biasFoldout = new Foldout
+            {
+                text = "目線を下げる表情",
+                value = false,
+                name = GazeExpressionBiasFoldoutName,
+                tooltip = "表情が効いている間、その適用度 × 下げる量だけ目線の入力 (上下 -1..1) を下げてから角度に変換します。"
+                    + " 0 の表情は使いません。目線の入力が無いときも正面から下げます。下げた値は OSC でも送ります。",
+            };
+            container.Add(biasFoldout);
+            RebuildGazeExpressionBiasFoldout(biasFoldout);
+        }
+
+        /// <summary>
+        /// 目線バイアス (HID-532) の編集欄。表情ごとに「下げる量」(0..1) のスライダーを並べ、0 より大きい表情を
+        /// 既定チャネルの <c>expressionBiases</c> に入れる (0 にすると取り除く)。
+        /// </summary>
+        private void RebuildGazeExpressionBiasFoldout(Foldout foldout)
+        {
+            if (foldout == null || _gazeChannelsProperty == null || _expressionsProperty == null) return;
+            foldout.Clear();
+            if (_gazeChannelsProperty.arraySize == 0) return;
+
+            var listProp = _gazeChannelsProperty.GetArrayElementAtIndex(0).FindPropertyRelative("expressionBiases");
+            if (listProp == null) return;
+
+            int onCount = 0;
+            for (int i = 0; i < _expressionsProperty.arraySize; i++)
+            {
+                var expression = _expressionsProperty.GetArrayElementAtIndex(i);
+                string id = expression.FindPropertyRelative("id")?.stringValue;
+                if (string.IsNullOrEmpty(id)) continue;
+
+                string displayName = expression.FindPropertyRelative("name")?.stringValue;
+                float amount = FindGazeBiasAmount(listProp, id);
+                if (amount > 0f) onCount++;
+
+                var slider = new Slider(string.IsNullOrEmpty(displayName) ? ExpressionRowNameHeaderEmptyText : displayName, 0f, 1f)
+                {
+                    showInputField = true,
+                    tooltip = id,
+                };
+                slider.SetValueWithoutNotify(amount);
+                string capturedId = id;
+                slider.RegisterValueChangedCallback(evt =>
+                {
+                    serializedObject.Update();
+                    if (_gazeChannelsProperty.arraySize == 0) return;
+                    var p = _gazeChannelsProperty.GetArrayElementAtIndex(0).FindPropertyRelative("expressionBiases");
+                    if (p == null) return;
+                    SetGazeBiasAmount(p, capturedId, Mathf.Clamp01(evt.newValue));
+                    serializedObject.ApplyModifiedProperties();
+                });
+                foldout.Add(slider);
+            }
+
+            foldout.text = onCount > 0 ? $"目線を下げる表情 ({onCount})" : "目線を下げる表情";
+        }
+
+        private static float FindGazeBiasAmount(SerializedProperty listProp, string expressionId)
+        {
+            for (int i = 0; i < listProp.arraySize; i++)
+            {
+                var entry = listProp.GetArrayElementAtIndex(i);
+                if (string.Equals(entry.FindPropertyRelative("expressionId")?.stringValue, expressionId, StringComparison.Ordinal))
+                {
+                    return entry.FindPropertyRelative("amount")?.floatValue ?? 0f;
+                }
+            }
+            return 0f;
+        }
+
+        // amount > 0 なら expressionId の項目を作る / 更新する。0 なら取り除く。同じ id の項目は 1 つにまとめる。
+        private static void SetGazeBiasAmount(SerializedProperty listProp, string expressionId, float amount)
+        {
+            bool written = false;
+            for (int i = listProp.arraySize - 1; i >= 0; i--)
+            {
+                var entry = listProp.GetArrayElementAtIndex(i);
+                if (!string.Equals(entry.FindPropertyRelative("expressionId")?.stringValue, expressionId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (amount > 0f && !written)
+                {
+                    entry.FindPropertyRelative("amount").floatValue = amount;
+                    written = true;
+                }
+                else
+                {
+                    listProp.DeleteArrayElementAtIndex(i);
+                }
+            }
+
+            if (amount > 0f && !written)
+            {
+                int index = listProp.arraySize;
+                listProp.InsertArrayElementAtIndex(index);
+                var entry = listProp.GetArrayElementAtIndex(index);
+                entry.FindPropertyRelative("expressionId").stringValue = expressionId;
+                entry.FindPropertyRelative("amount").floatValue = amount;
+            }
         }
 
         private void UpdateGazeChannelBoneResolutionHelp(HelpBox help, SerializedProperty channel)

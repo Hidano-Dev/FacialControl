@@ -15,7 +15,7 @@ namespace Hidano.FacialControl.Application.UseCases
     /// <see cref="IInputSource"/> アダプタとして供給する。公開 API シグネチャは非破壊に維持する
     /// 。
     /// </summary>
-    public class LayerUseCase : IDisposable, IWeightInjectionGate, IExpressionWeightReader
+    public class LayerUseCase : IDisposable, IWeightInjectionGate, IExpressionWeightReader, IExpressionWeightSource
     {
         private static readonly List<Expression> EmptyExpressionList = new List<Expression>(0);
 

@@ -77,6 +77,95 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Bone
         }
 
         [Test]
+        public void Apply_BiasedExpressionWeighted_LowersGazeInput()
+        {
+            var channel = MakeBiasedChannel(lookDownAngle: 10f, amount: 0.5f);
+            var source = new FixedGazeSource(0f, 0.2f);
+
+            using (var provider = new GazeBonePoseProvider(
+                CreateResolver(_leftEye, _rightEye),
+                new[] { new GazeBoneBinding(channel, source, source) },
+                new FixedWeights("blink", 1f)))
+            {
+                provider.Apply();
+
+                // y = 0.2 - 1 × 0.5 = -0.3 → 下方向 0.3 × 10 度 (コード側の符号反転で +3 度)。
+                AssertRotation(Quaternion.AngleAxis(3f, Vector3.right), _leftEye.localRotation);
+                AssertRotation(Quaternion.AngleAxis(3f, Vector3.right), _rightEye.localRotation);
+            }
+        }
+
+        [Test]
+        public void Apply_NoGazeInputWithBias_LowersFromCenter()
+        {
+            var channel = MakeBiasedChannel(lookDownAngle: 10f, amount: 0.5f);
+            var source = new InvalidGazeSource();
+
+            using (var provider = new GazeBonePoseProvider(
+                CreateResolver(_leftEye, _rightEye),
+                new[] { new GazeBoneBinding(channel, source, source) },
+                new FixedWeights("blink", 0.6f)))
+            {
+                provider.Apply();
+
+                // 入力が無くても y = 0 から 0.6 × 0.5 = 0.3 だけ下げる。
+                AssertRotation(Quaternion.AngleAxis(3f, Vector3.right), _leftEye.localRotation);
+            }
+        }
+
+        [Test]
+        public void Apply_NoGazeSourceWithBias_StillDrivesEyes()
+        {
+            var channel = MakeBiasedChannel(lookDownAngle: 10f, amount: 0.5f);
+
+            using (var provider = new GazeBonePoseProvider(
+                CreateResolver(_leftEye, _rightEye),
+                new[] { new GazeBoneBinding(channel, null, null) },
+                new FixedWeights("blink", 1f)))
+            {
+                provider.Apply();
+
+                AssertRotation(Quaternion.AngleAxis(5f, Vector3.right), _leftEye.localRotation);
+                AssertRotation(Quaternion.AngleAxis(5f, Vector3.right), _rightEye.localRotation);
+            }
+        }
+
+        [Test]
+        public void Constructor_NoGazeSourceWithoutBias_DoesNotDriveEyes()
+        {
+            var original = Quaternion.Euler(3f, 4f, 5f);
+            _leftEye.localRotation = original;
+            var channel = new GazeChannel { id = "gaze" };
+
+            using (var provider = new GazeBonePoseProvider(
+                CreateResolver(_leftEye, _rightEye),
+                new[] { new GazeBoneBinding(channel, null, null) },
+                new FixedWeights("blink", 1f)))
+            {
+                provider.Apply();
+
+                AssertRotation(original, _leftEye.localRotation);
+            }
+        }
+
+        [Test]
+        public void Apply_NoGazeInputWithoutBias_KeepsRest()
+        {
+            var rest = Quaternion.Euler(0f, 20f, 0f);
+            _leftEye.localRotation = rest;
+            var channel = new GazeChannel { id = "gaze", leftEyeBonePath = "LeftEye" };
+            var source = new InvalidGazeSource();
+
+            using (var provider = CreateProvider(channel, source, CreateResolver(null, null)))
+            {
+                _leftEye.localRotation = Quaternion.Euler(10f, 0f, 0f);
+                provider.Apply();
+
+                AssertRotation(rest, _leftEye.localRotation);
+            }
+        }
+
+        [Test]
         public void Apply_JointName_DrivesNamedBoneInsteadOfAvatarEye()
         {
             var customEye = MakeChild("CustomEye", _head);
@@ -234,6 +323,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Bone
                 new[] { new GazeBoneBinding(channel, source, source) });
         }
 
+        private static GazeChannel MakeBiasedChannel(float lookDownAngle, float amount)
+        {
+            var channel = new GazeChannel { id = "gaze", lookDownAngle = lookDownAngle };
+            channel.expressionBiases.Add(new GazeExpressionBiasEntry { expressionId = "blink", amount = amount });
+            return channel;
+        }
+
         private static Transform MakeChild(string name, Transform parent)
         {
             var go = new GameObject(name);
@@ -251,6 +347,30 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Bone
         {
             Assert.That((expected - actual).magnitude, Is.LessThan(1e-4f),
                 $"expected {expected} but was {actual}");
+        }
+
+        private sealed class FixedWeights : IExpressionWeightSource
+        {
+            private readonly string _id;
+            private readonly float _weight;
+            public FixedWeights(string id, float weight) { _id = id; _weight = weight; }
+            public bool TryGetExpressionWeight(string expressionId, out float weight)
+            {
+                weight = expressionId == _id ? _weight : 0f;
+                return expressionId == _id;
+            }
+        }
+
+        private sealed class InvalidGazeSource : IAnalogInputSource
+        {
+            public string Id => "test:gaze";
+            public InputSourceType Type => InputSourceType.ValueProvider;
+            public bool IsValid => false;
+            public int AxisCount => 2;
+            public void Tick(float deltaTime) { }
+            public bool TryReadScalar(out float value) { value = 0f; return false; }
+            public bool TryReadVector2(out float x, out float y) { x = 0f; y = 0f; return false; }
+            public bool TryReadAxes(Span<float> output) { return false; }
         }
 
         private sealed class FixedGazeSource : IAnalogInputSource

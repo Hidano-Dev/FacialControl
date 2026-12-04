@@ -78,6 +78,9 @@
 | `id` | string | チャネル id。先頭は常に `gaze` |
 | `leftEyeBonePath` / `rightEyeBonePath` | string | 目のジョイント名（任意）。名前で GameObject を探し、完全一致を優先する（無ければ名前を含む最初のものを警告付きで使う）。`/` を含む値（旧データの path）は末尾のセグメントを名前として扱う。省略・空文字なら実行時に Humanoid の `LeftEye` / `RightEye` を使う |
 | `lookUpAngle` / `lookDownAngle` / `outerYawAngle` / `innerYawAngle` | float | 可動角（度）。既定 15 / 9 / 15 / 18 |
+| `expressionBiases` | array | 目線バイアス（任意。省略時は空）。各要素は `{ "expressionId": string, "amount": float (0..1) }` |
+
+`expressionBiases` を持つチャネルは、目線の入力 y（-1..1）から「各 Expression の適用度 × `amount`」の合計を引き、-1..1 に収めてから角度に変換する。目線の入力が無いときも y = 0 から下げる。下げた値は目線ボーンと OSC 送信の両方に使う（受信側では Expression が動かず適用度が 0 なので、受け取った値がそのまま使われる）。適用度は Normal / Analog の入力源から読む（`FacialController.TryGetExpressionWeight`）。
 
 入力源 id の規約は `{slug}:{channelId}` または `{slug}:{channelId}.left` / `.right`。入力源は規約 id だけで解決し、どの binding の目線入力にも可動角が効く。目の初期回転・yaw / pitch 軸は実行時に元のアセットデータ（Avatar の skeleton → バインドポーズ）から求める。
 
@@ -142,7 +145,8 @@
                 "id": "gaze",
                 "leftEyeBonePath": "Armature/Hips/Spine/Chest/Neck/Head/LeftEye",
                 "rightEyeBonePath": "Armature/Hips/Spine/Chest/Neck/Head/RightEye",
-                "lookUpAngle": 15, "lookDownAngle": 9, "outerYawAngle": 15, "innerYawAngle": 18
+                "lookUpAngle": 15, "lookDownAngle": 9, "outerYawAngle": 15, "innerYawAngle": 18,
+                "expressionBiases": [{ "expressionId": "smile", "amount": 0.2 }]
             }
         ]
     }

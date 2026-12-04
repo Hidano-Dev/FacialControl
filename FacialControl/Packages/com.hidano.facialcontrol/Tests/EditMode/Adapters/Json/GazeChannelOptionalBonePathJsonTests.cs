@@ -71,5 +71,46 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             Assert.That(channels[1].leftEyeBonePath, Is.Empty);
             Assert.That(channels[1].rightEyeBonePath, Is.EqualTo("Head/RightEye"));
         }
+
+        [Test]
+        public void ToGazeChannels_ExpressionBiasesOmittedInJson_ReturnsEmptyList()
+        {
+            var json = @"{
+                ""schemaVersion"": ""1.0"",
+                ""layers"": [],
+                ""expressions"": [],
+                ""rendererPaths"": [],
+                ""gaze"": { ""channels"": [ { ""id"": ""gaze"" } ] }
+            }";
+
+            var channels = FacialCharacterProfileConverter.ToGazeChannels(_parser.ParseProfileSnapshotV2(json));
+
+            Assert.That(channels[0].expressionBiases, Is.Not.Null.And.Empty);
+        }
+
+        [Test]
+        public void SerializeParse_ExpressionBiases_ArePreserved()
+        {
+            var channel = new GazeChannel { id = "gaze" };
+            channel.expressionBiases.Add(new GazeExpressionBiasEntry { expressionId = "まばたき", amount = 0.25f });
+            channel.expressionBiases.Add(new GazeExpressionBiasEntry { expressionId = "smile", amount = 0.5f });
+            var dto = new ProfileSnapshotDto
+            {
+                schemaVersion = SystemTextJsonParser.SchemaVersionV2,
+                layers = new List<LayerDefinitionDto>(),
+                expressions = new List<ExpressionDto>(),
+                rendererPaths = new List<string>(),
+                gaze = new GazeSectionDto { channels = FacialCharacterProfileConverter.ToGazeChannelDtos(new List<GazeChannel> { channel }) },
+            };
+
+            string json = _parser.SerializeProfileSnapshot(dto);
+            var channels = FacialCharacterProfileConverter.ToGazeChannels(_parser.ParseProfileSnapshotV2(json));
+
+            Assert.That(channels[0].expressionBiases, Has.Count.EqualTo(2));
+            Assert.That(channels[0].expressionBiases[0].expressionId, Is.EqualTo("まばたき"));
+            Assert.That(channels[0].expressionBiases[0].amount, Is.EqualTo(0.25f));
+            Assert.That(channels[0].expressionBiases[1].expressionId, Is.EqualTo("smile"));
+            Assert.That(channels[0].expressionBiases[1].amount, Is.EqualTo(0.5f));
+        }
     }
 }

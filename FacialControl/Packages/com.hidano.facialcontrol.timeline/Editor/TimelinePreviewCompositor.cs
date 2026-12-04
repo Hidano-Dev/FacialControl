@@ -79,6 +79,9 @@ namespace Hidano.FacialControl.Timeline.Editor
         private string[] _blendShapeNames = Array.Empty<string>();
         private bool _disposed;
 
+        // 直前に合成した時刻（目線バイアスが同じ時刻の Expression 適用度を読むため。未合成は NaN）。
+        private double _lastEvaluatedTime = double.NaN;
+
         /// <param name="controller">描画先の FacialController（renderer と BlendShape 名の取得元）。</param>
         /// <param name="profileAsset">Profile SO（GazeChannels と Profile 内容ハッシュの照合に使う）。</param>
         /// <param name="profile"><see cref="TimelineProfileSource.Resolve"/> で解決した Profile（Bake / Runtime と同じ読込経路）。</param>
@@ -251,6 +254,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             _layerUseCase.UpdateWeights(0f);
+            _lastEvaluatedTime = timeSeconds;
             output = _layerUseCase.BlendedOutputSpan;
             return true;
         }
@@ -319,15 +323,26 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// <summary>
         /// <see cref="ResolveGazeTargets"/> で解決した目ボーン 1 本の、指定時刻の localRotation（<see cref="EvaluateGaze"/> が書く値）。
         /// </summary>
+        /// <remarks>
+        /// 目線バイアス（<see cref="GazeChannel.expressionBiases"/>。HID-532）は Play と同じく、同じ時刻の Expression の適用度で
+        /// 入力 y を下げてから角度に変換する。直前に合成した時刻と違えば、その時刻で合成し直して適用度を求める。
+        /// </remarks>
         public Quaternion ComputeGazeRotation(
             double timeSeconds,
             FacialTimelinePreviewEyeTarget target,
             IReadOnlyList<GazeChannel> gazeChannels)
         {
             _gazeTracks[target.SourceIndex].Evaluate(timeSeconds, out float x, out float y);
+            GazeChannel channel = gazeChannels[target.ChannelIndex];
+            if (GazeExpressionBias.HasEntries(channel)
+                && (_lastEvaluatedTime == timeSeconds || TryEvaluateOutput(timeSeconds, out _)))
+            {
+                y = GazeExpressionBias.ApplyToY(channel, _layerUseCase, y);
+            }
+
             return FacialTimelinePreviewGazeTargets.ComputeLocalRotation(
                 target,
-                gazeChannels[target.ChannelIndex],
+                channel,
                 x,
                 y);
         }

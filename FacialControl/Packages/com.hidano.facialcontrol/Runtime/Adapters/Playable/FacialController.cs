@@ -25,7 +25,7 @@ namespace Hidano.FacialControl.Adapters.Playable
     /// </summary>
     [RequireComponent(typeof(Animator))]
     [AddComponentMenu("FacialControl/Facial Controller")]
-    public class FacialController : MonoBehaviour, IBonePoseProvider, IBonePoseSource
+    public class FacialController : MonoBehaviour, IBonePoseProvider, IBonePoseSource, IExpressionWeightSource
     {
         /// <summary>
         /// 同一 SkinnedMeshRenderer の重複制御を検出したときに出すログの共通接頭辞。
@@ -594,18 +594,25 @@ namespace Hidano.FacialControl.Adapters.Playable
                 return false;
             }
 
-            if (!GazeChannelResolver.TryResolve(
+            // 目線バイアス (HID-532) を持つ channel は、目線の入力が無くても y = 0 からバイアス分を下げた値を送る
+            // (目線ボーンと同じ値。受信側では Expression が動かず適用度 0 なので、受け取った値がそのまま使われる)。
+            bool hasBias = GazeExpressionBias.HasEntries(channel);
+            float x = 0f;
+            float y = 0f;
+            bool hasInput = GazeChannelResolver.TryResolve(
                     channel,
                     _inputSourceRegistry,
-                    out ResolvedGazeInputSources sources))
+                    out ResolvedGazeInputSources sources)
+                && (GazeInputReader.TryReadXY(sources.LeftSource, out x, out y)
+                    || GazeInputReader.TryReadXY(sources.RightSource, out x, out y));
+            if (!hasInput && !hasBias)
             {
                 return false;
             }
 
-            if (!GazeInputReader.TryReadXY(sources.LeftSource, out float x, out float y)
-                && !GazeInputReader.TryReadXY(sources.RightSource, out x, out y))
+            if (hasBias)
             {
-                return false;
+                y = GazeExpressionBias.ApplyToY(channel, this, y);
             }
 
             snapshot = new GazeSnapshot(channel.id, x, y);
@@ -756,6 +763,12 @@ namespace Hidano.FacialControl.Adapters.Playable
                         _inputSourceRegistry,
                         out ResolvedGazeInputSources resolved))
                 {
+                    // 目線の入力源が無くても、目線バイアス (HID-532) を持つ channel は y = 0 からバイアス分だけ下げる。
+                    if (GazeExpressionBias.HasEntries(channel))
+                    {
+                        gazeBoneBindings.Add(new GazeBoneBinding(channel, null, null));
+                    }
+
                     continue;
                 }
 
@@ -767,7 +780,7 @@ namespace Hidano.FacialControl.Adapters.Playable
                 return;
             }
 
-            _gazeBoneProvider = new GazeBonePoseProvider(_gazeEyeResolver, gazeBoneBindings);
+            _gazeBoneProvider = new GazeBonePoseProvider(_gazeEyeResolver, gazeBoneBindings, this);
 
             // provider は gaze 入力源の登録変化のたびに再構築されるため、警告は初期化 1 回につき 1 度に抑える。
             if (_gazeBoneProvider.HasUnresolvedFallbackEye && !_gazeEyeFallbackWarned)

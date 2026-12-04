@@ -63,6 +63,52 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             }
         }
 
+        [Test]
+        public void GazeBoneApplyWithExpressionBias_100Frames_AreGcZero()
+        {
+            _root = new GameObject("GazeChannelGcZeroGateTestsRoot");
+            var left = new GameObject("LeftEye").transform;
+            left.SetParent(_root.transform, false);
+            var right = new GameObject("RightEye").transform;
+            right.SetParent(_root.transform, false);
+            var source = new FixedGazeSource(0.35f, 0f);
+            var channel = new GazeChannel
+            {
+                id = GazeSourceIdConvention.DefaultChannelId,
+                leftEyeBonePath = "LeftEye",
+                rightEyeBonePath = "RightEye"
+            };
+            channel.expressionBiases.Add(new GazeExpressionBiasEntry { expressionId = "blink", amount = 0.3f });
+            channel.expressionBiases.Add(new GazeExpressionBiasEntry { expressionId = "smile", amount = 0.1f });
+
+            using (var provider = new GazeBonePoseProvider(
+                new GazeEyeBoneResolver(_root.transform, null, null, null),
+                new[] { new GazeBoneBinding(channel, source, source) },
+                new FixedWeights()))
+            {
+                for (int i = 0; i < WarmupFrames; i++) provider.Apply();
+
+                using (ProfilerRecorder recorder = ProfilerRecorder.StartNew(
+                    ProfilerCategory.Memory, "GC.Alloc", 1,
+                    ProfilerRecorderOptions.SumAllSamplesInFrame
+                        | ProfilerRecorderOptions.CollectOnlyOnCurrentThread))
+                {
+                    for (int i = 0; i < MeasurementFrames; i++) provider.Apply();
+                    Assert.That(recorder.LastValue, Is.EqualTo(0L),
+                        "gaze bias on the bone apply path must allocate zero GC bytes");
+                }
+            }
+        }
+
+        private sealed class FixedWeights : IExpressionWeightSource
+        {
+            public bool TryGetExpressionWeight(string expressionId, out float weight)
+            {
+                weight = 0.5f;
+                return true;
+            }
+        }
+
         private sealed class FixedGazeSource : IAnalogInputSource
         {
             private readonly float _x;
