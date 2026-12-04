@@ -203,8 +203,7 @@ namespace Hidano.FacialControl.Rec.Domain
                 ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "TryInjectLayerWeight / TryInjectInputSourceWeight / TrySetBaselineLayerWeight / TrySetBaselineInputSourceWeight / ResetWeightsToDeclared", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.InjectionPath, "IWeightInjectionGate の注入・基準値 surface。注入値は次の消費点で観測される。"),
                 ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "BindLateInputSource", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.StructuralWrite, "宣言由来の構造値。ライブ書込の遮断中に既存 slot を書き換えない。"),
                 ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "UnbindLateInputSource", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.StructuralWrite, "残存 slot の weight を詰める構造書込。新しいライブ値は作らず、後で layer を観測する。"),
-                ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "BuildAggregatorPipeline", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.Initialization, "Profile 構築と SetProfile 初期化値。記録セッション外である。"),
-                Gated("Hidano.FacialControl.Adapters.AdapterBindings.InputSystem.InputSystemAdapterBinding", "ApplyOverlayLayerWeights", "Hidano.FacialControl.InputSystem", "拡張側の呼出し元。LateTick から core の遮断済みレイヤー weight 入口を呼ぶ。")
+                ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "BuildAggregatorPipeline", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.Initialization, "Profile 構築と SetProfile 初期化値。記録セッション外である。")
             }.AsReadOnly();
 
         private static RecInputSourceCoverageEntry Observed(string type, string assembly, RecObservationCategory category, string reason)

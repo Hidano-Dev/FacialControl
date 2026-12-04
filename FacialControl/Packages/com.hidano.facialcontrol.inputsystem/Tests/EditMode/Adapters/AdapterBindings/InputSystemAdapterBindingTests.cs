@@ -96,14 +96,34 @@ namespace Hidano.FacialControl.InputSystem.Tests.EditMode.Adapters.AdapterBindin
                 {
                     new ExpressionBindingEntry { bindingMode = BindingMode.Normal, actionName = "Smile", expressionId = "smile" },
                     new ExpressionBindingEntry { bindingMode = BindingMode.Analog, actionName = "Mouth", expressionId = "aa" },
-                    new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "Blink", overlaySlot = "blink" },
+                    new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "Blink", expressionId = "close" },
                 });
 
             string[] ids = ((IAdapterBindingDeclaredInputs)binding).GetDeclaredInputSourceIds().ToArray();
 
             CollectionAssert.AreEqual(
-                new[] { "input-system", "input-system:analog-expression", "input-system:overlay:blink" },
+                new[] { "input-system", "input-system:analog-expression", "input-system:overlay:overlay" },
                 ids);
+        }
+
+        [Test]
+        public void GetDeclaredInputSourceIds_OverlayEntries_DeclaresOneIdPerTargetLayer()
+        {
+            var binding = new InputSystemAdapterBinding { Slug = "input-system" };
+            binding.Configure(null, "Expression", new[]
+            {
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "R", expressionId = "close", overlayTargetLayer = "overlay" },
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "L", expressionId = "wink", overlayTargetLayer = "overlay" },
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "M", expressionId = "smile", overlayTargetLayer = "overlay-smile" },
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "N", expressionId = "" },
+            });
+
+            string[] ids = binding.GetDeclaredInputSourceIds().ToArray();
+
+            CollectionAssert.AreEqual(
+                new[] { "input-system", "input-system:overlay:overlay", "input-system:overlay:overlay-smile" },
+                ids,
+                "重ね先レイヤーごとに 1 つ。Expression が空の Overlay 行は宣言しない");
         }
 
         [Test]
@@ -211,26 +231,6 @@ namespace Hidano.FacialControl.InputSystem.Tests.EditMode.Adapters.AdapterBindin
             Assert.That(entry.responseCurve.Evaluate(0f), Is.EqualTo(0f).Within(1e-5f));
             Assert.That(entry.responseCurve.Evaluate(0.3f), Is.EqualTo(0.3f).Within(1e-5f));
             Assert.That(entry.responseCurve.Evaluate(1f), Is.EqualTo(1f).Within(1e-5f));
-        }
-
-        [TestCase(-0.2f, 0f)]
-        [TestCase(0.5f, 0.5f)]
-        [TestCase(1.7f, 1f)]
-        public void ToOverlayLayerWeight_NoCurve_ClampsRawValue(float raw, float expected)
-        {
-            Assert.That(InputSystemAdapterBinding.ToOverlayLayerWeight(raw, null), Is.EqualTo(expected).Within(1e-6f));
-        }
-
-        [Test]
-        public void ToOverlayLayerWeight_WithCurve_AppliesCurveAndKeepsWeightInRange()
-        {
-            var squared = new UnityEngine.AnimationCurve(
-                new UnityEngine.Keyframe(0f, 0f, 0f, 0f),
-                new UnityEngine.Keyframe(1f, 1f, 2f, 2f));
-            var overshoot = UnityEngine.AnimationCurve.Linear(0f, 0f, 1f, 2f);
-
-            Assert.That(InputSystemAdapterBinding.ToOverlayLayerWeight(0.5f, squared), Is.EqualTo(squared.Evaluate(0.5f)).Within(1e-6f));
-            Assert.That(InputSystemAdapterBinding.ToOverlayLayerWeight(0.8f, overshoot), Is.EqualTo(1f), "カーブが 1 を超えても weight は 1 まで");
         }
 
         [Test]

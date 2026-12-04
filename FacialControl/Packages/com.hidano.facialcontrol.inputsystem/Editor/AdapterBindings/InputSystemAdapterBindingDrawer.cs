@@ -46,11 +46,8 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
         public const string ExpressionDropdownName = "input-system-binding-expression-dropdown";
         public const string TriggerModeFieldName = "input-system-binding-trigger-mode-field";
         public const string ModeMismatchHelpName = "input-system-binding-mode-mismatch-help";
-        public const string OverlaySlotDropdownName = "input-system-binding-overlay-slot-dropdown";
-        public const string OverlaySlotHelpName = "input-system-binding-overlay-slot-help";
         public const string ResponseCurveFieldName = "input-system-binding-response-curve-field";
-
-        private const long OverlaySlotRefreshIntervalMs = 500;
+        public const string OverlayTargetLayerFieldName = "input-system-binding-overlay-target-layer-field";
 
         /// <inheritdoc />
         public override VisualElement CreatePropertyGUI(SerializedProperty property)
@@ -305,7 +302,6 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
             var actionNameRightProp = entryProp.FindPropertyRelative("actionNameRight");
             var expressionIdProp = entryProp.FindPropertyRelative("expressionId");
             var triggerModeProp = entryProp.FindPropertyRelative("triggerMode");
-            var overlaySlotProp = entryProp.FindPropertyRelative("overlaySlot");
             var overlayTargetLayerProp = entryProp.FindPropertyRelative("overlayTargetLayer");
 
             // 1) Action dropdown
@@ -392,7 +388,8 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
                 name = BindingModeFieldName,
                 tooltip = "Normal: 通常キー押下による Expression。"
                     + " Gaze: Vector2 入力で目線駆動。"
-                    + " Analog: Scalar 連続値で expression weight を 0..1 駆動。",
+                    + " Analog: Scalar 連続値で expression weight を 0..1 駆動。"
+                    + " Overlay: Scalar 連続値で expression を重ね先レイヤーに重ねる。",
             };
             if (bindingModeProp != null)
             {
@@ -415,18 +412,15 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
                 : BindingMode.Normal;
             UpdateTriggerModeVisibility(triggerModeField, currentMode);
 
-            // 4b) Overlay モード時のみ表示する overlaySlot / overlayTargetLayer。
-            var overlaySlotField = CreateOverlaySlotDropdown(
-                bindingProperty,
-                index,
-                overlaySlotProp);
-
-            var overlayTargetLayerField = new PropertyField(overlayTargetLayerProp, "Overlay 対象レイヤー")
+            // 4b) Overlay モード時のみ表示する重ね先レイヤー (HID-531)。
+            var overlayTargetLayerField = new PropertyField(overlayTargetLayerProp, "重ね先レイヤー")
             {
-                tooltip = "Overlay モード時のみ有効。Action 押し量で weight を更新する対象レイヤー名（typically \"overlay\"）。",
+                name = OverlayTargetLayerFieldName,
+                tooltip = "Overlay モード時のみ有効。選んだ表情に Action の値を掛けて、このレイヤーへ重ねる（既定 \"overlay\"）。"
+                    + " 入力源 <slug>:overlay:<レイヤー名> をそのレイヤーの inputSources に宣言して配線する。レイヤー weight は変えない。",
             };
 
-            UpdateOverlayFieldVisibility(overlaySlotField, overlayTargetLayerField, currentMode);
+            UpdateOverlayFieldVisibility(overlayTargetLayerField, currentMode);
 
             // 4c) Analog / Overlay モード時のみ表示する応答カーブ (HID-427)。
             var responseCurveProp = entryProp.FindPropertyRelative("responseCurve");
@@ -458,7 +452,6 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
             element.Add(actionRightDropdown);
             element.Add(actionDropdown);
             element.Add(triggerModeField);
-            element.Add(overlaySlotField);
             element.Add(overlayTargetLayerField);
             element.Add(responseCurveField);
 
@@ -543,7 +536,7 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
                 if (evt.newValue is BindingMode mode)
                 {
                     UpdateTriggerModeVisibility(triggerModeField, mode);
-                    UpdateOverlayFieldVisibility(overlaySlotField, overlayTargetLayerField, mode);
+                    UpdateOverlayFieldVisibility(overlayTargetLayerField, mode);
                     UpdateResponseCurveVisibility(responseCurveField, mode);
                     UpdateGazeActionFieldState(
                         actionDropdown,
@@ -593,202 +586,10 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
                 : DisplayStyle.None;
         }
 
-        private static void UpdateOverlayFieldVisibility(
-            VisualElement overlaySlotField, VisualElement overlayTargetLayerField, BindingMode mode)
+        private static void UpdateOverlayFieldVisibility(VisualElement overlayTargetLayerField, BindingMode mode)
         {
-            DisplayStyle d = mode == BindingMode.Overlay ? DisplayStyle.Flex : DisplayStyle.None;
-            if (overlaySlotField != null) overlaySlotField.style.display = d;
-            if (overlayTargetLayerField != null) overlayTargetLayerField.style.display = d;
-        }
-
-        private static VisualElement CreateOverlaySlotDropdown(
-            SerializedProperty bindingProperty,
-            int index,
-            SerializedProperty overlaySlotProp)
-        {
-            var container = new VisualElement();
-
-            var dropdown = new DropdownField("Overlay slot")
-            {
-                name = OverlaySlotDropdownName,
-                tooltip = "Overlay モード時のみ有効。駆動する slot 識別子（例: blink）。",
-            };
-            var help = new HelpBox(string.Empty, HelpBoxMessageType.Warning)
-            {
-                name = OverlaySlotHelpName,
-            };
-            help.style.display = DisplayStyle.None;
-
-            RefreshOverlaySlotChoices(dropdown, help, bindingProperty, overlaySlotProp);
-
-            dropdown.RegisterValueChangedCallback(evt =>
-            {
-                var so = bindingProperty.serializedObject;
-                if (!IsSerializedObjectAlive(so)) return;
-                so.Update();
-                var prop = overlaySlotProp
-                    ?? FindExpressionBindingEntryProperty(bindingProperty, index)
-                        ?.FindPropertyRelative("overlaySlot");
-                if (prop != null)
-                {
-                    prop.stringValue = evt.newValue ?? string.Empty;
-                    so.ApplyModifiedProperties();
-                    RefreshOverlaySlotChoices(dropdown, help, bindingProperty, prop);
-                }
-            });
-
-            container.Add(dropdown);
-            container.Add(help);
-            IVisualElementScheduledItem scheduledRefresh = null;
-            scheduledRefresh = container.schedule.Execute(() =>
-            {
-                if (!TickOverlaySlotRefresh(dropdown, help, bindingProperty, index))
-                {
-                    // Inspector 切替等で SerializedObject が破棄された後もタイマーだけが
-                    // 生き残ると、ティックごとに破棄済みオブジェクトへアクセスしてしまうため停止する。
-                    scheduledRefresh?.Pause();
-                }
-            });
-            scheduledRefresh.Every(OverlaySlotRefreshIntervalMs);
-
-            return container;
-        }
-
-        /// <summary>
-        /// Overlay slot 候補の定期リフレッシュ 1 回分を実行する。
-        /// </summary>
-        /// <returns>継続可能なら true。SerializedObject が破棄済みなら false（呼び出し側でタイマー停止）。</returns>
-        private static bool TickOverlaySlotRefresh(
-            DropdownField dropdown,
-            HelpBox help,
-            SerializedProperty bindingProperty,
-            int index)
-        {
-            var so = bindingProperty.serializedObject;
-            if (!IsSerializedObjectAlive(so))
-            {
-                return false;
-            }
-
-            so.Update();
-            var prop = FindExpressionBindingEntryProperty(bindingProperty, index)
-                ?.FindPropertyRelative("overlaySlot");
-            RefreshOverlaySlotChoices(dropdown, help, bindingProperty, prop);
-            return true;
-        }
-
-        // SerializedObject に破棄済み判定の公開 API が無いため、native ポインタを直接確認する。
-        private static readonly System.Reflection.FieldInfo SerializedObjectNativePtrField =
-            typeof(SerializedObject).GetField(
-                "m_NativeObjectPtr",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-
-        /// <summary>
-        /// <paramref name="so"/> が破棄されておらず、対象オブジェクトも生存しているかを返す。
-        /// 破棄済みの SerializedObject へ <see cref="SerializedObject.Update"/> 等を呼ぶと
-        /// NullReferenceException になるため、アクセス前に必ず確認する。
-        /// </summary>
-        private static bool IsSerializedObjectAlive(SerializedObject so)
-        {
-            if (so == null)
-            {
-                return false;
-            }
-
-            if (SerializedObjectNativePtrField != null)
-            {
-                if ((IntPtr)SerializedObjectNativePtrField.GetValue(so) == IntPtr.Zero)
-                {
-                    return false;
-                }
-
-                return so.targetObject != null;
-            }
-
-            // 内部フィールドが取得できない（Unity 側の変更）場合は例外ベースで判定する。
-            try
-            {
-                return so.targetObject != null;
-            }
-            catch (NullReferenceException)
-            {
-                return false;
-            }
-            catch (ArgumentNullException)
-            {
-                return false;
-            }
-        }
-
-        private static SerializedProperty FindExpressionBindingEntryProperty(
-            SerializedProperty bindingProperty,
-            int index)
-        {
-            var list = bindingProperty.FindPropertyRelative(ExpressionBindingsFieldName);
-            if (list == null || index < 0 || index >= list.arraySize)
-            {
-                return null;
-            }
-
-            return list.GetArrayElementAtIndex(index);
-        }
-
-        private static void RefreshOverlaySlotChoices(
-            DropdownField dropdown,
-            HelpBox help,
-            SerializedProperty bindingProperty,
-            SerializedProperty overlaySlotProp)
-        {
-            if (dropdown == null) return;
-
-            string current = overlaySlotProp != null ? overlaySlotProp.stringValue ?? string.Empty : string.Empty;
-            bool canSelect = TryCollectOverlaySlots(bindingProperty, out var slotNames);
-            var choices = BuildSafeChoices(slotNames, current);
-            if (!StringListEquals(dropdown.choices, choices))
-            {
-                dropdown.choices = choices;
-            }
-
-            dropdown.SetValueWithoutNotify(current);
-            dropdown.SetEnabled(canSelect && overlaySlotProp != null);
-
-            if (help == null) return;
-            if (canSelect && overlaySlotProp != null)
-            {
-                help.style.display = DisplayStyle.None;
-            }
-            else
-            {
-                help.text = "FacialCharacterProfileSO の Slots を先に宣言してください。";
-                help.style.display = DisplayStyle.Flex;
-            }
-        }
-
-        private static bool TryCollectOverlaySlots(
-            SerializedProperty bindingProperty,
-            out List<string> slotNames)
-        {
-            slotNames = new List<string>();
-            var so = bindingProperty.serializedObject;
-            if (!(so.targetObject is FacialCharacterProfileSO profileSo))
-            {
-                return false;
-            }
-
-            var slots = profileSo.Slots;
-            if (slots == null || slots.Count == 0)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < slots.Count; i++)
-            {
-                string slot = slots[i];
-                if (string.IsNullOrEmpty(slot)) continue;
-                if (!slotNames.Contains(slot)) slotNames.Add(slot);
-            }
-
-            return slotNames.Count > 0;
+            if (overlayTargetLayerField == null) return;
+            overlayTargetLayerField.style.display = mode == BindingMode.Overlay ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         /// <summary>
@@ -1074,18 +875,6 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
                 result.Add(currentValue);
             }
             return result;
-        }
-
-        private static bool StringListEquals(IReadOnlyList<string> left, IReadOnlyList<string> right)
-        {
-            if (ReferenceEquals(left, right)) return true;
-            if (left == null || right == null) return false;
-            if (left.Count != right.Count) return false;
-            for (int i = 0; i < left.Count; i++)
-            {
-                if (!string.Equals(left[i], right[i], StringComparison.Ordinal)) return false;
-            }
-            return true;
         }
     }
 }

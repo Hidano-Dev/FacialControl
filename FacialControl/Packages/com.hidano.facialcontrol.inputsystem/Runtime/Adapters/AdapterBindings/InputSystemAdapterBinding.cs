@@ -56,9 +56,14 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
         [NonSerialized] private HashSet<string> _warnedMissingGazeChannelIds;
         [NonSerialized] private bool _isStarted;
 
-        // Overlay 経路: slot ごとの OverlayInputSource と、対応する InputAction / 対象レイヤー名のキャッシュ。
-        [NonSerialized] private List<OverlayBindingRuntime> _overlayBindings;
-        [NonSerialized] private Hidano.FacialControl.Adapters.Playable.FacialController _facialController;
+        // Overlay 経路 (HID-531): 重ね先レイヤーごとの AnalogExpressionInputSource。
+        [NonSerialized] private List<AnalogExpressionInputSource> _overlaySinks;
+
+        /// <summary>Overlay モードの入力源 id の接頭辞。<c>&lt;slug&gt;:overlay:&lt;重ね先レイヤー名&gt;</c> で登録する。</summary>
+        public const string OverlayIdPrefix = "overlay";
+
+        /// <summary><see cref="ExpressionBindingEntry.overlayTargetLayer"/> が空のときの重ね先レイヤー名。</summary>
+        public const string DefaultOverlayTargetLayer = "overlay";
 
         /// <summary>キーアサインを定義する InputActionAsset（Inspector / API 用）。</summary>
         public InputActionAsset InputActionAsset
@@ -126,8 +131,8 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
         /// </summary>
         /// <remarks>
         /// trigger sink は常に <c>&lt;slug&gt;</c> primary id で登録される。Analog エントリが 1 件でもあれば
-        /// <c>&lt;slug&gt;:analog-expression</c>、Overlay エントリは slot ごとに
-        /// <c>&lt;slug&gt;:overlay:&lt;slot&gt;</c> を公開する。
+        /// <c>&lt;slug&gt;:analog-expression</c>、Overlay エントリは重ね先レイヤーごとに
+        /// <c>&lt;slug&gt;:overlay:&lt;重ね先レイヤー名&gt;</c> を公開する。
         /// </remarks>
         public IEnumerable<string> GetDeclaredInputSourceIds()
         {
@@ -147,8 +152,8 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             }
 
             bool hasAnalog = false;
-            var overlaySlots = new List<string>();
-            var seenSlots = new HashSet<string>(StringComparer.Ordinal);
+            var overlayLayers = new List<string>();
+            var seenLayers = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < _expressionBindings.Count; i++)
             {
                 var entry = _expressionBindings[i];
@@ -175,10 +180,13 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                     }
                 }
                 else if (entry.bindingMode == BindingMode.Overlay
-                    && !string.IsNullOrWhiteSpace(entry.overlaySlot)
-                    && seenSlots.Add(entry.overlaySlot))
+                    && !string.IsNullOrWhiteSpace(entry.expressionId))
                 {
-                    overlaySlots.Add(entry.overlaySlot);
+                    string layer = ResolveOverlayTargetLayer(entry);
+                    if (seenLayers.Add(layer))
+                    {
+                        overlayLayers.Add(layer);
+                    }
                 }
             }
 
@@ -187,12 +195,26 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                 ids.Add($"{slug}:{AnalogExpressionInputSource.ReservedId}");
             }
 
-            for (int i = 0; i < overlaySlots.Count; i++)
+            for (int i = 0; i < overlayLayers.Count; i++)
             {
-                ids.Add($"{slug}:{OverlayInputSource.ReservedIdPrefix}:{overlaySlots[i]}");
+                ids.Add($"{slug}:{ComposeOverlaySubId(overlayLayers[i])}");
             }
 
             return ids;
+        }
+
+        /// <summary>Overlay エントリの重ね先レイヤー名。空なら <see cref="DefaultOverlayTargetLayer"/>。</summary>
+        internal static string ResolveOverlayTargetLayer(ExpressionBindingEntry entry)
+        {
+            return entry == null || string.IsNullOrWhiteSpace(entry.overlayTargetLayer)
+                ? DefaultOverlayTargetLayer
+                : entry.overlayTargetLayer;
+        }
+
+        /// <summary>重ね先レイヤー名から入力源の sub id（<c>overlay:&lt;レイヤー名&gt;</c>）を作る。</summary>
+        internal static string ComposeOverlaySubId(string targetLayer)
+        {
+            return OverlayIdPrefix + ":" + targetLayer;
         }
 
         /// <inheritdoc />
@@ -253,18 +275,10 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
 
             BuildAnalogExpressionSink(ctx, slug, blendShapeCount, blendShapeNames);
 
-            BuildOverlaySources(ctx, slug, blendShapeCount, blendShapeNames);
+            BuildOverlaySinks(ctx, slug, blendShapeCount, blendShapeNames);
 
             // 目ボーン適用は core に集約し、ここでは規約 ID の入力源登録だけを行う。
             WarnForGazeBindingsWithoutChannel();
-
-            // Overlay 経路の OnLateTick で SetLayerWeight するために FacialController をキャッシュ。
-            // ctx.HostGameObject は per-FC LifetimeScope build 時の宿主。
-            if (ctx.HostGameObject != null)
-            {
-                _facialController = ctx.HostGameObject
-                    .GetComponent<Hidano.FacialControl.Adapters.Playable.FacialController>();
-            }
 
             _isStarted = true;
         }
@@ -283,46 +297,6 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                 {
                     _analogSources[i].Tick(deltaTime);
                 }
-            }
-
-            ApplyOverlayLayerWeights();
-        }
-
-        /// <summary>
-        /// Overlay の Action 値をレイヤー weight にする。0..1 にクランプしてから応答カーブを掛け、もう一度 0..1 にクランプする
-        /// （カーブが範囲外へ出ても weight は 0..1 に収める）。
-        /// </summary>
-        internal static float ToOverlayLayerWeight(float raw, AnimationCurve responseCurve)
-        {
-            float weight = Mathf.Clamp01(raw);
-            return Mathf.Clamp01(AnalogResponseCurve.Evaluate(responseCurve, weight));
-        }
-
-        // 各 overlay binding について Action の現在値をレイヤー weight に反映させる。
-        // 同一 layer に複数 binding が紐付いた場合は後勝ち（最後に書込まれた weight が反映される）。
-        private void ApplyOverlayLayerWeights()
-        {
-            if (_overlayBindings == null || _overlayBindings.Count == 0 || _facialController == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < _overlayBindings.Count; i++)
-            {
-                var b = _overlayBindings[i];
-                if (b.AnalogSource == null || string.IsNullOrEmpty(b.TargetLayer))
-                {
-                    continue;
-                }
-                if (!b.AnalogSource.IsValid)
-                {
-                    continue;
-                }
-                if (!b.AnalogSource.TryReadScalar(out float raw))
-                {
-                    continue;
-                }
-                _facialController.SetLayerWeight(b.TargetLayer, ToOverlayLayerWeight(raw, b.ResponseCurve));
             }
         }
 
@@ -356,8 +330,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
 
             _analogExpressionSink = null;
             _triggerSink = null;
-            _overlayBindings = null;
-            _facialController = null;
+            _overlaySinks = null;
 
             if (_runtimeActionMap != null)
             {
@@ -642,86 +615,99 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             _analogExpressionSink.AttachRegistry(ctx.InputSourceRegistry, slug);
         }
 
-        // bindingMode == Overlay のエントリで slot ごとに OverlayInputSource を構築する。
-        // 同じ slot が複数 entry にあれば最初の 1 件で OverlayInputSource を 1 個作成し、
-        // 全 entry を _overlayBindings に積み OnLateTick で各 layer weight を駆動する。
-        private void BuildOverlaySources(
+        // bindingMode == Overlay のエントリで、重ね先レイヤーごとに AnalogExpressionInputSource を 1 個作る (HID-531)。
+        // 選んだ Expression に Action の値（応答カーブ適用後）を掛けて出力し、レイヤー weight には触れない。
+        // 入力源は <slug>:overlay:<重ね先レイヤー名> で登録するので、そのレイヤーの inputSources に宣言して配線する。
+        // 同じレイヤーに複数のエントリを重ねられる（値は足し合わされる）。
+        private void BuildOverlaySinks(
             in AdapterBuildContext ctx,
             AdapterSlug slug,
             int blendShapeCount,
             IReadOnlyList<string> blendShapeNames)
         {
-            _overlayBindings = new List<OverlayBindingRuntime>();
+            _overlaySinks = new List<AnalogExpressionInputSource>();
             if (_expressionBindings == null || _expressionBindings.Count == 0)
             {
                 return;
             }
 
-            // analog source の lookup を Dictionary 化（actionName → InputActionAnalogSource）。
-            var sourceByAction = new Dictionary<string, InputActionAnalogSource>(StringComparer.Ordinal);
+            var bindingsByLayer = new Dictionary<string, List<AnalogExpressionBinding>>(StringComparer.Ordinal);
+            var layerOrder = new List<string>();
+            for (int i = 0; i < _expressionBindings.Count; i++)
+            {
+                var entry = _expressionBindings[i];
+                if (entry == null || entry.bindingMode != BindingMode.Overlay)
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(entry.expressionId))
+                {
+                    // 旧仕様（slot だけを指定した Overlay）は移行しない。Expression を選び直してもらう。
+                    Debug.LogWarning(
+                        $"[InputSystemAdapterBinding] Overlay binding (Action '{entry.actionName}') に Expression が設定されていません。" +
+                        "Overlay モードは選んだ Expression を重ねる仕様になりました（slot は使いません）。Expression を選んでください。skip します。");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(entry.actionName) || FindAnalogSourceById(entry.actionName) == null)
+                {
+                    Debug.LogWarning(
+                        $"[InputSystemAdapterBinding] Overlay binding (Expression '{entry.expressionId}') の Action '{entry.actionName}' が analog source として登録されていません。skip します。");
+                    continue;
+                }
+
+                string layer = ResolveOverlayTargetLayer(entry);
+                if (!bindingsByLayer.TryGetValue(layer, out var list))
+                {
+                    list = new List<AnalogExpressionBinding>();
+                    bindingsByLayer.Add(layer, list);
+                    layerOrder.Add(layer);
+                }
+
+                list.Add(new AnalogExpressionBinding(
+                    sourceId: entry.actionName,
+                    sourceAxis: 0,
+                    expressionId: entry.expressionId,
+                    scale: 1f,
+                    responseCurve: entry.responseCurve));
+            }
+
+            if (layerOrder.Count == 0)
+            {
+                return;
+            }
+
+            var sources = new Dictionary<string, IAnalogInputSource>(StringComparer.Ordinal);
             for (int i = 0; i < _analogSources.Count; i++)
             {
                 var s = _analogSources[i];
                 if (s == null) continue;
-                sourceByAction[s.Id] = s;
+                sources[s.Id] = s;
             }
 
-            // slot 単位に OverlayInputSource を 1 個作成して registry に登録（重複登録は LogError + 後勝ち）。
-            var registeredSlots = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < _expressionBindings.Count; i++)
+            for (int i = 0; i < layerOrder.Count; i++)
             {
-                var entry = _expressionBindings[i];
-                if (entry == null
-                    || entry.bindingMode != BindingMode.Overlay
-                    || string.IsNullOrWhiteSpace(entry.actionName)
-                    || string.IsNullOrWhiteSpace(entry.overlaySlot))
-                {
-                    continue;
-                }
-
-                if (!ContainsSlot(ctx.Profile.Slots.Span, entry.overlaySlot))
+                string layer = layerOrder[i];
+                string subId = ComposeOverlaySubId(layer);
+                if (!InputSourceId.TryParse(subId, out var sinkId))
                 {
                     Debug.LogWarning(
-                        $"[InputSystemAdapterBinding] Overlay binding slot '{entry.overlaySlot}' is not declared in profile.Slots. skip.");
+                        $"[InputSystemAdapterBinding] Overlay の重ね先レイヤー名 '{layer}' から入力源 id を作れません。skip します。");
                     continue;
                 }
 
-                if (!sourceByAction.TryGetValue(entry.actionName, out var analogSource) || analogSource == null)
-                {
-                    Debug.LogWarning(
-                        $"[InputSystemAdapterBinding] Overlay binding (slot='{entry.overlaySlot}') の Action '{entry.actionName}' が analog source として登録されていません。skip します。");
-                    continue;
-                }
+                var sink = new AnalogExpressionInputSource(
+                    id: sinkId,
+                    blendShapeCount: blendShapeCount,
+                    blendShapeNames: blendShapeNames,
+                    profile: ctx.Profile,
+                    sources: sources,
+                    bindings: bindingsByLayer[layer]);
 
-                if (registeredSlots.Add(entry.overlaySlot))
-                {
-                    string reservedId = $"{OverlayInputSource.ReservedIdPrefix}:{entry.overlaySlot}";
-                    if (!InputSourceId.TryParse(reservedId, out var sinkId))
-                    {
-                        Debug.LogWarning(
-                            $"[InputSystemAdapterBinding] Overlay slot '{entry.overlaySlot}' から InputSourceId を生成できません。skip します。");
-                        continue;
-                    }
-
-                    var overlaySource = new OverlayInputSource(
-                        id: sinkId,
-                        slot: entry.overlaySlot,
-                        blendShapeCount: blendShapeCount,
-                        blendShapeNames: blendShapeNames,
-                        profile: ctx.Profile,
-                        activeProvider: ctx.ActiveExpressionProvider,
-                        emotionLayerName: "emotion");
-
-                    ctx.InputSourceRegistry.Register(slug, $"{OverlayInputSource.ReservedIdPrefix}:{entry.overlaySlot}", overlaySource);
-                }
-
-                _overlayBindings.Add(new OverlayBindingRuntime
-                {
-                    Slot = entry.overlaySlot,
-                    AnalogSource = analogSource,
-                    TargetLayer = string.IsNullOrEmpty(entry.overlayTargetLayer) ? "overlay" : entry.overlayTargetLayer,
-                    ResponseCurve = entry.responseCurve,
-                });
+                ctx.InputSourceRegistry.Register(slug, subId, sink);
+                sink.AttachRegistry(ctx.InputSourceRegistry, slug);
+                _overlaySinks.Add(sink);
             }
         }
 
@@ -773,19 +759,6 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             return false;
         }
 
-        private static bool ContainsSlot(ReadOnlySpan<string> slots, string slot)
-        {
-            for (int i = 0; i < slots.Length; i++)
-            {
-                if (string.Equals(slots[i], slot, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         private static string FormatExpressionId(string expressionId)
         {
             return string.IsNullOrWhiteSpace(expressionId) ? "<empty>" : expressionId;
@@ -806,19 +779,6 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             }
 
             return AnalogInputShape.Scalar;
-        }
-
-        /// <summary>
-        /// 1 件の Overlay binding に対応するランタイム情報。OnLateTick で
-        /// AnalogSource の現在値を <see cref="Hidano.FacialControl.Adapters.Playable.FacialController.SetLayerWeight(string, float)"/>
-        /// に流す。
-        /// </summary>
-        private struct OverlayBindingRuntime
-        {
-            public string Slot;
-            public InputActionAnalogSource AnalogSource;
-            public string TargetLayer;
-            public AnimationCurve ResponseCurve;
         }
 
         /// <summary>

@@ -371,6 +371,92 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             Assert.AreSame(source.ActiveExpressionIds, source.GetActiveExpressionIds(Emotion));
         }
 
+        // ================================================================
+        // 抑止リスト (HID-531): eyeclose が smile を止める
+        // ================================================================
+
+        private static FacialProfile BuildSuppressingProfile()
+        {
+            var layers = new[]
+            {
+                new LayerDefinition(Emotion, 0, ExclusionMode.LastWins),
+                new LayerDefinition(Eye, 1, ExclusionMode.LastWins),
+            };
+            var expressions = new[]
+            {
+                new Expression("smile", "smile", Emotion, 0f, TransitionCurve.Linear,
+                    new[] { new BlendShapeMapping("mouth_smile", 1f) }),
+                new Expression("eyeclose", "eyeclose", Eye, 0f, TransitionCurve.Linear,
+                    new[] { new BlendShapeMapping("eye_close", 1f) },
+                    suppressedExpressionIds: new[] { "smile" }),
+            };
+            return new FacialProfile("1.0", layers, expressions);
+        }
+
+        [Test]
+        public void UpdateWeights_SuppressorOnOtherLayer_StopsSuppressedTriggerOutput()
+        {
+            var profile = BuildSuppressingProfile();
+            var source = new TriggerSource(profile);
+            using var useCase = CreateUseCase(profile, source, source);
+
+            source.TriggerOn("smile");
+            source.TriggerOn("eyeclose");
+            useCase.UpdateWeights(0.016f);
+            useCase.UpdateWeights(0.016f); // 抑止元の適用度は 1 フレーム遅れで読む
+
+            float[] output = useCase.GetBlendedOutput();
+            Assert.AreEqual(0f, output[MouthSmile], 1e-4f, "別レイヤーの eyeclose が smile を止める");
+            Assert.AreEqual(1f, output[EyeClose], 1e-4f);
+            Assert.IsTrue(useCase.TryGetExpressionWeight("smile", out float smile));
+            Assert.AreEqual(0f, smile, 1e-4f, "外から見える適用度も止められたぶんを差し引く");
+        }
+
+        [Test]
+        public void UpdateWeights_SuppressorReleased_SuppressedTriggerReturns()
+        {
+            var profile = BuildSuppressingProfile();
+            var source = new TriggerSource(profile);
+            using var useCase = CreateUseCase(profile, source, source);
+            source.TriggerOn("smile");
+            source.TriggerOn("eyeclose");
+            useCase.UpdateWeights(0.016f);
+            useCase.UpdateWeights(0.016f);
+
+            source.TriggerOff("eyeclose");
+            useCase.UpdateWeights(0.016f);
+            useCase.UpdateWeights(0.016f);
+            float midway = useCase.GetBlendedOutput()[MouthSmile];
+            for (int frame = 0; frame < 30; frame++)
+            {
+                useCase.UpdateWeights(0.016f);
+            }
+
+            Assert.That(midway, Is.GreaterThan(0f).And.LessThan(1f), "eyeclose のフェードアウトに合わせて smile が戻ってくる");
+            Assert.AreEqual(1f, useCase.GetBlendedOutput()[MouthSmile], 1e-4f);
+        }
+
+        [Test]
+        public void UpdateWeights_SuppressorFromTrigger_StopsActivatedExpression()
+        {
+            // 系1（FacialController.Activate）で出している表情も、どの入力の抑止元でも止まる。
+            var profile = BuildSuppressingProfile();
+            var expressionUseCase = new ExpressionUseCase(profile);
+            var source = new TriggerSource(profile);
+            using var useCase = new LayerUseCase(profile, expressionUseCase, BlendShapeNames,
+                new List<(int layerIdx, IInputSource source, float weight)> { (1, source, 1f) });
+
+            expressionUseCase.Activate(profile.FindExpressionById("smile").Value);
+            useCase.UpdateWeights(0.016f);
+            Assert.AreEqual(1f, useCase.GetBlendedOutput()[MouthSmile], 1e-4f, "Sanity: Activate した smile が出る");
+
+            source.TriggerOn("eyeclose");
+            useCase.UpdateWeights(0.016f);
+            useCase.UpdateWeights(0.016f);
+
+            Assert.AreEqual(0f, useCase.GetBlendedOutput()[MouthSmile], 1e-4f);
+        }
+
         [Test]
         public void Layer2ActiveExpressionProvider_ReadsLayerStack()
         {

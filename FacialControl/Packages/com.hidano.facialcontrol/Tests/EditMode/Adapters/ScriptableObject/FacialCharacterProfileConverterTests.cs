@@ -35,6 +35,27 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
             Assert.That(profile.Layers.Span[1].Name, Is.EqualTo("eye"));
         }
 
+        [Test]
+        public void ToFacialProfile_SuppressedExpressions_CopiedToDomain()
+        {
+            var profile = FacialCharacterProfileConverter.ToFacialProfile(
+                "1.0",
+                new[] { CreateLayer("emotion", 0) },
+                new[]
+                {
+                    new ExpressionSerializable { id = "smile", name = "Smile", layer = "emotion" },
+                    new ExpressionSerializable
+                    {
+                        id = "wink", name = "Wink", layer = "emotion",
+                        suppressedExpressions = new List<string> { "smile" },
+                    },
+                },
+                new List<string>());
+
+            Assert.That(profile.Expressions.Span[0].SuppressedExpressionIds.Length, Is.EqualTo(0));
+            Assert.That(profile.Expressions.Span[1].Suppresses("smile"), Is.True);
+        }
+
         private static LayerDefinitionSerializable CreateLayer(string name, int priority)
         {
             return new LayerDefinitionSerializable

@@ -20,9 +20,9 @@ namespace Hidano.FacialControl.InputSystem.Adapters.ScriptableObject
         Analog = 2,
 
         /// <summary>
-        /// Scalar 連続値で overlay slot を駆動する Overlay モード。
-        /// active 表情の <c>overlays[overlaySlot]</c>、または profile の <c>defaultOverlays[overlaySlot]</c> を
-        /// 解決して別レイヤー (typically priority 上位) に重ね合わせる。
+        /// Scalar 連続値で、選んだ Expression を別レイヤー（<c>overlayTargetLayer</c>）に重ねる Overlay モード (HID-531)。
+        /// Expression に Action の値を掛けて出力する点は Analog と同じで、違いは出力先のレイヤーだけ。
+        /// レイヤー weight は変えない。
         /// </summary>
         Overlay = 3,
     }

@@ -34,6 +34,12 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
         public List<string> layerOverrideMask;
 
         /// <summary>
+        /// この表情がアクティブな間、出力を止める Expression の id 配列（抑止リスト。HID-531）。
+        /// 欠落時はパーサが空配列に正規化する。
+        /// </summary>
+        public List<string> suppressedExpressions;
+
+        /// <summary>
         /// AnimationClip サンプリング結果の snapshot。
         /// 欠落時はパーサが空 snapshot（デフォルト値 + 空配列）に正規化する。
         /// </summary>

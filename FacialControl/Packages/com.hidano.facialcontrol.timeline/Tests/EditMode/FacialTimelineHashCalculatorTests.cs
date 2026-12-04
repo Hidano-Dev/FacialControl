@@ -279,6 +279,20 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void ComputeProfileContentHash_WhenSuppressedExpressionsChange_ReturnsDifferentValue()
+        {
+            // HID-531: 抑止リストは Bake の結果を変えるのでハッシュに入れる。空のときは従来と同じ値のまま。
+            ulong none = FacialTimelineHashCalculator.ComputeProfileContentHash(CreateProfile(0.10f, includeAngry: true), NoGaze);
+            ulong empty = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smileSuppresses: new string[0]), NoGaze);
+            ulong suppressing = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smileSuppresses: new[] { "angry" }), NoGaze);
+
+            Assert.That(empty, Is.EqualTo(none));
+            Assert.That(suppressing, Is.Not.EqualTo(none));
+        }
+
+        [Test]
         public void ComputeProfileContentHash_WhenOnlyTimelineChanges_IsUnchangedWhileSourceHashChanges()
         {
             var profile = CreateProfile(0.10f);
@@ -455,7 +469,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             bool angryFirst = false,
             string[] slots = null,
             OverlaySlotBinding[] defaultOverlays = null,
-            BlendShapeSnapshot[] baseExpression = null)
+            BlendShapeSnapshot[] baseExpression = null,
+            string[] smileSuppresses = null)
         {
             var smile = new Expression(
                 id: "smile",
@@ -467,7 +482,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 {
                     new BlendShapeMapping("Smile", 1.0f, "Face"),
                     new BlendShapeMapping("Blink", 0.25f, "Face"),
-                });
+                },
+                suppressedExpressionIds: smileSuppresses);
             var angry = new Expression(
                 id: "angry",
                 name: "Angry",

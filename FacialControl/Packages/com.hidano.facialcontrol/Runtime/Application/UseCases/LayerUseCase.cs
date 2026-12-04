@@ -15,7 +15,7 @@ namespace Hidano.FacialControl.Application.UseCases
     /// <see cref="IInputSource"/> アダプタとして供給する。公開 API シグネチャは非破壊に維持する
     /// 。
     /// </summary>
-    public class LayerUseCase : IDisposable, IWeightInjectionGate
+    public class LayerUseCase : IDisposable, IWeightInjectionGate, IExpressionWeightReader
     {
         private static readonly List<Expression> EmptyExpressionList = new List<Expression>(0);
 
@@ -54,6 +54,8 @@ namespace Hidano.FacialControl.Application.UseCases
         // アクティブ表情の OverrideMask により抑制される（最終ブレンドから除外される）レイヤーのフラグ。
         // UpdateWeights で per-frame 再計算する。
         private bool[] _layerSuppressed;
+        // 抑止リスト (HID-531) の抑止係数。抑止リストを持つ Expression が無いプロファイルでは null。
+        private ExpressionSuppressionState _expressionSuppression;
         private float[] _finalOutput;
         // ベース表情を BlendShape index 順に解決した出力初期値。
         // プロファイル構築時に 1 度だけ確保し、毎フレーム _finalOutput へコピーする（GC ゼロ維持）。
@@ -168,6 +170,7 @@ namespace Hidano.FacialControl.Application.UseCases
                 return;
 
             _expressionUseCase.CollectActiveExpressions(_activeBuffer);
+            UpdateExpressionSuppression();
             var expressionsByLayer = GroupByLayer(_activeBuffer);
 
             var layerSpan = _profile.Layers.Span;
@@ -741,12 +744,86 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <see cref="IExpressionWeightSource"/> を実装するものから集めて返す (HID-530)。
         /// 複数の入力源が同じ Expression を扱うときは最大値を返す。
         /// 適用度は入力源の中での値で、レイヤー weight や入力源 weight は掛けていない。
+        /// 抑止リスト (HID-531) で止められている Expression は、止められているぶんを差し引いた値
+        /// （適用度 × (1 − 抑止係数)）を返す。
         /// 毎フレーム呼んでもヒープ確保をしない。
         /// </summary>
         /// <param name="expressionId">Expression の id。</param>
         /// <param name="weight">適用度 (0..1)。扱う入力源が無ければ 0。</param>
         /// <returns>どれかの入力源が <paramref name="expressionId"/> を扱うなら true。</returns>
         public bool TryGetExpressionWeight(string expressionId, out float weight)
+        {
+            bool found = TryGetRawExpressionWeight(expressionId, out weight);
+            if (found && _expressionSuppression != null)
+            {
+                weight *= 1f - _expressionSuppression.GetFactor(expressionId);
+            }
+            return found;
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// 抑止係数の計算に使う適用度。抑止を差し引かない値（抑止の連鎖で振動しないように）に、
+        /// <c>FacialController.Activate</c> でアクティブな表情（系1）を適用度 1 として加える。
+        /// </remarks>
+        float IExpressionWeightReader.ReadExpressionWeight(string expressionId)
+        {
+            TryGetRawExpressionWeight(expressionId, out float weight);
+            if (weight < 1f)
+            {
+                for (int i = 0; i < _activeBuffer.Count; i++)
+                {
+                    if (string.Equals(_activeBuffer[i].Id, expressionId, StringComparison.Ordinal))
+                    {
+                        return 1f;
+                    }
+                }
+            }
+            return weight;
+        }
+
+        /// <summary>
+        /// 抑止リスト (HID-531) の抑止係数を計算し直し、Expression を扱う入力源へ渡す。
+        /// 系1（<c>FacialController.Activate</c>）の表情は、抑止係数が 0 より大きい間アクティブ集合から外す
+        /// （外す・戻すときはその表情の遷移時間でフェードする）。
+        /// 抑止元の適用度は、このフレームの入力源の Tick より前の値（1 フレーム前の値）を使う。
+        /// </summary>
+        private void UpdateExpressionSuppression()
+        {
+            if (_expressionSuppression == null || _registry == null)
+            {
+                return;
+            }
+
+            _expressionSuppression.Recompute(this);
+
+            for (int l = 0; l < _registry.LayerCount; l++)
+            {
+                int sourceCount = _registry.GetSourceCountForLayer(l);
+                for (int s = 0; s < sourceCount; s++)
+                {
+                    if (_registry.GetSource(l, s) is IExpressionSuppressible suppressible)
+                    {
+                        suppressible.SetExpressionSuppression(_expressionSuppression);
+                    }
+                }
+            }
+
+            if (!_expressionSuppression.HasAny)
+            {
+                return;
+            }
+
+            for (int i = _activeBuffer.Count - 1; i >= 0; i--)
+            {
+                if (_expressionSuppression.GetFactor(_activeBuffer[i].Id) > 0f)
+                {
+                    _activeBuffer.RemoveAt(i);
+                }
+            }
+        }
+
+        private bool TryGetRawExpressionWeight(string expressionId, out float weight)
         {
             weight = 0f;
             if (string.IsNullOrEmpty(expressionId) || _registry == null)
@@ -956,8 +1033,10 @@ namespace Hidano.FacialControl.Application.UseCases
             _filteredLayerInputs = layerCount == 0 ? Array.Empty<LayerBlender.LayerInput>() : new LayerBlender.LayerInput[layerCount];
             _layerHasAdditionalSources = layerCount == 0 ? Array.Empty<bool>() : new bool[layerCount];
             _layerSuppressed = layerCount == 0 ? Array.Empty<bool>() : new bool[layerCount];
+            var suppression = new ExpressionSuppressionState(_profile);
+            _expressionSuppression = suppression.HasSuppressors ? suppression : null;
 
-            var bindings = new List<(int layerIdx, int sourceIdx, IInputSource source)>(layerCount);
+            var bindings =new List<(int layerIdx, int sourceIdx, IInputSource source)>(layerCount);
             var bindingSlotIds = new List<string>(layerCount);
             var layerSpan = _profile.Layers.Span;
             for (int l = 0; l < layerCount; l++)

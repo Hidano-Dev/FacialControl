@@ -72,21 +72,23 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             using var currentUseCase = new LayerUseCase(profile, new ExpressionUseCase(profile), blendShapeNames, current);
             using var legacyUseCase = new LayerUseCase(profile, new ExpressionUseCase(profile), blendShapeNames, legacy);
 
-            var expressions = profile.Expressions.Span;
-            Assert.That(expressions.Length, Is.GreaterThan(0));
+            // トリガーで出すのは input-system を宣言したレイヤーの Expression だけ
+            // （overlay レイヤーの blink はサンプルでは Overlay 行から出す。HID-531）。
+            List<string> triggerIds = CollectExpressionIdsOnLayers(profile, declaringLayers);
+            Assert.That(triggerIds, Is.Not.Empty);
             for (int round = 0; round < 2; round++)
             {
-                for (int e = 0; e < expressions.Length; e++)
+                for (int e = 0; e < triggerIds.Count; e++)
                 {
-                    string id = expressions[e].Id;
+                    string id = triggerIds[e];
                     source.TriggerOn(id);
                     legacySource.TriggerOn(id);
                     StepAndCompare(currentUseCase, legacyUseCase, $"on {id} (round {round})");
                 }
 
-                for (int e = 0; e < expressions.Length; e += 2)
+                for (int e = 0; e < triggerIds.Count; e += 2)
                 {
-                    string id = expressions[e].Id;
+                    string id = triggerIds[e];
                     source.TriggerOff(id);
                     legacySource.TriggerOff(id);
                     StepAndCompare(currentUseCase, legacyUseCase, $"off {id} (round {round})");
@@ -135,6 +137,27 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             }
 
             return names.ToArray();
+        }
+
+        private static List<string> CollectExpressionIdsOnLayers(FacialProfile profile, List<int> layerIndices)
+        {
+            var layerNames = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < layerIndices.Count; i++)
+            {
+                layerNames.Add(profile.Layers.Span[layerIndices[i]].Name);
+            }
+
+            var ids = new List<string>();
+            var expressions = profile.Expressions.Span;
+            for (int e = 0; e < expressions.Length; e++)
+            {
+                if (layerNames.Contains(expressions[e].Layer))
+                {
+                    ids.Add(expressions[e].Id);
+                }
+            }
+
+            return ids;
         }
 
         private static List<int> FindDeclaringLayers(FacialProfile profile, string sourceId)

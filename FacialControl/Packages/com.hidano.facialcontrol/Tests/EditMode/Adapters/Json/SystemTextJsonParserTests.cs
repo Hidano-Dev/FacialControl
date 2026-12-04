@@ -395,6 +395,46 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
 
         #endregion
 
+        #region 抑止リスト (HID-531)
+
+        private const string SuppressionProfileJson = @"{
+            ""schemaVersion"": ""1.0"",
+            ""layers"": [
+                {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input"",""weight"":1.0}]}
+            ],
+            ""expressions"": [
+                {""id"":""smile"",""name"":""Smile"",""layer"":""emotion"",""layerOverrideMask"":[""emotion""],
+                 ""snapshot"":{""transitionDuration"":0.25,""blendShapes"":[{""rendererPath"":"""",""name"":""Smile"",""value"":1.0}]}},
+                {""id"":""wink"",""name"":""Wink"",""layer"":""emotion"",""layerOverrideMask"":[""emotion""],
+                 ""suppressedExpressions"":[""smile""],
+                 ""snapshot"":{""transitionDuration"":0.25,""blendShapes"":[{""rendererPath"":"""",""name"":""Wink"",""value"":1.0}]}}
+            ]
+        }";
+
+        [Test]
+        public void ParseProfile_SuppressedExpressions_PopulatesExpression()
+        {
+            var profile = _parser.ParseProfile(SuppressionProfileJson);
+
+            CollectionAssert.AreEqual(new[] { "smile" }, profile.Expressions.Span[1].SuppressedExpressionIds.ToArray());
+            Assert.AreEqual(0, profile.Expressions.Span[0].SuppressedExpressionIds.Length, "書いていない Expression は空");
+        }
+
+        [Test]
+        public void SerializeProfile_SuppressedExpressions_RoundTrips()
+        {
+            var p1 = _parser.ParseProfile(SuppressionProfileJson);
+
+            string s1 = _parser.SerializeProfile(p1);
+            var p2 = _parser.ParseProfile(s1);
+
+            StringAssert.Contains("\"suppressedExpressions\"", s1);
+            CollectionAssert.AreEqual(new[] { "smile" }, p2.Expressions.Span[1].SuppressedExpressionIds.ToArray());
+            Assert.AreEqual(s1, _parser.SerializeProfile(p2));
+        }
+
+        #endregion
+
         #region BaseExpression
 
         [Test]

@@ -48,6 +48,9 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         [Tooltip("他レイヤーへのオーバーライド対象を表すレイヤー名配列。Domain の LayerOverrideMask に対応する永続化形式。")]
         public List<string> layerOverrideMask = new List<string>();
 
+        [Tooltip("この表情がアクティブな間、出力を止める Expression の id 一覧（抑止リスト）。どの入力から出た出力でも、この表情の適用度に比例して止める。")]
+        public List<string> suppressedExpressions = new List<string>();
+
         [Tooltip("AutoExporter がベイクした AnimationClip サンプリング結果のキャッシュ。Runtime fallback 経路で参照される。")]
         public ExpressionSnapshotDto cachedSnapshot;
 

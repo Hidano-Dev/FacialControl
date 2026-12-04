@@ -79,6 +79,16 @@ namespace Hidano.FacialControl.Domain.Models
         public ReadOnlyMemory<OverlaySlotBinding> Overlays { get; }
 
         /// <summary>
+        /// この表情がアクティブな間、出力を止める Expression の id 一覧（抑止リスト。HID-531）。
+        /// </summary>
+        /// <remarks>
+        /// 止める対象は Expression を扱う入力源（Normal / Analog / Overlay の各 binding、
+        /// <c>FacialController.Activate</c>）から出た出力すべて。止める強さはこの表情の今の適用度に比例する。
+        /// 自分自身の id、Profile に無い id は無視される。null / 空白の要素と重複は構築時に取り除く。
+        /// </remarks>
+        public ReadOnlyMemory<string> SuppressedExpressionIds { get; }
+
+        /// <summary>
         /// SnapshotId 参照型コンストラクタ。
         /// Bridge field（TransitionDuration / TransitionCurve / BlendShapeValues）は default 値で初期化される。
         /// </summary>
@@ -93,7 +103,8 @@ namespace Hidano.FacialControl.Domain.Models
             string layer,
             LayerOverrideMask overrideMask,
             string snapshotId,
-            OverlaySlotBinding[] overlays = null)
+            OverlaySlotBinding[] overlays = null,
+            string[] suppressedExpressionIds = null)
         {
             if (id == null)
                 throw new ArgumentNullException(nameof(id));
@@ -122,6 +133,7 @@ namespace Hidano.FacialControl.Domain.Models
             TransitionCurve = default;
             BlendShapeValues = Array.Empty<BlendShapeMapping>();
             Overlays = CopyOverlays(overlays);
+            SuppressedExpressionIds = CopySuppressedIds(suppressedExpressionIds);
         }
 
         /// <summary>
@@ -140,6 +152,9 @@ namespace Hidano.FacialControl.Domain.Models
         /// この表情がアクティブな間、抑制対象とする他レイヤーのビットフラグ。
         /// 既定値 <see cref="LayerOverrideMask.None"/>（後方互換）。
         /// </param>
+        /// <param name="suppressedExpressionIds">
+        /// この表情がアクティブな間に出力を止める Expression の id 配列（HID-531）。null の場合は空配列。
+        /// </param>
         public Expression(
             string id,
             string name,
@@ -148,7 +163,8 @@ namespace Hidano.FacialControl.Domain.Models
             TransitionCurve transitionCurve = default,
             BlendShapeMapping[] blendShapeValues = null,
             OverlaySlotBinding[] overlays = null,
-            LayerOverrideMask overrideMask = LayerOverrideMask.None)
+            LayerOverrideMask overrideMask = LayerOverrideMask.None,
+            string[] suppressedExpressionIds = null)
         {
             if (id == null)
                 throw new ArgumentNullException(nameof(id));
@@ -183,6 +199,60 @@ namespace Hidano.FacialControl.Domain.Models
             }
 
             Overlays = CopyOverlays(overlays);
+            SuppressedExpressionIds = CopySuppressedIds(suppressedExpressionIds);
+        }
+
+        // null / 空白の要素と重複を取り除いてコピーする。
+        private static ReadOnlyMemory<string> CopySuppressedIds(string[] source)
+        {
+            if (source == null || source.Length == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            var buffer = new string[source.Length];
+            int count = 0;
+            for (int i = 0; i < source.Length; i++)
+            {
+                string id = source[i];
+                if (string.IsNullOrWhiteSpace(id) || Array.IndexOf(buffer, id, 0, count) >= 0)
+                {
+                    continue;
+                }
+                buffer[count++] = id;
+            }
+
+            if (count == 0)
+            {
+                return Array.Empty<string>();
+            }
+            if (count != buffer.Length)
+            {
+                Array.Resize(ref buffer, count);
+            }
+            return buffer;
+        }
+
+        /// <summary>
+        /// <paramref name="expressionId"/> がこの表情の抑止リストにあるか（Ordinal 比較）。
+        /// </summary>
+        /// <param name="expressionId">調べる Expression の id。null / 空文字なら false。</param>
+        public bool Suppresses(string expressionId)
+        {
+            if (string.IsNullOrEmpty(expressionId))
+            {
+                return false;
+            }
+
+            var span = SuppressedExpressionIds.Span;
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (string.Equals(span[i], expressionId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static ReadOnlyMemory<OverlaySlotBinding> CopyOverlays(OverlaySlotBinding[] source)

@@ -137,7 +137,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
                 {
                     bindingMode = BindingMode.Overlay,
                     actionName = "OverlayWeight",
-                    overlaySlot = "overlay",
+                    expressionId = "close",
                     overlayTargetLayer = "overlay"
                 }
             });
@@ -183,23 +183,18 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             public List<Domain.Adapters.AdapterBindingBase> WritableAdapterBindings => _adapterBindings;
             public static FacialProfile CreateProfile() => new FacialProfile("1.0.0",
                 new[] { new LayerDefinition("emotion", 0, ExclusionMode.LastWins), new LayerDefinition("overlay", 1, ExclusionMode.LastWins) },
-                new[] { new Expression("smile", "Smile", "emotion", 0f, TransitionCurve.Linear,
-                    new[] { new BlendShapeMapping("smile", 1f) },
-                    new[] { new OverlaySlotBinding("overlay", suppress: false, snapshot: new ExpressionSnapshot(
-                        "overlay-expression", Expression.DefaultTransitionDuration, TransitionCurvePreset.Linear,
-                        new[] { new BlendShapeSnapshot(string.Empty, "overlay", 1f) }, null, null)) }) },
+                new[]
+                {
+                    new Expression("smile", "Smile", "emotion", 0f, TransitionCurve.Linear,
+                        new[] { new BlendShapeMapping("smile", 1f) }),
+                    new Expression("close", "Close", "overlay", 0f, TransitionCurve.Linear,
+                        new[] { new BlendShapeMapping("overlay", 1f) }),
+                },
                 layerInputSources: new[]
                 {
                     new[] { new InputSourceDeclaration("overlay-input", 1f, null) },
                     new[] { new InputSourceDeclaration("overlay-input:overlay:overlay", 1f, null) }
-                },
-                defaultOverlays: new[]
-                {
-                    new OverlaySlotBinding("overlay", suppress: false, snapshot: new ExpressionSnapshot(
-                        "overlay-default", Expression.DefaultTransitionDuration, TransitionCurvePreset.Linear,
-                        new[] { new BlendShapeSnapshot(string.Empty, "overlay", 1f) }, null, null))
-                },
-                slots: new[] { "overlay" });
+                });
             public override FacialProfile LoadProfile() => CreateProfile();
         }
     }
