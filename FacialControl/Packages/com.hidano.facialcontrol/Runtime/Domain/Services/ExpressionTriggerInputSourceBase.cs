@@ -41,7 +41,7 @@ namespace Hidano.FacialControl.Domain.Services
     /// </list>
     /// </para>
     /// </remarks>
-    public abstract class ExpressionTriggerInputSourceBase : IInputSource
+    public abstract class ExpressionTriggerInputSourceBase : IInputSource, IExpressionWeightSource
     {
         private const float DefaultReleaseTransitionDuration = Expression.DefaultTransitionDuration;
 
@@ -73,6 +73,13 @@ namespace Hidano.FacialControl.Domain.Services
         private readonly float[] _snapshotValues;
         private readonly float[] _targetValues;
         private readonly float[] _currentValues;
+
+        // Expression ごとの適用度 (HID-530)。BlendShape 値と同じ進み具合で、遷移開始時点の値から目標へ補間する。
+        // 添字は _expressionIndices が Profile の Expression id に振った番号。
+        private readonly Dictionary<string, int> _expressionIndices;
+        private readonly float[] _snapshotWeights;
+        private readonly float[] _targetWeights;
+        private readonly float[] _currentWeights;
         private BitArray _activeMaskRef;
         private BitArray _targetMaskRef;
         private bool _targetMaskUsesUnionBuffer;
@@ -212,6 +219,12 @@ namespace Hidano.FacialControl.Domain.Services
             _snapshotValues = new float[blendShapeCount];
             _targetValues = new float[blendShapeCount];
             _currentValues = new float[blendShapeCount];
+
+            _expressionIndices = BuildExpressionIndices(profile);
+            _snapshotWeights = new float[_expressionIndices.Count];
+            _targetWeights = new float[_expressionIndices.Count];
+            _currentWeights = new float[_expressionIndices.Count];
+
             _elapsedTime = 0f;
             _duration = 0f;
             _curve = TransitionCurve.Linear;
@@ -347,6 +360,10 @@ namespace Hidano.FacialControl.Domain.Services
             Array.Copy(_targetValues, _snapshotValues, BlendShapeCount);
             Array.Copy(_targetValues, _currentValues, BlendShapeCount);
 
+            ComposeTargetWeights();
+            Array.Copy(_targetWeights, _snapshotWeights, _targetWeights.Length);
+            Array.Copy(_targetWeights, _currentWeights, _targetWeights.Length);
+
             _elapsedTime = 0f;
             _duration = 0f;
             _curve = TransitionCurve.Linear;
@@ -396,10 +413,12 @@ namespace Hidano.FacialControl.Domain.Services
 
             float weight = TransitionCalculator.ComputeBlendWeight(_curve, _elapsedTime, _duration);
             ExclusionResolver.ResolveLastWins(_snapshotValues, _targetValues, weight, _currentValues);
+            ExclusionResolver.ResolveLastWins(_snapshotWeights, _targetWeights, weight, _currentWeights);
 
             if (_duration <= 0f || _elapsedTime >= _duration)
             {
                 Array.Copy(_targetValues, _currentValues, BlendShapeCount);
+                Array.Copy(_targetWeights, _currentWeights, _targetWeights.Length);
                 if (_targetMaskUsesUnionBuffer)
                 {
                     RefreshActiveUnionMask();
@@ -428,6 +447,50 @@ namespace Hidano.FacialControl.Domain.Services
             {
                 output[i] = _currentValues[i];
             }
+            return true;
+        }
+
+        /// <summary>
+        /// <paramref name="expressionId"/> の今の適用度を返す (HID-530)。
+        /// 遷移中は、遷移開始時点の適用度から目標（LastWins なら top=1・他=0、Blend なら積まれているもの全部=1）へ、
+        /// BlendShape 値と同じ進み具合で補間した値になる。
+        /// レイヤー別の子スタックがあるときは、Tick されるのは子スタックなので、子スタックの値の最大を返す。
+        /// </summary>
+        /// <param name="expressionId">Expression の id。</param>
+        /// <param name="weight">適用度 (0..1)。Profile に無い Expression なら 0。</param>
+        /// <returns>Profile にある Expression なら true（適用度が 0 でも true）。</returns>
+        public bool TryGetExpressionWeight(string expressionId, out float weight)
+        {
+            weight = 0f;
+            if (expressionId == null)
+            {
+                return false;
+            }
+
+            if (HasLayerStacks)
+            {
+                bool found = false;
+                for (int i = 0; i < _layerStacks.Count; i++)
+                {
+                    if (_layerStacks[i].TryGetExpressionWeight(expressionId, out float stackWeight))
+                    {
+                        found = true;
+                        if (stackWeight > weight)
+                        {
+                            weight = stackWeight;
+                        }
+                    }
+                }
+
+                return found;
+            }
+
+            if (!_expressionIndices.TryGetValue(expressionId, out int index))
+            {
+                return false;
+            }
+
+            weight = _currentWeights[index];
             return true;
         }
 
@@ -908,6 +971,9 @@ namespace Hidano.FacialControl.Domain.Services
             PrepareTargetMask(outgoingMask);
             Expression? lastExpression = ComposeTargetValues(_targetValues);
 
+            Array.Copy(_currentWeights, _snapshotWeights, _currentWeights.Length);
+            ComposeTargetWeights();
+
             if (lastExpression.HasValue)
             {
                 _duration = lastExpression.Value.TransitionDuration;
@@ -955,6 +1021,55 @@ namespace Hidano.FacialControl.Domain.Services
             }
 
             return _profile.FindExpressionById(_activeExpressionIds[lastIdx]);
+        }
+
+        /// <summary>
+        /// 今のスタックから、Expression ごとの適用度の目標を <c>_targetWeights</c> に書く。
+        /// LastWins は top だけ 1、Blend は積まれているもの全部 1。Profile に無い id は無視する。
+        /// </summary>
+        private void ComposeTargetWeights()
+        {
+            Array.Clear(_targetWeights, 0, _targetWeights.Length);
+            int count = _activeExpressionIds.Count;
+            if (count == 0)
+            {
+                return;
+            }
+
+            if (ExclusionMode == ExclusionMode.LastWins)
+            {
+                SetTargetWeight(_activeExpressionIds[count - 1]);
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                SetTargetWeight(_activeExpressionIds[i]);
+            }
+        }
+
+        private void SetTargetWeight(string expressionId)
+        {
+            if (expressionId != null && _expressionIndices.TryGetValue(expressionId, out int index))
+            {
+                _targetWeights[index] = 1f;
+            }
+        }
+
+        private static Dictionary<string, int> BuildExpressionIndices(FacialProfile profile)
+        {
+            var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+            var expressions = profile.Expressions.Span;
+            for (int i = 0; i < expressions.Length; i++)
+            {
+                string id = expressions[i].Id;
+                if (id != null && !indices.ContainsKey(id))
+                {
+                    indices.Add(id, indices.Count);
+                }
+            }
+
+            return indices;
         }
 
         private void PrepareTargetMask(BitArray outgoingMask)

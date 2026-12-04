@@ -803,6 +803,133 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.AreEqual(0.0f, shortBuffer[1], 1e-5f);
         }
 
+        // ================================================================
+        // Expression の適用度 (HID-530)
+        // ================================================================
+
+        [Test]
+        public void TryGetExpressionWeight_ImplementsExpressionWeightSource()
+        {
+            Assert.That(CreateSource(), Is.InstanceOf<IExpressionWeightSource>());
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_NotTriggered_ReturnsTrueWithZero()
+        {
+            var source = CreateSource();
+
+            bool found = source.TryGetExpressionWeight("smile", out float weight);
+
+            Assert.IsTrue(found, "Profile にある Expression は扱う対象");
+            Assert.AreEqual(0f, weight, 1e-5f);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_UnknownOrNullId_ReturnsFalseWithZero()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+            source.Tick(1f);
+
+            Assert.IsFalse(source.TryGetExpressionWeight("unknown", out float unknownWeight));
+            Assert.AreEqual(0f, unknownWeight);
+            Assert.IsFalse(source.TryGetExpressionWeight(null, out float nullWeight));
+            Assert.AreEqual(0f, nullWeight);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_DuringTriggerOnTransition_FollowsTransitionProgress()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+
+            source.Tick(0.1f); // duration 0.2 の半分
+            source.TryGetExpressionWeight("smile", out float half);
+            source.Tick(0.1f);
+            source.TryGetExpressionWeight("smile", out float full);
+
+            Assert.AreEqual(0.5f, half, 1e-5f);
+            Assert.AreEqual(1f, full, 1e-5f);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_LastWinsSwitch_CrossFadesOutgoingAndIncoming()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+            source.Tick(1f);
+
+            source.TriggerOn("angry");
+            source.Tick(0.1f);
+
+            source.TryGetExpressionWeight("smile", out float smile);
+            source.TryGetExpressionWeight("angry", out float angry);
+            Assert.AreEqual(0.5f, smile, 1e-5f, "LastWins では下に積まれた smile は 0 へ向かう");
+            Assert.AreEqual(0.5f, angry, 1e-5f);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_SwitchDuringTransition_StartsFromCurrentWeight()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+            source.Tick(0.1f); // smile = 0.5
+
+            source.TriggerOn("angry");
+            source.Tick(0.1f); // 新遷移の半分
+
+            source.TryGetExpressionWeight("smile", out float smile);
+            source.TryGetExpressionWeight("angry", out float angry);
+            Assert.AreEqual(0.25f, smile, 1e-5f, "遷移途中の 0.5 から 0 へ半分進む");
+            Assert.AreEqual(0.5f, angry, 1e-5f);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_TriggerOff_FadesToZero()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+            source.Tick(1f);
+
+            source.TriggerOff("smile");
+            source.Tick(Expression.DefaultTransitionDuration * 0.5f);
+            source.TryGetExpressionWeight("smile", out float half);
+            source.Tick(Expression.DefaultTransitionDuration);
+            source.TryGetExpressionWeight("smile", out float zero);
+
+            Assert.AreEqual(0.5f, half, 1e-5f, "解除の遷移は既定の遷移時間で進む");
+            Assert.AreEqual(0f, zero, 1e-5f);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_BlendMode_AllStackedExpressionsReachOne()
+        {
+            var source = CreateSource(exclusionMode: ExclusionMode.Blend);
+            source.TriggerOn("smile");
+            source.TriggerOn("angry");
+            source.Tick(1f);
+
+            source.TryGetExpressionWeight("smile", out float smile);
+            source.TryGetExpressionWeight("angry", out float angry);
+            source.TryGetExpressionWeight("sad", out float sad);
+            Assert.AreEqual(1f, smile, 1e-5f);
+            Assert.AreEqual(1f, angry, 1e-5f);
+            Assert.AreEqual(0f, sad, 1e-5f);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_ResetToExpressionStack_EstablishesImmediately()
+        {
+            var source = CreateSource();
+
+            source.ResetToExpressionStack(new[] { "smile", "angry" });
+
+            source.TryGetExpressionWeight("smile", out float smile);
+            source.TryGetExpressionWeight("angry", out float angry);
+            Assert.AreEqual(0f, smile, 1e-5f, "LastWins では top 以外は 0");
+            Assert.AreEqual(1f, angry, 1e-5f);
+        }
+
         private static void AssertMaskBits(BitArray mask, params bool[] expected)
         {
             Assert.That(mask, Is.Not.Null);

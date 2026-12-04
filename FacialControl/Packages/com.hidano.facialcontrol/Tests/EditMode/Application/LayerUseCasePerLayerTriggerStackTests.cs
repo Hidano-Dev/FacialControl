@@ -99,6 +99,36 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
+        public void TryGetExpressionWeight_SameTriggerOnTwoLayers_ReturnsEachExpressionWeight()
+        {
+            // HID-530: レイヤーに登録された入力源から Expression の適用度を集める。
+            var profile = BuildProfile(smileDuration: 0.2f);
+            var source = new TriggerSource(profile);
+            using var useCase = CreateUseCase(profile, source, source);
+
+            source.TriggerOn("smile");
+            source.TriggerOn("eyeclose");
+            useCase.UpdateWeights(0.1f);
+
+            Assert.IsTrue(useCase.TryGetExpressionWeight("smile", out float smile));
+            Assert.AreEqual(0.5f, smile, 1e-4f, "smile は遷移の半分");
+            Assert.IsTrue(useCase.TryGetExpressionWeight("eyeclose", out float eyeClose));
+            Assert.AreEqual(1f, eyeClose, 1e-4f, "遷移時間 0 の eyeclose は即 1");
+            Assert.IsTrue(useCase.TryGetExpressionWeight("open", out float open));
+            Assert.AreEqual(0f, open, 1e-4f);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_NoSourceHandlesExpression_ReturnsFalse()
+        {
+            var profile = BuildProfile();
+            using var useCase = CreateUseCase(profile, null, null);
+
+            Assert.IsFalse(useCase.TryGetExpressionWeight("smile", out float weight));
+            Assert.AreEqual(0f, weight);
+        }
+
+        [Test]
         public void UpdateWeights_SameTriggerOnTwoLayers_LegacySharedSlot_LosesSmile()
         {
             // 改修前の形（共有スタック）では LastWins の末尾 eyeclose だけが両レイヤーへ出て、笑いが消えていた。

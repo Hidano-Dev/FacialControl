@@ -36,7 +36,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// （Timeline / REC の乗っ取りが BlendShape 出力まで届くための経路）。Attach しない限り従来どおり構築時の source を読む。
     /// </para>
     /// </remarks>
-    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer
+    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, IExpressionWeightSource
     {
         /// <summary>本入力源の予約識別子。</summary>
         public const string ReservedId = "analog-expression";
@@ -124,6 +124,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
                 resolved.Add(new ResolvedBinding(
                     sourceId: b.SourceId,
+                    expressionId: b.ExpressionId,
                     source: source,
                     sourceAxis: Math.Max(0, b.SourceAxis),
                     scale: b.Scale,
@@ -228,16 +229,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
             for (int i = 0; i < resolvedCount; i++)
             {
                 var rb = _resolvedBindings[i];
-                var source = rb.Source;
-                if (!source.IsValid) continue;
-                if (rb.SourceAxis >= source.AxisCount) continue;
-                if (!TryReadAxis(source, rb.SourceAxis, out float raw)) continue;
-
-                // analog scalar の負方向は 0 にクランプ (LT/RT は 0..1 を想定)。
-                // 応答カーブは入力値に掛ける (REC / Timeline が差し替えた入力にも同じく掛かる)。
-                float scalar = raw < 0f ? 0f : raw;
-                scalar = AnalogResponseCurve.Evaluate(rb.ResponseCurve, scalar);
-                scalar *= rb.Scale;
+                if (!TryEvaluateScalar(rb, out float scalar)) continue;
                 if (scalar <= 0f) continue;
 
                 anyContribution = true;
@@ -260,6 +252,60 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 output[i] = cache[i];
             }
 
+            return true;
+        }
+
+        /// <summary>
+        /// <paramref name="expressionId"/> の今の適用度を返す (HID-530)。
+        /// binding ごとの <c>curve(入力) × scale</c> を足し、0..1 に収める（BlendShape 値に掛けるのと同じ値）。
+        /// 読み先は REC / Timeline が差し替えた入力にも追従する。
+        /// </summary>
+        /// <param name="expressionId">Expression の id。</param>
+        /// <param name="weight">適用度 (0..1)。binding が無ければ 0。</param>
+        /// <returns>この入力源に <paramref name="expressionId"/> の binding があれば true。</returns>
+        public bool TryGetExpressionWeight(string expressionId, out float weight)
+        {
+            weight = 0f;
+            if (expressionId == null)
+            {
+                return false;
+            }
+
+            bool found = false;
+            float sum = 0f;
+            for (int i = 0; i < _resolvedBindings.Length; i++)
+            {
+                var rb = _resolvedBindings[i];
+                if (!string.Equals(rb.ExpressionId, expressionId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                found = true;
+                if (TryEvaluateScalar(rb, out float scalar) && scalar > 0f)
+                {
+                    sum += scalar;
+                }
+            }
+
+            weight = sum > 1f ? 1f : sum;
+            return found;
+        }
+
+        // binding の入力を読み、応答カーブと scale を掛けた値を返す。読めなければ false。
+        private static bool TryEvaluateScalar(ResolvedBinding rb, out float scalar)
+        {
+            scalar = 0f;
+            var source = rb.Source;
+            if (!source.IsValid) return false;
+            if (rb.SourceAxis >= source.AxisCount) return false;
+            if (!TryReadAxis(source, rb.SourceAxis, out float raw)) return false;
+
+            // analog scalar の負方向は 0 にクランプ (LT/RT は 0..1 を想定)。
+            // 応答カーブは入力値に掛ける (REC / Timeline が差し替えた入力にも同じく掛かる)。
+            scalar = raw < 0f ? 0f : raw;
+            scalar = AnalogResponseCurve.Evaluate(rb.ResponseCurve, scalar);
+            scalar *= rb.Scale;
             return true;
         }
 
@@ -305,6 +351,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
         private sealed class ResolvedBinding
         {
             public readonly string SourceId;
+            public readonly string ExpressionId;
             public readonly IAnalogInputSource OriginalSource;
             public readonly int SourceAxis;
             public readonly float Scale;
@@ -316,6 +363,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
             public ResolvedBinding(
                 string sourceId,
+                string expressionId,
                 IAnalogInputSource source,
                 int sourceAxis,
                 float scale,
@@ -324,6 +372,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 float[] blendShapeValues)
             {
                 SourceId = sourceId;
+                ExpressionId = expressionId;
                 OriginalSource = source;
                 Source = source;
                 SourceAxis = sourceAxis;
