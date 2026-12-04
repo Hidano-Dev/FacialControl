@@ -108,4 +108,39 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     -unity-font-style: bold;
+    font-size: 14px;
+}
+
+/* Expression 行は Foldout。見出し (トグル) を行の全幅に伸ばし、× ボタンを右端に置く。 */
+.facial-control-expression-row {
+    margin-bottom: 8px;
+}
+
+.facial-control-expression-row > .unity-foldout__toggle {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.facial-control-expression-row > .unity-foldout__toggle > .unity-toggle__input {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.facial-control-expression-row > .unity-foldout__content {
+    margin-left: 6px;
+    padding-left: 6px;
+    border-left-width: 2px;
+    border-left-color: rgba(128, 128, 128, 0.6);
+}
+
+.facial-control-expression-row-name-header__remove {
+    flex-shrink: 0;
+    width: 22px;
+    height: 20px;
+    margin-left: 6px;
+    padding-left: 0;
+    padding-right: 0;
+    -unity-text-align: middle-center;
+    font-size: 14px;
 }

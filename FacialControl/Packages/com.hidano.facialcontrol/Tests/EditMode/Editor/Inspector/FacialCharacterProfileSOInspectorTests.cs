@@ -90,6 +90,23 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             Assert.That(root.Q<TabView>(FacialCharacterProfileSOInspector.TabViewName), Is.Not.Null);
         }
 
+        [Test]
+        public void CreateInspectorGUI_Expression_BuildsCollapsibleRowWithDetailsAndRemoveButton()
+        {
+            // HID-534: 各 Expression は Foldout。見出しに × ボタン、抑止する表情などは「詳細設定」に入る。
+            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so.Expressions.Add(CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName }));
+
+            var root = BuildInspectorRoot();
+            var row = root.Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionRowFoldoutName);
+            Assert.That(row, Is.Not.Null);
+            Assert.That(row.Q<Button>(FacialCharacterProfileSOInspector.ExpressionRowRemoveButtonName), Is.Not.Null);
+
+            var details = row.Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionRowDetailsFoldoutName);
+            Assert.That(details, Is.Not.Null);
+            Assert.That(details.Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionRowSuppressedFieldName), Is.Not.Null);
+        }
+
         // ルーティングエディタ本体は com.hidano.facialcontrol.routing-editor にあり、
         // core は RoutingEditorLauncher への登録有無でボタンの表示を切り替える。
         [Test]
