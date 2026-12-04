@@ -257,7 +257,8 @@
                 "lookUpAngle": 15.0,
                 "lookDownAngle": 9.0,
                 "outerYawAngle": 15.0,
-                "innerYawAngle": 18.0
+                "innerYawAngle": 18.0,
+                "expressionBiases": []
             }
         ]
     },
