@@ -258,6 +258,7 @@ namespace Hidano.FacialControl.Editor.AutoExport
                         name = src.name ?? string.Empty,
                         layer = src.layer ?? string.Empty,
                         layerOverrideMask = resolvedMask,
+                        suppressedExpressions = CopyStringList(src.suppressedExpressions),
                         snapshot = src.cachedSnapshot ?? CreateDefaultSnapshotDto(),
                     };
 

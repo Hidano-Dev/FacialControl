@@ -161,5 +161,45 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.IsTrue((expression.OverrideMask & LayerOverrideMask.Bit3) != 0);
             Assert.IsTrue((expression.OverrideMask & LayerOverrideMask.Bit7) != 0);
         }
+
+        // --- 抑止リスト (HID-531) ---
+
+        [Test]
+        public void Ctor_SuppressedIds_DropsBlankAndDuplicateEntries()
+        {
+            var expression = new Expression(
+                "wink", "wink", "overlay", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("eye", 1f) },
+                suppressedExpressionIds: new[] { "blink", "", null, " ", "blink", "smile" });
+
+            CollectionAssert.AreEqual(new[] { "blink", "smile" }, expression.SuppressedExpressionIds.ToArray());
+            Assert.IsTrue(expression.Suppresses("blink"));
+            Assert.IsFalse(expression.Suppresses("angry"));
+            Assert.IsFalse(expression.Suppresses(null));
+        }
+
+        [Test]
+        public void Ctor_SuppressedIdsOmitted_IsEmpty()
+        {
+            var expression = new Expression(
+                "smile", "smile", "emotion", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("smile", 1f) });
+
+            Assert.AreEqual(0, expression.SuppressedExpressionIds.Length);
+        }
+
+        [Test]
+        public void Ctor_SuppressedIds_CallerArrayChangeDoesNotLeak()
+        {
+            var ids = new[] { "blink" };
+            var expression = new Expression(
+                "wink", "wink", "overlay", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("eye", 1f) },
+                suppressedExpressionIds: ids);
+
+            ids[0] = "smile";
+
+            Assert.IsTrue(expression.Suppresses("blink"), "防御コピーされている");
+        }
     }
 }

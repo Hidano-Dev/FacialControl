@@ -1,8 +1,5 @@
 ﻿{
     "schemaVersion": "1.0",
-    "slots": [
-        "blink"
-    ],
     "layers": [
         {
             "name": "emotion",
@@ -25,11 +22,14 @@
             "exclusionMode": "lastWins",
             "inputSources": [
                 {
-                    "id": "input-system:overlay:blink",
+                    "id": "input-system:overlay:overlay",
                     "weight": 1.0
                 }
             ]
         }
+    ],
+    "slots": [
+        "blink"
     ],
     "expressions": [
         {
@@ -39,6 +39,7 @@
             "layerOverrideMask": [
                 "emotion"
             ],
+            "suppressedExpressions": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -51,7 +52,7 @@
                     {
                         "rendererPath": "Body",
                         "name": "口角上げ",
-                        "value": 0.6
+                        "value": 0.6000000238418579
                     }
                 ],
                 "bones": [],
@@ -62,7 +63,13 @@
                     {
                         "slot": "blink",
                         "suppress": false,
-                        "snapshot": null
+                        "snapshot": {
+                            "transitionDuration": 0.06666667014360428,
+                            "transitionCurvePreset": "Linear",
+                            "blendShapes": [],
+                            "bones": [],
+                            "rendererPaths": []
+                        }
                     }
                 ]
             }
@@ -74,6 +81,7 @@
             "layerOverrideMask": [
                 "emotion"
             ],
+            "suppressedExpressions": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -97,7 +105,8 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ]
+                ],
+                "overlays": []
             }
         },
         {
@@ -107,6 +116,7 @@
             "layerOverrideMask": [
                 "emotion"
             ],
+            "suppressedExpressions": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -119,13 +129,14 @@
                     {
                         "rendererPath": "Body",
                         "name": "▲",
-                        "value": 0.8
+                        "value": 0.800000011920929
                     }
                 ],
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ]
+                ],
+                "overlays": []
             }
         },
         {
@@ -135,6 +146,7 @@
             "layerOverrideMask": [
                 "emotion"
             ],
+            "suppressedExpressions": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -148,7 +160,8 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ]
+                ],
+                "overlays": []
             }
         },
         {
@@ -157,6 +170,9 @@
             "layer": "emotion",
             "layerOverrideMask": [
                 "emotion"
+            ],
+            "suppressedExpressions": [
+                "blink"
             ],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
@@ -186,159 +202,31 @@
                     {
                         "slot": "blink",
                         "suppress": true,
-                        "snapshot": null
+                        "snapshot": {
+                            "transitionDuration": 0.06666667014360428,
+                            "transitionCurvePreset": "Linear",
+                            "blendShapes": [],
+                            "bones": [],
+                            "rendererPaths": []
+                        }
                     }
                 ]
             }
         },
         {
-            "id": "eye_look",
-            "name": "目線",
-            "layer": "emotion",
-            "layerOverrideMask": [
-                "emotion"
-            ],
-            "snapshot": {
-                "transitionDuration": 0.10000000149011612,
-                "transitionCurvePreset": "Linear",
-                "blendShapes": [],
-                "bones": [],
-                "rendererPaths": []
-            }
-        }
-    ],
-    "baseExpression": {
-        "transitionDuration": 0.06666667014360428,
-        "transitionCurvePreset": "Linear",
-        "blendShapes": [],
-        "bones": [],
-        "rendererPaths": []
-    },
-    "rendererPaths": [
-        "Body"
-    ],
-    "defaultOverlays": [
-        {
-            "slot": "blink",
-            "suppress": false,
+            "id": "blink",
+            "name": "Blink",
+            "layer": "overlay",
+            "layerOverrideMask": [],
+            "suppressedExpressions": [],
             "snapshot": {
                 "transitionDuration": 0.05000000074505806,
                 "transitionCurvePreset": "Linear",
                 "blendShapes": [
                     {
                         "rendererPath": "Body",
-                        "name": "Looking Up",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "Looking Down",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
                         "name": "まばたき",
                         "value": 1.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "笑い",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "なごみ",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "じと目",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "はぅ",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "びっくり",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "ｷﾘｯ",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "グルグル",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "星目",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "はちゅ目",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "はちゅ目縦潰れ",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "はちゅ目横潰れ",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "はぁと",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "瞳小",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "瞳縦潰れ",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "光小",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "ウィンク",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "ウィンク右",
-                        "value": 0.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "ウィンク２",
-                        "value": 1.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "ｳｨﾝｸ２右",
-                        "value": 1.0
-                    },
-                    {
-                        "rendererPath": "Body",
-                        "name": "下",
-                        "value": 0.3
                     }
                 ],
                 "bones": [],
@@ -349,16 +237,41 @@
             }
         }
     ],
+    "baseExpression": {
+        "transitionDuration": 0.06666667014360428,
+        "transitionCurvePreset": "Linear",
+        "blendShapes": [],
+        "bones": [],
+        "rendererPaths": [],
+        "overlays": []
+    },
+    "rendererPaths": [
+        "Body"
+    ],
     "gaze": {
-      "channels": [{
-        "id": "gaze",
-            "leftEyeBonePath": "Left Eye",
-            "rightEyeBonePath": "Right Eye",
-            "lookUpAngle": 15.0,
-            "lookDownAngle": 9.0,
-            "outerYawAngle": 15.0,
-            "innerYawAngle": 18.0
+        "channels": [
+            {
+                "id": "gaze",
+                "leftEyeBonePath": "",
+                "rightEyeBonePath": "",
+                "lookUpAngle": 15.0,
+                "lookDownAngle": 9.0,
+                "outerYawAngle": 15.0,
+                "innerYawAngle": 18.0
+            }
+        ]
+    },
+    "defaultOverlays": [
+        {
+            "slot": "blink",
+            "suppress": false,
+            "snapshot": {
+                "transitionDuration": 0.06666667014360428,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [],
+                "bones": [],
+                "rendererPaths": []
+            }
         }
-      ]
-    }
+    ]
 }

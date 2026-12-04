@@ -20,7 +20,7 @@ namespace Hidano.FacialControl.InputSystem.Adapters.ScriptableObject
     [Serializable]
     public sealed class ExpressionBindingEntry
     {
-        [Tooltip("動作モード。Normal=通常キー、Gaze=目線、Analog=連続値で expression を駆動。")]
+        [Tooltip("動作モード。Normal=通常キー、Gaze=目線、Analog=連続値で expression を駆動、Overlay=連続値で expression を別レイヤーに重ねる。")]
         public BindingMode bindingMode = BindingMode.Normal;
 
         [Tooltip("対象 InputAction 名 (InputActionAsset の対象 ActionMap 配下に存在するもの)。")]
@@ -46,14 +46,9 @@ namespace Hidano.FacialControl.InputSystem.Adapters.ScriptableObject
         public TriggerMode triggerMode = TriggerMode.Hold;
 
         [Tooltip(
-            "Overlay モード時のみ有効: 駆動する overlay slot 識別子（例: blink）。"
-            + " 同じ slot を複数の Action で駆動した場合、最後に書き込まれた weight が反映される。")]
-        public string overlaySlot;
-
-        [Tooltip(
-            "Overlay モード時のみ有効: 重ね合わせを行う対象レイヤー名。"
-            + " このレイヤーの weight を Action 値で毎フレーム更新する。"
-            + " 通常は emotion レイヤーより priority が大きいレイヤーを指定する（typically \"overlay\"）。")]
+            "Overlay モード時のみ有効: 選んだ Expression を重ねるレイヤー名（既定 \"overlay\"）。"
+            + " Expression に Action の値を掛けて、入力源 <slug>:overlay:<レイヤー名> から出力する（レイヤー weight は変えない）。"
+            + " そのレイヤーの inputSources にこの入力源を宣言して配線する。同じレイヤーへ複数の Action を重ねられる。")]
         public string overlayTargetLayer = "overlay";
 
         [Tooltip(

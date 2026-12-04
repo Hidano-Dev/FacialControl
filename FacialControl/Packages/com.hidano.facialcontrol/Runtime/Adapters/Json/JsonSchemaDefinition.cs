@@ -137,6 +137,11 @@ namespace Hidano.FacialControl.Adapters.Json
                 public const string LayerOverrideMask = "layerOverrideMask";
 
                 /// <summary>
+                /// 抑止リスト（この表情がアクティブな間、出力を止める Expression の id 配列。HID-531）。
+                /// </summary>
+                public const string SuppressedExpressions = "suppressedExpressions";
+
+                /// <summary>
                 /// snapshot 内の overlays フィールド名（slot 別 overlay binding）。
                 /// </summary>
                 public const string Overlays = "overlays";

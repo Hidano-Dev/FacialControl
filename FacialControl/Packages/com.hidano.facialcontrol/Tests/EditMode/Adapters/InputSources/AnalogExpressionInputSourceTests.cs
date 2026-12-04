@@ -325,6 +325,61 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
 
         #endregion
 
+        #region 抑止リスト (HID-531)
+
+        [Test]
+        public void TryWriteValues_Suppressed_ScalesOutputByOneMinusFactor()
+        {
+            AnalogExpressionInputSource sut = Build();
+            var suppression = CreateSuppression();
+            suppression.SetFactorForTesting(ExpressionId, 0.25f);
+
+            sut.SetExpressionSuppression(suppression);
+
+            AssertOutput(sut, OriginalValue * 0.75f);
+        }
+
+        [Test]
+        public void TryWriteValues_FullySuppressed_WritesNothing()
+        {
+            AnalogExpressionInputSource sut = Build();
+            var suppression = CreateSuppression();
+            suppression.SetFactorForTesting(ExpressionId, 1f);
+            sut.SetExpressionSuppression(suppression);
+
+            Span<float> output = stackalloc float[BlendShapeNames.Length];
+            output.Clear();
+            sut.TryWriteValues(output);
+
+            Assert.That(output[0], Is.EqualTo(0f).Within(1e-6f));
+            Assert.That(output[1], Is.EqualTo(0f).Within(1e-6f));
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_Suppressed_StillReturnsRawWeight()
+        {
+            // 抑止の連鎖を 1 フレーム遅れで読むため、入力源が返す適用度は抑止前の値のまま。
+            AnalogExpressionInputSource sut = Build();
+            var suppression = CreateSuppression();
+            suppression.SetFactorForTesting(ExpressionId, 1f);
+            sut.SetExpressionSuppression(suppression);
+
+            sut.TryGetExpressionWeight(ExpressionId, out float weight);
+
+            Assert.That(weight, Is.EqualTo(OriginalValue).Within(1e-6f));
+        }
+
+        private static Hidano.FacialControl.Domain.Services.ExpressionSuppressionState CreateSuppression()
+        {
+            var profile = new FacialProfile(
+                "1.0",
+                new[] { new LayerDefinition("emotion", 0, ExclusionMode.LastWins) },
+                new[] { new Expression(id: ExpressionId, name: "Smile", layer: "emotion") });
+            return new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+        }
+
+        #endregion
+
         private AnalogExpressionInputSource Build(UnityEngine.AnimationCurve responseCurve)
         {
             return Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f, responseCurve));

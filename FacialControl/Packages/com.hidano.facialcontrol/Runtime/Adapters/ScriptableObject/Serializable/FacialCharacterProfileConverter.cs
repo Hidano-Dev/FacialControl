@@ -531,7 +531,9 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
 
                 var overlays = ConvertOverlays(src.overlays);
                 var overrideMask = LayerOverrideMaskSerializable.ToMask(src.layerOverrideMask, orderedLayerNames);
-                result.Add(new Expression(src.id, src.name, src.layer, duration, curve, blendShapes, overlays, overrideMask));
+                result.Add(new Expression(
+                    src.id, src.name, src.layer, duration, curve, blendShapes, overlays, overrideMask,
+                    src.suppressedExpressions?.ToArray()));
             }
             return result.ToArray();
         }
@@ -675,6 +677,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 name = expression.Name,
                 layer = expression.Layer,
                 layerOverrideMask = new List<string>(),
+                suppressedExpressions = new List<string>(expression.SuppressedExpressionIds.ToArray()),
                 snapshot = new ExpressionSnapshotDto
                 {
                     transitionDuration = expression.TransitionDuration,

@@ -293,74 +293,113 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             Assert.IsInstanceOf<IAnalogInputSource>(rightAlias);
         }
 
+        // ---------------------------------------------------------------
+        // Overlay (HID-531): 選んだ Expression を Action の値で重ね先レイヤーへ重ねる
+        // ---------------------------------------------------------------
+
         [Test]
-        public void OnStart_OverlayPath_DeclaredSlot_RegistersOverlayInputSource()
+        public void OnStart_OverlayPath_BoundExpression_WritesExpressionTimesActionValueOnTargetLayerSource()
         {
-            const string slug = "input-system-overlay-declared-slot";
-            _sourceAsset = CreateValueActionAsset(
-                actionMapName: "Expression",
-                actionName: "BlinkWeight",
-                binding: "<Gamepad>/rightTrigger");
-
-            _binding = CreateBinding(
-                slug: slug,
-                asset: _sourceAsset,
-                actionMapName: "Expression",
-                expressionBindings: new List<ExpressionBindingEntry>
+            const string slug = "input-system-overlay-bound";
+            _sourceAsset = CreateValueActionAsset("Expression", "CloseWeight", "<Gamepad>/rightTrigger");
+            _binding = CreateBinding(slug, _sourceAsset, "Expression", new List<ExpressionBindingEntry>
+            {
+                new ExpressionBindingEntry
                 {
-                    new ExpressionBindingEntry
-                    {
-                        bindingMode = BindingMode.Overlay,
-                        actionName = "BlinkWeight",
-                        overlaySlot = "blink",
-                    },
-                });
+                    bindingMode = BindingMode.Overlay,
+                    actionName = "CloseWeight",
+                    expressionId = "expr-close",
+                    overlayTargetLayer = "overlay",
+                },
+            });
 
-            AdapterBuildContext ctx = CreateContext(slots: new[] { "blink" });
-
+            AdapterBuildContext ctx = CreateOverlayContext();
             _binding.OnStart(in ctx);
             _bindingStarted = true;
 
-            bool resolved = _registry.TryResolve(slug + ":overlay:blink", out IInputSource source);
-            Assert.IsTrue(resolved, "Slots に宣言された overlaySlot は overlay source として登録されるべき。");
-            Assert.IsInstanceOf<OverlayInputSource>(source);
+            Assert.IsTrue(_registry.TryResolve(slug + ":overlay:overlay", out IInputSource source),
+                "重ね先レイヤーごとの入力源 <slug>:overlay:<レイヤー名> が登録されるべき。");
+            Assert.IsInstanceOf<AnalogExpressionInputSource>(source);
+
+            _registry.Replace(AdapterSlug.Parse(slug), "CloseWeight", new StubAnalogInputSource("CloseWeight", 0.5f));
+            var output = new float[2];
+            Assert.IsTrue(source.TryWriteValues(output));
+            Assert.AreEqual(0f, output[0], 1e-5f);
+            Assert.AreEqual(0.5f * 0.6f, output[1], 1e-5f, "選んだ Expression の値 × Action の値で出力する。");
         }
 
         [Test]
-        public void OnStart_OverlayPath_UndeclaredSlot_LogsWarningAndSkipsOverlaySource()
+        public void OnStart_OverlayPath_TwoEntriesOnSameLayer_BothContribute()
         {
-            const string slug = "input-system-overlay-undeclared-slot";
-            _sourceAsset = CreateValueActionAsset(
-                actionMapName: "Expression",
-                actionName: "BlinkWeight",
-                binding: "<Gamepad>/rightTrigger");
+            const string slug = "input-system-overlay-two";
+            _sourceAsset = CreateValueActionAsset("Expression", "CloseWeight", "<Gamepad>/rightTrigger");
+            _sourceAsset.FindActionMap("Expression").AddAction("SmileWeight", InputActionType.Value, "<Gamepad>/leftTrigger");
+            _binding = CreateBinding(slug, _sourceAsset, "Expression", new List<ExpressionBindingEntry>
+            {
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "CloseWeight", expressionId = "expr-close" },
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "SmileWeight", expressionId = "expr-smile" },
+            });
 
-            _binding = CreateBinding(
-                slug: slug,
-                asset: _sourceAsset,
-                actionMapName: "Expression",
-                expressionBindings: new List<ExpressionBindingEntry>
-                {
-                    new ExpressionBindingEntry
-                    {
-                        bindingMode = BindingMode.Overlay,
-                        actionName = "BlinkWeight",
-                        overlaySlot = "missing",
-                    },
-                });
-
-            LogAssert.Expect(
-                LogType.Warning,
-                new System.Text.RegularExpressions.Regex(@"\[InputSystemAdapterBinding\].*'missing'"));
-
-            AdapterBuildContext ctx = CreateContext(slots: new[] { "blink" });
-
+            AdapterBuildContext ctx = CreateOverlayContext();
             _binding.OnStart(in ctx);
             _bindingStarted = true;
 
-            bool resolved = _registry.TryResolve(slug + ":overlay:missing", out IInputSource source);
-            Assert.IsFalse(resolved, "Slots 未宣言の overlaySlot は overlay source として登録されてはならない。");
-            Assert.IsNull(source);
+            var parsedSlug = AdapterSlug.Parse(slug);
+            _registry.Replace(parsedSlug, "CloseWeight", new StubAnalogInputSource("CloseWeight", 1f));
+            _registry.Replace(parsedSlug, "SmileWeight", new StubAnalogInputSource("SmileWeight", 0.5f));
+            Assert.IsTrue(_registry.TryResolve(slug + ":overlay:overlay", out IInputSource source));
+
+            var output = new float[2];
+            Assert.IsTrue(source.TryWriteValues(output));
+            Assert.AreEqual(0.5f * 0.8f, output[0], 1e-5f, "同じレイヤーの 2 本目も後勝ちで消えずに出力される。");
+            Assert.AreEqual(0.6f, output[1], 1e-5f);
+        }
+
+        [Test]
+        public void OnStart_OverlayPath_EmptyExpression_LogsWarningAndSkips()
+        {
+            const string slug = "input-system-overlay-empty-expression";
+            _sourceAsset = CreateValueActionAsset("Expression", "BlinkWeight", "<Gamepad>/rightTrigger");
+            _binding = CreateBinding(slug, _sourceAsset, "Expression", new List<ExpressionBindingEntry>
+            {
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "BlinkWeight", expressionId = "" },
+            });
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new System.Text.RegularExpressions.Regex(@"\[InputSystemAdapterBinding\].*Expression が設定されていません"));
+
+            AdapterBuildContext ctx = CreateOverlayContext();
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+
+            Assert.IsFalse(_registry.TryResolve(slug + ":overlay:overlay", out _),
+                "Expression が空の Overlay 行（旧 slot 指定）は入力源を作らない。");
+        }
+
+        private AdapterBuildContext CreateOverlayContext()
+        {
+            return new AdapterBuildContext(
+                profile: new FacialProfile(
+                    "1.0",
+                    layers: new[]
+                    {
+                        new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                        new LayerDefinition("overlay", 1, ExclusionMode.Blend),
+                    },
+                    expressions: new[]
+                    {
+                        new Expression("expr-smile", "Smile", "emotion", 0.25f, TransitionCurve.Linear,
+                            new[] { new BlendShapeMapping("smile", 0.8f) }),
+                        new Expression("expr-close", "Close", "overlay", 0.25f, TransitionCurve.Linear,
+                            new[] { new BlendShapeMapping("frown", 0.6f) }),
+                    }),
+                blendShapeNames: new List<string> { "smile", "frown" },
+                inputSourceRegistry: _registry,
+                facialOutputBus: new FacialOutputBus(),
+                timeProvider: new UnityTimeProvider(),
+                hostGameObject: _hostGameObject,
+                lipSyncProvider: null);
         }
 
         [Test]
@@ -561,7 +600,6 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
                         actionName = "overlay-action",
                         expressionId = "expr-001",
                         bindingMode = BindingMode.Overlay,
-                        overlaySlot = "happy",
                     },
                 });
 
@@ -596,7 +634,6 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
                 wrapperType,
                 typeof(ExpressionTriggerInputSource).FullName,
                 typeof(AnalogExpressionInputSource).FullName,
-                typeof(OverlayInputSource).FullName,
             };
 
             Assert.That(registry.Calls, Is.Not.Empty);

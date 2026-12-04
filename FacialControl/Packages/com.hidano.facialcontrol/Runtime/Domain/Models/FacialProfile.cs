@@ -28,7 +28,7 @@ namespace Hidano.FacialControl.Domain.Models
 
         /// <summary>
         /// Overlay slot 識別子の宣言配列。
-        /// Adapter Bindings の overlaySlot / Expression.Overlays / DefaultOverlays が参照する権威ソース。
+        /// リップシンクの音素 overlay / Expression.Overlays / DefaultOverlays が参照する権威ソース。
         /// </summary>
         public ReadOnlyMemory<string> Slots { get; }
 

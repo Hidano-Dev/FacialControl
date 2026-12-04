@@ -134,6 +134,8 @@ namespace Hidano.FacialControl.Adapters.Json
 
                 if (expr.layerOverrideMask == null)
                     expr.layerOverrideMask = new List<string>();
+                if (expr.suppressedExpressions == null)
+                    expr.suppressedExpressions = new List<string>();
 
                 expr.snapshot = NormalizeExpressionSnapshotDto(expr.snapshot);
                 NormalizeOverlaySlotBindingDtos(expr.snapshot.overlays);
@@ -994,7 +996,8 @@ namespace Hidano.FacialControl.Adapters.Json
                     curve,
                     blendShapes,
                     overlays,
-                    overrideMask);
+                    overrideMask,
+                    d.suppressedExpressions?.ToArray());
             }
             return expressions;
         }
@@ -1166,6 +1169,7 @@ namespace Hidano.FacialControl.Adapters.Json
                 name = expr.Name,
                 layer = expr.Layer,
                 layerOverrideMask = new List<string>(),
+                suppressedExpressions = new List<string>(expr.SuppressedExpressionIds.ToArray()),
                 snapshot = new ExpressionSnapshotDto
                 {
                     transitionDuration = expr.TransitionDuration,

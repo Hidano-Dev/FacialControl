@@ -105,6 +105,7 @@ namespace Hidano.FacialControl.Editor.Inspector
         public const string ExpressionRowRendererSummaryName = "expression-row-renderer-summary";
         public const string ExpressionRowValidationHelpName = "expression-row-validation-help";
         public const string ExpressionRowTransitionDurationFieldName = "expression-row-transition-duration-field";
+        public const string ExpressionRowSuppressedFoldoutName = "expression-row-suppressed-foldout";
         public const string GazeLegacyHelpName = "facial-character-gaze-legacy-help";
         public const string GazeLegacyClearButtonName = "facial-character-gaze-legacy-clear-button";
         public const string GazeChannelSettingsName = "facial-character-gaze-channel-settings";
@@ -830,7 +831,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             var slotProp = _slotsProperty.GetArrayElementAtIndex(slotIndex);
             var slotField = new TextField("Slot")
             {
-                tooltip = "overlaySlot / DefaultOverlays / Expression.Overlays から参照する識別子です。",
+                tooltip = "リップシンクの音素 overlay / DefaultOverlays / Expression.Overlays から参照する識別子です。",
             };
             slotField.style.flexGrow = 1f;
             slotField.SetValueWithoutNotify(slotProp != null ? slotProp.stringValue ?? string.Empty : string.Empty);
@@ -1858,6 +1859,8 @@ namespace Hidano.FacialControl.Editor.Inspector
             }
             parameters.Add(transitionDurationField);
 
+            row.Add(BuildSuppressedExpressionsSection(exprIndex));
+
             var overlaysProp = entryProp.FindPropertyRelative("overlays");
             row.Add(BuildOverlaysSectionForExpression(overlaysProp, exprIndex));
 
@@ -1873,6 +1876,113 @@ namespace Hidano.FacialControl.Editor.Inspector
             UpdateRowValidation(row, exprIndex);
 
             return row;
+        }
+
+        /// <summary>
+        /// 抑止リスト (HID-531) の編集欄。ほかの表情ごとにトグルを並べ、ON の表情の id を
+        /// <c>suppressedExpressions</c> に入れる。この表情がアクティブな間、ON の表情はどの入力から出ても止まる。
+        /// </summary>
+        private VisualElement BuildSuppressedExpressionsSection(int exprIndex)
+        {
+            var foldout = new Foldout
+            {
+                text = "抑止する表情",
+                value = false,
+                name = ExpressionRowSuppressedFoldoutName,
+                tooltip = "この表情がアクティブな間、ON にした表情の出力を止めます（Normal / Analog / Overlay のどの入力から出ても止まる）。"
+                    + " 止める強さはこの表情の適用度に比例します。",
+            };
+
+            var entryProp = _expressionsProperty.GetArrayElementAtIndex(exprIndex);
+            var listProp = entryProp.FindPropertyRelative("suppressedExpressions");
+            string selfId = entryProp.FindPropertyRelative("id")?.stringValue;
+            if (listProp == null)
+            {
+                return foldout;
+            }
+
+            int onCount = 0;
+            for (int i = 0; i < _expressionsProperty.arraySize; i++)
+            {
+                if (i == exprIndex)
+                {
+                    continue;
+                }
+
+                var other = _expressionsProperty.GetArrayElementAtIndex(i);
+                string otherId = other.FindPropertyRelative("id")?.stringValue;
+                if (string.IsNullOrEmpty(otherId) || string.Equals(otherId, selfId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string otherName = other.FindPropertyRelative("name")?.stringValue;
+                bool isOn = ContainsString(listProp, otherId);
+                if (isOn)
+                {
+                    onCount++;
+                }
+
+                var toggle = new Toggle(string.IsNullOrEmpty(otherName) ? ExpressionRowNameHeaderEmptyText : otherName)
+                {
+                    tooltip = otherId,
+                };
+                toggle.SetValueWithoutNotify(isOn);
+                string capturedId = otherId;
+                toggle.RegisterValueChangedCallback(evt =>
+                {
+                    serializedObject.Update();
+                    var p = _expressionsProperty.GetArrayElementAtIndex(exprIndex).FindPropertyRelative("suppressedExpressions");
+                    if (p == null)
+                    {
+                        return;
+                    }
+                    SetStringPresence(p, capturedId, evt.newValue);
+                    serializedObject.ApplyModifiedProperties();
+                });
+                foldout.Add(toggle);
+            }
+
+            if (onCount > 0)
+            {
+                foldout.text = $"抑止する表情 ({onCount})";
+            }
+            return foldout;
+        }
+
+        private static bool ContainsString(SerializedProperty listProp, string value)
+        {
+            for (int i = 0; i < listProp.arraySize; i++)
+            {
+                if (string.Equals(listProp.GetArrayElementAtIndex(i).stringValue, value, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // listProp に value を入れる（present=true）／取り除く（false）。重複は作らない。
+        private static void SetStringPresence(SerializedProperty listProp, string value, bool present)
+        {
+            for (int i = listProp.arraySize - 1; i >= 0; i--)
+            {
+                if (string.Equals(listProp.GetArrayElementAtIndex(i).stringValue, value, StringComparison.Ordinal))
+                {
+                    if (present)
+                    {
+                        return;
+                    }
+                    listProp.DeleteArrayElementAtIndex(i);
+                }
+            }
+
+            if (present)
+            {
+                int index = listProp.arraySize;
+                listProp.InsertArrayElementAtIndex(index);
+                listProp.GetArrayElementAtIndex(index).stringValue = value;
+            }
         }
 
         /// <summary>

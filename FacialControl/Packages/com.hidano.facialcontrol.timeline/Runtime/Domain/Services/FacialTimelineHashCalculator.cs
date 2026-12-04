@@ -435,6 +435,18 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
                 }
 
                 WriteOverlays(ref writer, expression.Overlays.Span);
+
+                // 抑止リスト (HID-531)。空のときは書かない（抑止を使わないプロファイルのハッシュを変えないため）。
+                ReadOnlySpan<string> suppressed = expression.SuppressedExpressionIds.Span;
+                if (suppressed.Length > 0)
+                {
+                    writer.WriteString("suppressed-expressions");
+                    writer.WriteInt32(suppressed.Length);
+                    for (int s = 0; s < suppressed.Length; s++)
+                    {
+                        writer.WriteString(suppressed[s]);
+                    }
+                }
             }
         }
 

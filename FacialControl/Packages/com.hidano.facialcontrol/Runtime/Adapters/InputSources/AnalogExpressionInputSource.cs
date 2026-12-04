@@ -36,7 +36,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// （Timeline / REC の乗っ取りが BlendShape 出力まで届くための経路）。Attach しない限り従来どおり構築時の source を読む。
     /// </para>
     /// </remarks>
-    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, IExpressionWeightSource
+    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, IExpressionWeightSource, IExpressionSuppressible
     {
         /// <summary>本入力源の予約識別子。</summary>
         public const string ReservedId = "analog-expression";
@@ -47,6 +47,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
         private IInputSourceRegistry _attachedRegistry;
         private int _attachGeneration;
+        private ExpressionSuppressionState _suppression;
 
         /// <summary>
         /// <see cref="AnalogExpressionInputSource"/> を構築する。
@@ -232,6 +233,13 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 if (!TryEvaluateScalar(rb, out float scalar)) continue;
                 if (scalar <= 0f) continue;
 
+                // 抑止リスト (HID-531): 止められているぶんだけ弱める。
+                if (_suppression != null && _suppression.HasAny)
+                {
+                    scalar *= 1f - _suppression.GetFactor(rb.ExpressionId);
+                    if (scalar <= 0f) continue;
+                }
+
                 anyContribution = true;
                 var indices = rb.BlendShapeIndices;
                 var values = rb.BlendShapeValues;
@@ -253,6 +261,12 @@ namespace Hidano.FacialControl.Adapters.InputSources
             }
 
             return true;
+        }
+
+        /// <inheritdoc />
+        public void SetExpressionSuppression(ExpressionSuppressionState suppression)
+        {
+            _suppression = suppression;
         }
 
         /// <summary>

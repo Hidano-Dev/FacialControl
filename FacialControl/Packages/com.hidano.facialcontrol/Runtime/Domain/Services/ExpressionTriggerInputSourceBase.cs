@@ -41,7 +41,7 @@ namespace Hidano.FacialControl.Domain.Services
     /// </list>
     /// </para>
     /// </remarks>
-    public abstract class ExpressionTriggerInputSourceBase : IInputSource, IExpressionWeightSource
+    public abstract class ExpressionTriggerInputSourceBase : IInputSource, IExpressionWeightSource, IExpressionSuppressible
     {
         private const float DefaultReleaseTransitionDuration = Expression.DefaultTransitionDuration;
 
@@ -80,6 +80,13 @@ namespace Hidano.FacialControl.Domain.Services
         private readonly float[] _snapshotWeights;
         private readonly float[] _targetWeights;
         private readonly float[] _currentWeights;
+
+        // 抑止リスト (HID-531) 用。_expressionIndices の番号ごとの Expression id と、その BlendShape の (index, 値)。
+        private readonly string[] _expressionIdsByIndex;
+        private readonly int[][] _expressionBlendShapeIndices;
+        private readonly float[][] _expressionBlendShapeValues;
+        private ExpressionSuppressionState _suppression;
+
         private BitArray _activeMaskRef;
         private BitArray _targetMaskRef;
         private bool _targetMaskUsesUnionBuffer;
@@ -224,6 +231,11 @@ namespace Hidano.FacialControl.Domain.Services
             _snapshotWeights = new float[_expressionIndices.Count];
             _targetWeights = new float[_expressionIndices.Count];
             _currentWeights = new float[_expressionIndices.Count];
+            BuildExpressionBlendShapeTables(
+                profile,
+                out _expressionIdsByIndex,
+                out _expressionBlendShapeIndices,
+                out _expressionBlendShapeValues);
 
             _elapsedTime = 0f;
             _duration = 0f;
@@ -447,7 +459,90 @@ namespace Hidano.FacialControl.Domain.Services
             {
                 output[i] = _currentValues[i];
             }
+
+            if (_suppression != null && _suppression.HasAny)
+            {
+                return ApplySuppression(output.Slice(0, len));
+            }
             return true;
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// レイヤー別の子スタックがあれば、子スタックにも同じ状態を渡す。
+        /// </remarks>
+        public void SetExpressionSuppression(ExpressionSuppressionState suppression)
+        {
+            _suppression = suppression;
+            if (_layerStacks == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _layerStacks.Count; i++)
+            {
+                _layerStacks[i].SetExpressionSuppression(suppression);
+            }
+        }
+
+        /// <summary>
+        /// 抑止リスト (HID-531) で止められている Expression のぶんを <paramref name="output"/> から差し引く。
+        /// 出力は「Expression ごとの適用度 × その値」の和になっているので（遷移中も同じ進み具合で補間している）、
+        /// 止める Expression E について「E の適用度 × 抑止係数 × E の値」を引けば E のぶんだけが消える。
+        /// </summary>
+        /// <returns>止められていない Expression が残っていれば true。全部止められたら false（下位へ寄与しない）。</returns>
+        private bool ApplySuppression(Span<float> output)
+        {
+            bool suppressedAny = false;
+            float remaining = 0f;
+            for (int k = 0; k < _currentWeights.Length; k++)
+            {
+                float weight = _currentWeights[k];
+                if (!(weight > 0f))
+                {
+                    continue;
+                }
+
+                float factor = _suppression.GetFactor(_expressionIdsByIndex[k]);
+                remaining += weight * (1f - factor);
+                if (!(factor > 0f))
+                {
+                    continue;
+                }
+
+                suppressedAny = true;
+                SubtractExpressionValues(
+                    output,
+                    _expressionBlendShapeIndices[k],
+                    _expressionBlendShapeValues[k],
+                    weight * factor);
+            }
+
+            return !suppressedAny || remaining > ContributeThreshold;
+        }
+
+        /// <summary>
+        /// <paramref name="output"/> から Expression の値 × <paramref name="amount"/> を差し引く。
+        /// 引きすぎて符号が反転した値は 0 にそろえる。
+        /// </summary>
+        internal static void SubtractExpressionValues(Span<float> output, int[] indices, float[] values, float amount)
+        {
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int index = indices[i];
+                if ((uint)index >= (uint)output.Length)
+                {
+                    continue;
+                }
+
+                float value = values[i];
+                float result = output[index] - value * amount;
+                if ((value > 0f && result < 0f) || (value < 0f && result > 0f))
+                {
+                    result = 0f;
+                }
+                output[index] = result;
+            }
         }
 
         /// <summary>
@@ -1186,6 +1281,60 @@ namespace Hidano.FacialControl.Domain.Services
             }
 
             return masks;
+        }
+
+        // _expressionIndices と同じ番号で、Expression id と BlendShape の (index, 値) の表を作る (HID-531)。
+        // MapBlendShapeValues と同じく、名前は最初に一致した index に対応させる。
+        private void BuildExpressionBlendShapeTables(
+            FacialProfile profile,
+            out string[] idsByIndex,
+            out int[][] blendShapeIndices,
+            out float[][] blendShapeValues)
+        {
+            int count = _expressionIndices.Count;
+            idsByIndex = new string[count];
+            blendShapeIndices = new int[count][];
+            blendShapeValues = new float[count][];
+
+            var indexBuffer = new List<int>();
+            var valueBuffer = new List<float>();
+            var expressions = profile.Expressions.Span;
+            for (int i = 0; i < expressions.Length; i++)
+            {
+                var expression = expressions[i];
+                if (expression.Id == null
+                    || !_expressionIndices.TryGetValue(expression.Id, out int k)
+                    || idsByIndex[k] != null)
+                {
+                    continue;
+                }
+
+                indexBuffer.Clear();
+                valueBuffer.Clear();
+                var bsSpan = expression.BlendShapeValues.Span;
+                for (int v = 0; v < bsSpan.Length; v++)
+                {
+                    int idx = FindBlendShapeIndex(bsSpan[v].Name);
+                    if (idx >= 0)
+                    {
+                        indexBuffer.Add(idx);
+                        valueBuffer.Add(bsSpan[v].Value);
+                    }
+                }
+
+                idsByIndex[k] = expression.Id;
+                blendShapeIndices[k] = indexBuffer.ToArray();
+                blendShapeValues[k] = valueBuffer.ToArray();
+            }
+
+            for (int k = 0; k < count; k++)
+            {
+                if (blendShapeIndices[k] == null)
+                {
+                    blendShapeIndices[k] = Array.Empty<int>();
+                    blendShapeValues[k] = Array.Empty<float>();
+                }
+            }
         }
 
         private void MapBlendShapeValues(Expression expression, float[] target)

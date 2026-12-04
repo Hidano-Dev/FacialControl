@@ -23,7 +23,7 @@
 |---|---|---|
 | `Normal` | Button | 表情の on/off。トリガモード `Hold`（押している間だけ ON、既定）/ `Toggle`（押すたび切替） |
 | `Analog` | Axis (float) | 押し込み量で Expression の重みを 0〜1 で駆動 |
-| `Overlay` | Axis (float) | 指定 Overlay slot のレイヤー重みを 0〜1 で駆動（例: RT で「目を閉じる」を重ねる） |
+| `Overlay` | Axis (float) | 選んだ Expression に押し込み量を掛けて、重ね先レイヤー（`overlayTargetLayer`、既定 `overlay`）へ出す（例: RT で「まばたき」を重ねる）。`Analog` との違いは出力先のレイヤーだけで、レイヤー重みは変えない。Expression が空の行は警告を出して無効になる |
 | `Gaze` | Vector2 | 目線チャネルへ Vector2 を流す。左右別 Action も指定可能 |
 
 Value 型の Action を `Normal` に割り当てた場合は、値が 0 より大きい間 ON になる。
@@ -34,7 +34,7 @@ Value 型の Action を `Normal` に割り当てた場合は、値が 0 より�
 |---|---|
 | `<slug>` | 常に登録（表情トリガー） |
 | `<slug>:analog-expression` | `Analog` 行がある場合 |
-| `<slug>:overlay:<slot>` | `Overlay` 行ごと。slot は Profile の Slots に宣言済みであること |
+| `<slug>:overlay:<レイヤー名>` | `Overlay` 行の重ね先レイヤーごとに 1 つ。同じレイヤーへ重ねる行はまとめて出力する |
 | `<slug>:<channelId>` / `.left` / `.right` | `Gaze` 行ごと（既定チャネル id は `gaze`） |
 | `<slug>:<actionName>` | `Analog` / `Overlay` 行が参照する Action ごと（他 binding から参照可能） |
 

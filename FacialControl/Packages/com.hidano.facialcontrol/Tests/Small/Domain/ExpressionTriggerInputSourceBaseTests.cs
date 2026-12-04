@@ -930,6 +930,77 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.AreEqual(1f, angry, 1e-5f);
         }
 
+        // ================================================================
+        // 抑止リスト (HID-531)
+        // ================================================================
+
+        [Test]
+        public void TryWriteValues_BlendWithSuppressedExpression_RemovesOnlySuppressedContribution()
+        {
+            var source = CreateSource(exclusionMode: ExclusionMode.Blend);
+            source.TriggerOn("smile");
+            source.TriggerOn("angry");
+            source.Tick(1f);
+            var suppression = new ExpressionSuppressionState(BuildProfile());
+            suppression.SetFactorForTesting("angry", 1f);
+            source.SetExpressionSuppression(suppression);
+
+            var output = new float[BlendShapeNames.Length];
+            Assert.IsTrue(source.TryWriteValues(output));
+
+            Assert.AreEqual(1f, output[0], 1e-5f, "止めていない smile はそのまま");
+            Assert.AreEqual(0f, output[1], 1e-5f, "止めた angry だけ消える");
+        }
+
+        [Test]
+        public void TryWriteValues_PartialSuppression_ScalesSuppressedContributionByFactor()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+            source.Tick(1f);
+            var suppression = new ExpressionSuppressionState(BuildProfile());
+            suppression.SetFactorForTesting("smile", 0.25f);
+            source.SetExpressionSuppression(suppression);
+
+            var output = new float[BlendShapeNames.Length];
+            Assert.IsTrue(source.TryWriteValues(output));
+
+            Assert.AreEqual(0.75f, output[0], 1e-5f, "抑止係数 0.25 なら smile は 1 − 0.25 = 0.75");
+        }
+
+        [Test]
+        public void TryWriteValues_LastWinsCrossFade_RemovesSuppressedSideOnly()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+            source.Tick(1f);
+            source.TriggerOn("angry");
+            source.Tick(0.1f); // duration 0.2 の半分: smile 0.5 / angry 0.5
+            var suppression = new ExpressionSuppressionState(BuildProfile());
+            suppression.SetFactorForTesting("angry", 1f);
+            source.SetExpressionSuppression(suppression);
+
+            var output = new float[BlendShapeNames.Length];
+            Assert.IsTrue(source.TryWriteValues(output));
+
+            Assert.AreEqual(0.5f, output[0], 1e-5f, "遷移中の smile のぶんは残る");
+            Assert.AreEqual(0f, output[1], 1e-5f, "遷移中の angry のぶんは消える");
+        }
+
+        [Test]
+        public void TryWriteValues_AllActiveExpressionsFullySuppressed_ReturnsFalse()
+        {
+            var source = CreateSource();
+            source.TriggerOn("smile");
+            source.Tick(1f);
+            var suppression = new ExpressionSuppressionState(BuildProfile());
+            suppression.SetFactorForTesting("smile", 1f);
+            source.SetExpressionSuppression(suppression);
+
+            Assert.IsFalse(source.TryWriteValues(new float[BlendShapeNames.Length]),
+                "全部止められたら下位レイヤーへ寄与しない");
+        }
+
         private static void AssertMaskBits(BitArray mask, params bool[] expected)
         {
             Assert.That(mask, Is.Not.Null);
