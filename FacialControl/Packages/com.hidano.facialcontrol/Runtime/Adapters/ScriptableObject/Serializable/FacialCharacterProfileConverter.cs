@@ -202,6 +202,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 lookDownAngle = source.lookDownAngle,
                 outerYawAngle = source.outerYawAngle,
                 innerYawAngle = source.innerYawAngle,
+                expressionBiases = ToGazeExpressionBiasDtos(source.expressionBiases),
             };
         }
 
@@ -216,7 +217,42 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 lookDownAngle = source.lookDownAngle,
                 outerYawAngle = source.outerYawAngle,
                 innerYawAngle = source.innerYawAngle,
+                expressionBiases = ToGazeExpressionBiases(source.expressionBiases),
             };
+        }
+
+        /// <summary>目線バイアス (HID-532) を DTO へ写す。null 要素は捨てる。</summary>
+        private static List<GazeExpressionBiasDto> ToGazeExpressionBiasDtos(IReadOnlyList<GazeExpressionBiasEntry> entries)
+        {
+            var result = new List<GazeExpressionBiasDto>(entries != null ? entries.Count : 0);
+            if (entries == null) return result;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (entries[i] == null) continue;
+                result.Add(new GazeExpressionBiasDto
+                {
+                    expressionId = entries[i].expressionId ?? string.Empty,
+                    amount = entries[i].amount,
+                });
+            }
+            return result;
+        }
+
+        /// <summary>DTO の目線バイアス (HID-532) を復元する。null 要素は捨てる。</summary>
+        private static List<GazeExpressionBiasEntry> ToGazeExpressionBiases(IReadOnlyList<GazeExpressionBiasDto> dtos)
+        {
+            var result = new List<GazeExpressionBiasEntry>(dtos != null ? dtos.Count : 0);
+            if (dtos == null) return result;
+            for (int i = 0; i < dtos.Count; i++)
+            {
+                if (dtos[i] == null) continue;
+                result.Add(new GazeExpressionBiasEntry
+                {
+                    expressionId = dtos[i].expressionId ?? string.Empty,
+                    amount = dtos[i].amount,
+                });
+            }
+            return result;
         }
 
         private static bool IsValidGazeChannel(string id)
@@ -280,16 +316,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 var channel = channels[i];
                 if (channel == null) continue;
 
-                result.Add(new GazeChannel
-                {
-                    id = channel.id,
-                    leftEyeBonePath = channel.leftEyeBonePath,
-                    rightEyeBonePath = channel.rightEyeBonePath,
-                    lookUpAngle = channel.lookUpAngle,
-                    lookDownAngle = channel.lookDownAngle,
-                    outerYawAngle = channel.outerYawAngle,
-                    innerYawAngle = channel.innerYawAngle,
-                });
+                result.Add(channel.Clone());
             }
 
             return result;
@@ -318,6 +345,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                     lookDownAngle = src.lookDownAngle,
                     outerYawAngle = src.outerYawAngle,
                     innerYawAngle = src.innerYawAngle,
+                    expressionBiases = ToGazeExpressionBiases(src.expressionBiases),
                 });
             }
             return result;
@@ -353,6 +381,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 lookDownAngle = src.lookDownAngle,
                 outerYawAngle = src.outerYawAngle,
                 innerYawAngle = src.innerYawAngle,
+                expressionBiases = ToGazeExpressionBiasDtos(src.expressionBiases),
             };
         }
 

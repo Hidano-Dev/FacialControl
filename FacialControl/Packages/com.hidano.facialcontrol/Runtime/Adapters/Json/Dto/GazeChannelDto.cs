@@ -16,5 +16,8 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
         public float lookDownAngle = 9f;
         public float outerYawAngle = 15f;
         public float innerYawAngle = 18f;
+
+        /// <summary>目線バイアス (HID-532)。省略時は空。</summary>
+        public System.Collections.Generic.List<GazeExpressionBiasDto> expressionBiases = new System.Collections.Generic.List<GazeExpressionBiasDto>();
     }
 }

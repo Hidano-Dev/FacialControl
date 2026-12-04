@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Adapters.ScriptableObject
@@ -30,10 +31,26 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject
         [Range(0f, 90f)] public float outerYawAngle = 15f;
         [Range(0f, 90f)] public float innerYawAngle = 18f;
 
-        /// <summary>全フィールドを複製した新しいインスタンスを返す (浅いコピー。フィールドはすべて値型か不変の string)。</summary>
+        /// <summary>
+        /// 目線バイアス (HID-532)。各 Expression の適用度 × バイアス量の合計を目線の入力 y から引き、-1..1 に収めてから角度に変換する。
+        /// バイアス後の値を目線ボーンと OSC 送信の両方に使う。目線の入力が無いときも y = 0 から下げる。
+        /// </summary>
+        public List<GazeExpressionBiasEntry> expressionBiases = new List<GazeExpressionBiasEntry>();
+
+        /// <summary>全フィールドを複製した新しいインスタンスを返す (<see cref="expressionBiases"/> は要素ごと複製する)。</summary>
         public GazeChannel Clone()
         {
-            return (GazeChannel)MemberwiseClone();
+            var clone = (GazeChannel)MemberwiseClone();
+            clone.expressionBiases = new List<GazeExpressionBiasEntry>(expressionBiases != null ? expressionBiases.Count : 0);
+            if (expressionBiases != null)
+            {
+                for (int i = 0; i < expressionBiases.Count; i++)
+                {
+                    clone.expressionBiases.Add(expressionBiases[i]?.Clone());
+                }
+            }
+
+            return clone;
         }
     }
 }

@@ -40,6 +40,7 @@ namespace Hidano.FacialControl.Adapters.Bone
     public sealed class GazeBonePoseProvider : IDisposable
     {
         private readonly EyeBinding[] _bindings;
+        private readonly IExpressionWeightSource _expressionWeights;
         private bool _disposed;
 
         /// <summary>
@@ -50,30 +51,39 @@ namespace Hidano.FacialControl.Adapters.Bone
         /// </summary>
         /// <param name="eyeResolver">目線ボーンの resolver。FacialController が初期化ごとに 1 つ作って使い回す。</param>
         /// <param name="bindings"><see cref="GazeChannel"/> と入力源のペア配列。</param>
+        /// <param name="expressionWeights">
+        /// 目線バイアス (<see cref="GazeChannel.expressionBiases"/>。HID-532) に使う Expression の適用度。null ならバイアスを掛けない。
+        /// </param>
         /// <remarks>
         /// 同じボーンに解決された目は、先の binding (channel 順、左目 → 右目) だけが駆動する。
         /// 複数の channel が同じ目を毎フレーム奪い合わないようにするため。
+        /// 入力源の無い binding は、目線バイアスを持つ channel のときだけ両目を駆動する (入力 0 からバイアス分だけ下げる)。
         /// </remarks>
         public GazeBonePoseProvider(
             GazeEyeBoneResolver eyeResolver,
-            IReadOnlyList<GazeBoneBinding> bindings)
+            IReadOnlyList<GazeBoneBinding> bindings,
+            IExpressionWeightSource expressionWeights = null)
         {
             if (eyeResolver == null) throw new ArgumentNullException(nameof(eyeResolver));
             if (bindings == null) throw new ArgumentNullException(nameof(bindings));
+
+            _expressionWeights = expressionWeights;
 
             var list = new List<EyeBinding>(bindings.Count * 2);
             for (int i = 0; i < bindings.Count; i++)
             {
                 var cfg = bindings[i].Channel;
+                if (cfg == null) continue;
                 var leftSource = bindings[i].LeftSource ?? bindings[i].Source;
                 var rightSource = bindings[i].RightSource ?? bindings[i].Source;
-                if (cfg == null || (leftSource == null && rightSource == null)) continue;
+                bool biasOnly = leftSource == null && rightSource == null;
+                if (biasOnly && (expressionWeights == null || !GazeExpressionBias.HasEntries(cfg))) continue;
 
-                if (leftSource != null)
+                if (leftSource != null || biasOnly)
                 {
                     TryAddEye(list, cfg, leftSource, eyeResolver.Resolve(cfg.leftEyeBonePath, isLeftEye: true), isLeftEye: true);
                 }
-                if (rightSource != null)
+                if (rightSource != null || biasOnly)
                 {
                     TryAddEye(list, cfg, rightSource, eyeResolver.Resolve(cfg.rightEyeBonePath, isLeftEye: false), isLeftEye: false);
                 }
@@ -110,6 +120,7 @@ namespace Hidano.FacialControl.Adapters.Bone
             }
 
             list.Add(new EyeBinding(
+                cfg,
                 source,
                 eye.Bone,
                 eye.RestRotation,
@@ -147,10 +158,17 @@ namespace Hidano.FacialControl.Adapters.Bone
                     b.HasInitialSnapshot = true;
                 }
 
-                if (!GazeInputReader.TryReadXY(b.Source, out float ix, out float iy))
+                bool hasBias = _expressionWeights != null && GazeExpressionBias.HasEntries(b.Channel);
+                if (!GazeInputReader.TryReadXY(b.Source, out float ix, out float iy) && !hasBias)
                 {
                     target.localRotation = b.RestRotation;
                     continue;
+                }
+
+                // 目線バイアス (HID-532): 入力が無いときも y = 0 から下げる。OSC 送信の値と同じ計算。
+                if (hasBias)
+                {
+                    iy = GazeExpressionBias.ApplyToY(b.Channel, _expressionWeights, iy);
                 }
 
                 float yawDeg;
@@ -221,6 +239,7 @@ namespace Hidano.FacialControl.Adapters.Bone
 
         private struct EyeBinding
         {
+            public readonly GazeChannel Channel;
             public readonly IAnalogInputSource Source;
             public readonly Transform Target;
             public readonly Quaternion RestRotation;
@@ -236,6 +255,7 @@ namespace Hidano.FacialControl.Adapters.Bone
             public bool HasInitialSnapshot;
 
             public EyeBinding(
+                GazeChannel channel,
                 IAnalogInputSource source,
                 Transform target,
                 Quaternion restRotation,
@@ -247,6 +267,7 @@ namespace Hidano.FacialControl.Adapters.Bone
                 float lookUpAngle,
                 float lookDownAngle)
             {
+                Channel = channel;
                 Source = source;
                 Target = target;
                 RestRotation = restRotation;
