@@ -88,15 +88,18 @@
 
 ## カスタマイズ
 
-### 「目を閉じる」動きを表情ごとに使い分ける
+### 右トリガーで重ねる表情を変える
 
-各表情に対して、右トリガーで重なる「目を閉じる」動きを 3 通りから選べます。`MultiSourceBlendDemoCharacter` の Inspector → 各 Expression の **`overlays.blink`** で切り替えます。
+右トリガーは、Expression `Blink`（`overlay` レイヤー）を押し込み量に応じて重ねます。`MultiSourceBlendDemoCharacter` の Inspector → Input System のバインディングで、右トリガーの行（モード **Overlay**）の **Expression** と **重ね先レイヤー** を変えると、別の表情を重ねられます。
 
-| 設定 | 動き |
-|---|---|
-| **Default** | 共通の「まばたき」を重ねる（標準） |
-| **Suppress** | 重ねない（すでに目を閉じている表情向け） |
-| **Override** | この表情専用の目閉じアニメーションを使う |
+- 重ね先レイヤーに出すには、そのレイヤーの入力源に `input-system:overlay:<重ね先レイヤー名>` を登録します（サンプルでは `overlay` レイヤーに `input-system:overlay:overlay`）。
+- 重ねる表情はレイヤー weight を変えません。Expression の値に押し込み量を掛けて出します。
+
+### すでに目を閉じている表情ではまばたきを止める
+
+Expression の **抑止する表情** に入れた表情は、その Expression が出ている間（出ている度合いに応じて）止まります。どの入力から出した表情でも止まります。
+
+サンプルでは `SmileClosedEye`（目を閉じた笑顔）の抑止する表情に `Blink` を入れてあるので、目を閉じた笑顔の間は右トリガーのまばたきが重なりません。
 
 ### キャラ定義を別アセットに差し替える
 

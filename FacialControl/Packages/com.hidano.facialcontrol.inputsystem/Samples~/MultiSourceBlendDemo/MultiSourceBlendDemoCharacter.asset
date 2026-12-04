@@ -11,28 +11,28 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d135770dce0e9d5479f0b6ee124b640a, type: 3}
   m_Name: MultiSourceBlendDemoCharacter
-  m_EditorClassIdentifier:
-  _schemaVersion: "1.0"
+  m_EditorClassIdentifier: 
+  _schemaVersion: 1.0
   _layers:
   - name: emotion
     priority: 0
     exclusionMode: 0
     inputSources:
     - id: input-system
-      weight: 1.0
-      optionsJson: ''
+      weight: 1
+      optionsJson: 
     - id: input-system:analog-expression
-      weight: 1.0
-      optionsJson: ''
+      weight: 1
+      optionsJson: 
     layerOverrideMask:
     - emotion
   - name: overlay
     priority: 1
     exclusionMode: 0
     inputSources:
-    - id: input-system:overlay:blink
-      weight: 1.0
-      optionsJson: ''
+    - id: input-system:overlay:overlay
+      weight: 1
+      optionsJson: 
     layerOverrideMask: []
   _expressions:
   - id: smile
@@ -45,19 +45,21 @@ MonoBehaviour:
       keys: []
     blendShapeValues: []
     layerOverrideMask: []
+    suppressedExpressions: []
     cachedSnapshot:
       transitionDuration: 0.1
       transitionCurvePreset: Linear
       blendShapes:
       - rendererPath: Body
-        name: 笑い
-        value: 1.0
+        name: "\u7B11\u3044"
+        value: 1
       - rendererPath: Body
-        name: 口角上げ
+        name: "\u53E3\u89D2\u4E0A\u3052"
         value: 0.6
       bones: []
       rendererPaths:
       - Body
+      overlays: []
     overlays:
     - slot: blink
       suppress: 0
@@ -78,22 +80,25 @@ MonoBehaviour:
       keys: []
     blendShapeValues: []
     layerOverrideMask: []
+    suppressedExpressions: []
     cachedSnapshot:
       transitionDuration: 0.1
       transitionCurvePreset: Linear
       blendShapes:
       - rendererPath: Body
-        name: 怒り
-        value: 1.0
+        name: "\u6012\u308A"
+        value: 1
       - rendererPath: Body
-        name: 左眉下げ
+        name: "\u5DE6\u7709\u4E0B\u3052"
         value: 0.5
       - rendererPath: Body
-        name: 右眉下げ
+        name: "\u53F3\u7709\u4E0B\u3052"
         value: 0.5
       bones: []
       rendererPaths:
       - Body
+      overlays: []
+    overlays: []
   - id: surprise
     name: Surprise
     layer: emotion
@@ -104,19 +109,22 @@ MonoBehaviour:
       keys: []
     blendShapeValues: []
     layerOverrideMask: []
+    suppressedExpressions: []
     cachedSnapshot:
       transitionDuration: 0.1
       transitionCurvePreset: Linear
       blendShapes:
       - rendererPath: Body
-        name: びっくり
-        value: 1.0
+        name: "\u3073\u3063\u304F\u308A"
+        value: 1
       - rendererPath: Body
-        name: ▲
+        name: "\u25B2"
         value: 0.8
       bones: []
       rendererPaths:
       - Body
+      overlays: []
+    overlays: []
   - id: lipsync_a
     name: Lipsync_A
     layer: emotion
@@ -127,16 +135,19 @@ MonoBehaviour:
       keys: []
     blendShapeValues: []
     layerOverrideMask: []
+    suppressedExpressions: []
     cachedSnapshot:
       transitionDuration: 0.1
       transitionCurvePreset: Linear
       blendShapes:
       - rendererPath: Body
-        name: あ
-        value: 1.0
+        name: "\u3042"
+        value: 1
       bones: []
       rendererPaths:
       - Body
+      overlays: []
+    overlays: []
   - id: smile_closed_eye
     name: SmileClosedEye
     layer: emotion
@@ -147,22 +158,25 @@ MonoBehaviour:
       keys: []
     blendShapeValues: []
     layerOverrideMask: []
+    suppressedExpressions:
+    - blink
     cachedSnapshot:
       transitionDuration: 0.1
       transitionCurvePreset: Linear
       blendShapes:
       - rendererPath: Body
-        name: 笑い
-        value: 1.0
+        name: "\u7B11\u3044"
+        value: 1
       - rendererPath: Body
-        name: ウィンク
-        value: 1.0
+        name: "\u30A6\u30A3\u30F3\u30AF"
+        value: 1
       - rendererPath: Body
-        name: ウィンク右
-        value: 1.0
+        name: "\u30A6\u30A3\u30F3\u30AF\u53F3"
+        value: 1
       bones: []
       rendererPaths:
       - Body
+      overlays: []
     overlays:
     - slot: blink
       suppress: 1
@@ -173,26 +187,49 @@ MonoBehaviour:
         blendShapes: []
         bones: []
         rendererPaths: []
+  - id: blink
+    name: Blink
+    layer: overlay
+    animationClip: {fileID: 0}
+    transitionDuration: 0.05
+    transitionCurve:
+      type: 0
+      keys: []
+    blendShapeValues: []
+    layerOverrideMask: []
+    suppressedExpressions: []
+    cachedSnapshot:
+      transitionDuration: 0.05
+      transitionCurvePreset: Linear
+      blendShapes:
+      - rendererPath: Body
+        name: "\u307E\u3070\u305F\u304D"
+        value: 1
+      bones: []
+      rendererPaths:
+      - Body
+      overlays: []
+    overlays: []
+  _baseExpression:
+    animationClip: {fileID: 0}
+    cachedSnapshot:
+      transitionDuration: 0.06666667
+      transitionCurvePreset: Linear
+      blendShapes: []
+      bones: []
+      rendererPaths: []
+      overlays: []
   _rendererPaths:
   - Body
   _gazeChannels:
   - id: gaze
-    providerSlug: ''
-    useDistinctLeftRight: 0
-    sourceIdLeft:
-    sourceIdRight:
-    leftEyeBonePath:
-    leftEyeInitialRotation: {x: 0, y: 0, z: 0}
-    leftEyeYawAxisLocal: {x: 0, y: 1, z: 0}
-    leftEyePitchAxisLocal: {x: 1, y: 0, z: 0}
-    rightEyeBonePath:
-    rightEyeInitialRotation: {x: 0, y: 0, z: 0}
-    rightEyeYawAxisLocal: {x: 0, y: 1, z: 0}
-    rightEyePitchAxisLocal: {x: 1, y: 0, z: 0}
+    leftEyeBonePath: 
+    rightEyeBonePath: 
     lookUpAngle: 15
     lookDownAngle: 9
     outerYawAngle: 15
     innerYawAngle: 18
+  _legacyGazeConfigs: []
   _slots:
   - blink
   _defaultOverlays:
@@ -205,72 +242,72 @@ MonoBehaviour:
       blendShapes:
       - rendererPath: Body
         name: Looking Up
-        value: 0.0
+        value: 0
       - rendererPath: Body
         name: Looking Down
-        value: 0.0
+        value: 0
       - rendererPath: Body
-        name: まばたき
-        value: 1.0
+        name: "\u307E\u3070\u305F\u304D"
+        value: 1
       - rendererPath: Body
-        name: 笑い
-        value: 0.0
+        name: "\u7B11\u3044"
+        value: 0
       - rendererPath: Body
-        name: なごみ
-        value: 0.0
+        name: "\u306A\u3054\u307F"
+        value: 0
       - rendererPath: Body
-        name: じと目
-        value: 0.0
+        name: "\u3058\u3068\u76EE"
+        value: 0
       - rendererPath: Body
-        name: はぅ
-        value: 0.0
+        name: "\u306F\u3045"
+        value: 0
       - rendererPath: Body
-        name: びっくり
-        value: 0.0
+        name: "\u3073\u3063\u304F\u308A"
+        value: 0
       - rendererPath: Body
-        name: ｷﾘｯ
-        value: 0.0
+        name: "\uFF77\uFF98\uFF6F"
+        value: 0
       - rendererPath: Body
-        name: グルグル
-        value: 0.0
+        name: "\u30B0\u30EB\u30B0\u30EB"
+        value: 0
       - rendererPath: Body
-        name: 星目
-        value: 0.0
+        name: "\u661F\u76EE"
+        value: 0
       - rendererPath: Body
-        name: はちゅ目
-        value: 0.0
+        name: "\u306F\u3061\u3085\u76EE"
+        value: 0
       - rendererPath: Body
-        name: はちゅ目縦潰れ
-        value: 0.0
+        name: "\u306F\u3061\u3085\u76EE\u7E26\u6F70\u308C"
+        value: 0
       - rendererPath: Body
-        name: はちゅ目横潰れ
-        value: 0.0
+        name: "\u306F\u3061\u3085\u76EE\u6A2A\u6F70\u308C"
+        value: 0
       - rendererPath: Body
-        name: はぁと
-        value: 0.0
+        name: "\u306F\u3041\u3068"
+        value: 0
       - rendererPath: Body
-        name: 瞳小
-        value: 0.0
+        name: "\u77B3\u5C0F"
+        value: 0
       - rendererPath: Body
-        name: 瞳縦潰れ
-        value: 0.0
+        name: "\u77B3\u7E26\u6F70\u308C"
+        value: 0
       - rendererPath: Body
-        name: 光小
-        value: 0.0
+        name: "\u5149\u5C0F"
+        value: 0
       - rendererPath: Body
-        name: ウィンク
-        value: 0.0
+        name: "\u30A6\u30A3\u30F3\u30AF"
+        value: 0
       - rendererPath: Body
-        name: ウィンク右
-        value: 0.0
+        name: "\u30A6\u30A3\u30F3\u30AF\u53F3"
+        value: 0
       - rendererPath: Body
-        name: ウィンク２
-        value: 1.0
+        name: "\u30A6\u30A3\u30F3\u30AF\uFF12"
+        value: 1
       - rendererPath: Body
-        name: ｳｨﾝｸ２右
-        value: 1.0
+        name: "\uFF73\uFF68\uFF9D\uFF78\uFF12\u53F3"
+        value: 1
       - rendererPath: Body
-        name: 下
+        name: "\u4E0B"
         value: 0.3
       bones: []
       rendererPaths:
@@ -285,40 +322,263 @@ MonoBehaviour:
       type: {class: InputSystemAdapterBinding, ns: Hidano.FacialControl.Adapters.AdapterBindings.InputSystem, asm: Hidano.FacialControl.InputSystem}
       data:
         Slug: input-system
+        Disabled: 0
         _inputActionAsset: {fileID: -944628639613478452, guid: 5e2f7a9c1b3d4e6f8a0b2c4d5e6f7a8b, type: 3}
         _actionMapName: Expression
         _expressionBindings:
         - bindingMode: 0
           actionName: Trigger1
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
           expressionId: smile
           triggerMode: 0
+          overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
         - bindingMode: 0
           actionName: Trigger2
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
           expressionId: anger
           triggerMode: 0
+          overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
         - bindingMode: 0
           actionName: Trigger3
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
           expressionId: surprise
           triggerMode: 0
+          overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
         - bindingMode: 0
           actionName: Trigger4
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
           expressionId: lipsync_a
           triggerMode: 0
+          overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
         - bindingMode: 0
           actionName: Trigger5
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
           expressionId: smile_closed_eye
           triggerMode: 0
+          overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
         - bindingMode: 1
           actionName: Look
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
           expressionId: gaze
           triggerMode: 0
+          overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
         - bindingMode: 2
           actionName: LeftTrigger
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
           expressionId: smile
           triggerMode: 0
+          overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
         - bindingMode: 3
           actionName: RightTrigger
-          expressionId:
+          useDistinctLeftRight: 0
+          actionNameLeft: 
+          actionNameRight: 
+          expressionId: blink
           triggerMode: 0
-          overlaySlot: blink
           overlayTargetLayer: overlay
+          responseCurve:
+            serializedVersion: 2
+            m_Curve:
+            - serializedVersion: 3
+              time: 0
+              value: 0
+              inSlope: 0
+              outSlope: 1
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            - serializedVersion: 3
+              time: 1
+              value: 1
+              inSlope: 1
+              outSlope: 0
+              tangentMode: 0
+              weightedMode: 0
+              inWeight: 0
+              outWeight: 0
+            m_PreInfinity: 2
+            m_PostInfinity: 2
+            m_RotationOrder: 4
