@@ -105,7 +105,10 @@ namespace Hidano.FacialControl.Editor.Inspector
         public const string ExpressionRowRendererSummaryName = "expression-row-renderer-summary";
         public const string ExpressionRowValidationHelpName = "expression-row-validation-help";
         public const string ExpressionRowTransitionDurationFieldName = "expression-row-transition-duration-field";
-        public const string ExpressionRowSuppressedFoldoutName = "expression-row-suppressed-foldout";
+        public const string ExpressionRowSuppressedFieldName = "expression-row-suppressed-field";
+        public const string ExpressionRowFoldoutName = "expression-row-foldout";
+        public const string ExpressionRowDetailsFoldoutName = "expression-row-details-foldout";
+        public const string ExpressionRowRemoveButtonName = "expression-row-remove-button";
         public const string GazeLegacyHelpName = "facial-character-gaze-legacy-help";
         public const string GazeLegacyClearButtonName = "facial-character-gaze-legacy-clear-button";
         public const string GazeChannelSettingsName = "facial-character-gaze-channel-settings";
@@ -128,13 +131,15 @@ namespace Hidano.FacialControl.Editor.Inspector
 
         private const string ExpressionRowNameHeaderClass = "facial-control-expression-row-name-header";
         private const string ExpressionRowNameHeaderLabelClass = "facial-control-expression-row-name-header__label";
+        private const string ExpressionRowClass = "facial-control-expression-row";
+        private const string ExpressionRowRemoveButtonClass = "facial-control-expression-row-name-header__remove";
         private const string ExpressionRowNameHeaderEmptyText = "(名前未設定)";
 
         /// <summary>
         /// Expression 行のパラメータ列の最小幅（px）。field のラベル幅を除いても入力欄が使える幅を確保し、
         /// サムネイルの右に収まらないときはパラメータ列をサムネイルの下へ折り返す。
         /// </summary>
-        private const float ExpressionRowParametersMinWidth = 300f;
+        private const float ExpressionRowParametersMinWidth = 160f;
 
         // ====================================================================
         // SerializedProperty（汎用部分）
@@ -1115,6 +1120,8 @@ namespace Hidano.FacialControl.Editor.Inspector
         private void BuildExpressionLibrarySection(VisualElement root)
         {
             var foldout = MakeSectionFoldout(ExpressionLibraryFoldoutName, "Expression List", open: true);
+            // Alt を押しながら開閉すると、各 Expression とその中の折りたたみをすべて開閉する。
+            EnableAltRecursiveToggle(foldout);
 
             if (_expressionsProperty == null)
             {
@@ -1861,26 +1868,29 @@ namespace Hidano.FacialControl.Editor.Inspector
                 serializedObject.Update();
             }
 
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Column;
-            row.style.marginBottom = 8;
-            row.style.paddingLeft = 6;
-            row.style.borderLeftColor = new StyleColor(new Color(0.7f, 0.7f, 0.7f));
-            row.style.borderLeftWidth = 2;
+            // 行全体を Foldout にする。見出し (Foldout のトグル) に名前と右端の × ボタンを置き、
+            // Alt を押しながら開閉すると中の折りたたみもすべて開閉する (Hierarchy と同じ操作)。
+            string expressionKey = GetExpressionIdAt(exprIndex);
+            var row = new Foldout
+            {
+                name = ExpressionRowFoldoutName,
+            };
+            row.AddToClassList(ExpressionRowClass);
+            PersistFoldoutOpenState(row, $"expression.{expressionKey}.row", defaultOpen: true);
+            EnableAltRecursiveToggle(row);
+            BuildExpressionNameHeader(row, nameProp != null ? nameProp.stringValue : string.Empty, exprIndex);
 
-            // 名前ヘッダ: 行の区切りが分かるよう背景色付きで名前を表示し、右端に削除ボタンを置く。
-            var nameHeaderLabel = BuildExpressionNameHeader(row, nameProp != null ? nameProp.stringValue : string.Empty, exprIndex);
-
-            // 本体: サムネイル左・パラメータ右の横並び。Inspector が狭いときはパラメータをサムネイルの下へ折り返す。
+            // 本体: サムネイル左・パラメータ右の横並び。狭い Inspector でも折り返さず、パラメータ側を縮める。
             var body = new VisualElement();
             body.style.flexDirection = FlexDirection.Row;
-            body.style.flexWrap = Wrap.Wrap;
+            body.style.flexWrap = Wrap.NoWrap;
             body.style.alignItems = Align.FlexStart;
             body.style.marginBottom = 4;
 
             var thumbnailView = new ExpressionThumbnailView();
             thumbnailView.style.marginRight = 8;
             thumbnailView.style.marginBottom = 4;
+            thumbnailView.style.flexShrink = 0f;
             body.Add(thumbnailView);
             var clipPropForThumbnail = entryProp.FindPropertyRelative("animationClip");
             BindExpressionThumbnail(
@@ -1925,7 +1935,7 @@ namespace Hidano.FacialControl.Editor.Inspector
                 row.TrackPropertyValue(nameProp, p =>
                 {
                     string current = p.stringValue ?? string.Empty;
-                    SetExpressionNameHeaderText(nameHeaderLabel, current);
+                    SetExpressionNameHeaderText(row, current);
                     nameField.SetValueWithoutNotify(current);
                 });
             }
@@ -1950,9 +1960,19 @@ namespace Hidano.FacialControl.Editor.Inspector
             }
             parameters.Add(layerDropdown);
 
+            // 詳細設定: 影響する SkinnedMeshRenderer・抑止する表情・Overlays (Phoneme Overlays を含む) をまとめて折りたたむ。
+            var details = new Foldout
+            {
+                name = ExpressionRowDetailsFoldoutName,
+                text = "詳細設定",
+            };
+            details.style.marginTop = 2;
+            PersistFoldoutOpenState(details, $"expression.{expressionKey}.details", defaultOpen: false);
+            EnableAltRecursiveToggle(details);
+
             // GazeConfig は専用セクションで opt-in 編集するため、Expression 行では共通 clip のみ表示する。
-            // clip 欄はパラメータ列、影響する SkinnedMeshRenderer の一覧は本体の下 (行の全幅) に置く。
-            BuildAnimationClipFields(row, parameters, exprIndex);
+            // clip 欄はパラメータ列、影響する SkinnedMeshRenderer の一覧は詳細設定に置く。
+            BuildAnimationClipFields(row, parameters, details, exprIndex);
 
             var transitionDurationField = new Slider("遷移時間 (秒)", 0f, 1f)
             {
@@ -1965,10 +1985,11 @@ namespace Hidano.FacialControl.Editor.Inspector
             }
             parameters.Add(transitionDurationField);
 
-            row.Add(BuildSuppressedExpressionsSection(exprIndex));
+            details.Add(BuildSuppressedExpressionsField(exprIndex));
 
             var overlaysProp = entryProp.FindPropertyRelative("overlays");
-            row.Add(BuildOverlaysSectionForExpression(overlaysProp, exprIndex));
+            details.Add(BuildOverlaysSectionForExpression(overlaysProp, exprIndex));
+            row.Add(details);
 
             // Validation
             var validationHelp = new HelpBox(string.Empty, HelpBoxMessageType.Warning)
@@ -1985,75 +2006,141 @@ namespace Hidano.FacialControl.Editor.Inspector
         }
 
         /// <summary>
-        /// 抑止リスト (HID-531) の編集欄。ほかの表情ごとにトグルを並べ、ON の表情の id を
-        /// <c>suppressedExpressions</c> に入れる。この表情がアクティブな間、ON の表情はどの入力から出ても止まる。
+        /// 抑止リスト (HID-531) の編集欄。LayerMask と同じく、ドロップダウンのメニュー (Nothing / Everything / 各表情) で
+        /// <c>suppressedExpressions</c> を選ぶ。この表情がアクティブな間、選んだ表情はどの入力から出ても止まる。
         /// </summary>
-        private VisualElement BuildSuppressedExpressionsSection(int exprIndex)
+        /// <remarks>
+        /// MaskField は 32 項目までしか扱えないため、表情数に上限の無いメニューを自前で開く。
+        /// </remarks>
+        private VisualElement BuildSuppressedExpressionsField(int exprIndex)
         {
-            var foldout = new Foldout
+            var field = new DropdownField("抑止する表情")
             {
-                text = "抑止する表情",
-                value = false,
-                name = ExpressionRowSuppressedFoldoutName,
-                tooltip = "この表情がアクティブな間、ON にした表情の出力を止めます（Normal / Analog / Overlay のどの入力から出ても止まる）。"
+                name = ExpressionRowSuppressedFieldName,
+                tooltip = "この表情がアクティブな間、選んだ表情の出力を止めます（Normal / Analog / Overlay のどの入力から出ても止まる）。"
                     + " 止める強さはこの表情の適用度に比例します。",
             };
+            field.style.marginTop = 4;
+            RefreshSuppressedExpressionsFieldText(field, exprIndex);
 
-            var entryProp = _expressionsProperty.GetArrayElementAtIndex(exprIndex);
-            var listProp = entryProp.FindPropertyRelative("suppressedExpressions");
-            string selfId = entryProp.FindPropertyRelative("id")?.stringValue;
-            if (listProp == null)
+            // 既定のドロップダウン (単一選択) は開かず、チェック付きのメニューを開く。
+            field.RegisterCallback<PointerDownEvent>(evt =>
             {
-                return foldout;
-            }
+                if (evt.button != 0) return;
+                evt.StopImmediatePropagation();
+                ShowSuppressedExpressionsMenu(field, exprIndex);
+            }, TrickleDown.TrickleDown);
+            field.RegisterCallback<NavigationSubmitEvent>(evt =>
+            {
+                evt.StopImmediatePropagation();
+                ShowSuppressedExpressionsMenu(field, exprIndex);
+            }, TrickleDown.TrickleDown);
+            return field;
+        }
 
-            int onCount = 0;
+        /// <summary>抑止候補 (自分以外で id のある表情) の (id, 表示名) を表情リストの順で返す。</summary>
+        private List<(string id, string label)> CollectSuppressionCandidates(int exprIndex)
+        {
+            var result = new List<(string id, string label)>();
+            if (_expressionsProperty == null || exprIndex < 0 || exprIndex >= _expressionsProperty.arraySize) return result;
+            string selfId = _expressionsProperty.GetArrayElementAtIndex(exprIndex).FindPropertyRelative("id")?.stringValue;
             for (int i = 0; i < _expressionsProperty.arraySize; i++)
             {
-                if (i == exprIndex)
-                {
-                    continue;
-                }
-
+                if (i == exprIndex) continue;
                 var other = _expressionsProperty.GetArrayElementAtIndex(i);
                 string otherId = other.FindPropertyRelative("id")?.stringValue;
-                if (string.IsNullOrEmpty(otherId) || string.Equals(otherId, selfId, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
+                if (string.IsNullOrEmpty(otherId) || string.Equals(otherId, selfId, StringComparison.Ordinal)) continue;
                 string otherName = other.FindPropertyRelative("name")?.stringValue;
-                bool isOn = ContainsString(listProp, otherId);
-                if (isOn)
+                result.Add((otherId, string.IsNullOrEmpty(otherName) ? ExpressionRowNameHeaderEmptyText : otherName));
+            }
+            return result;
+        }
+
+        private void RefreshSuppressedExpressionsFieldText(DropdownField field, int exprIndex)
+        {
+            if (field == null || _expressionsProperty == null || exprIndex < 0 || exprIndex >= _expressionsProperty.arraySize) return;
+            var listProp = _expressionsProperty.GetArrayElementAtIndex(exprIndex).FindPropertyRelative("suppressedExpressions");
+            var candidates = CollectSuppressionCandidates(exprIndex);
+            var selected = new List<string>();
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (listProp != null && ContainsString(listProp, candidates[i].id)) selected.Add(candidates[i].label);
+            }
+
+            field.SetValueWithoutNotify(FormatMaskSummary(selected, candidates.Count));
+        }
+
+        /// <summary>LayerMask と同じ見せ方: 0 件は Nothing、全件は Everything、それ以外は選んだ名前を並べる。</summary>
+        internal static string FormatMaskSummary(IReadOnlyList<string> selectedLabels, int candidateCount)
+        {
+            if (selectedLabels == null || selectedLabels.Count == 0) return "Nothing";
+            if (candidateCount > 0 && selectedLabels.Count >= candidateCount) return "Everything";
+            return string.Join(", ", selectedLabels);
+        }
+
+        private void ShowSuppressedExpressionsMenu(DropdownField field, int exprIndex)
+        {
+            serializedObject.Update();
+            if (_expressionsProperty == null || exprIndex < 0 || exprIndex >= _expressionsProperty.arraySize) return;
+            var listProp = _expressionsProperty.GetArrayElementAtIndex(exprIndex).FindPropertyRelative("suppressedExpressions");
+            if (listProp == null) return;
+
+            var candidates = CollectSuppressionCandidates(exprIndex);
+            int onCount = 0;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (ContainsString(listProp, candidates[i].id)) onCount++;
+            }
+
+            var menu = new GenericMenu();
+            menu.AddItem(new GUIContent("Nothing"), onCount == 0, () => ApplySuppressedSelection(field, exprIndex, candidates, setAll: false));
+            menu.AddItem(new GUIContent("Everything"), candidates.Count > 0 && onCount == candidates.Count,
+                () => ApplySuppressedSelection(field, exprIndex, candidates, setAll: true));
+            if (candidates.Count > 0) menu.AddSeparator(string.Empty);
+
+            var usedLabels = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string id = candidates[i].id;
+                // '/' はメニューの階層区切りになるので見た目の近い文字に置き換え、同名は id で区別する。
+                string label = candidates[i].label.Replace('/', '∕');
+                if (!usedLabels.Add(label))
                 {
-                    onCount++;
+                    label = $"{label} ({id})";
+                    usedLabels.Add(label);
                 }
 
-                var toggle = new Toggle(string.IsNullOrEmpty(otherName) ? ExpressionRowNameHeaderEmptyText : otherName)
-                {
-                    tooltip = otherId,
-                };
-                toggle.SetValueWithoutNotify(isOn);
-                string capturedId = otherId;
-                toggle.RegisterValueChangedCallback(evt =>
+                bool isOn = ContainsString(listProp, id);
+                menu.AddItem(new GUIContent(label), isOn, () =>
                 {
                     serializedObject.Update();
                     var p = _expressionsProperty.GetArrayElementAtIndex(exprIndex).FindPropertyRelative("suppressedExpressions");
-                    if (p == null)
-                    {
-                        return;
-                    }
-                    SetStringPresence(p, capturedId, evt.newValue);
+                    if (p == null) return;
+                    SetStringPresence(p, id, !isOn);
                     serializedObject.ApplyModifiedProperties();
+                    RefreshSuppressedExpressionsFieldText(field, exprIndex);
                 });
-                foldout.Add(toggle);
             }
 
-            if (onCount > 0)
+            var input = field.Q(className: "unity-base-popup-field__input") ?? field;
+            menu.DropDown(input.worldBound);
+        }
+
+        private void ApplySuppressedSelection(DropdownField field, int exprIndex, List<(string id, string label)> candidates, bool setAll)
+        {
+            serializedObject.Update();
+            var p = _expressionsProperty.GetArrayElementAtIndex(exprIndex).FindPropertyRelative("suppressedExpressions");
+            if (p == null) return;
+            if (setAll)
             {
-                foldout.text = $"抑止する表情 ({onCount})";
+                for (int i = 0; i < candidates.Count; i++) SetStringPresence(p, candidates[i].id, true);
             }
-            return foldout;
+            else
+            {
+                p.ClearArray();
+            }
+            serializedObject.ApplyModifiedProperties();
+            RefreshSuppressedExpressionsFieldText(field, exprIndex);
         }
 
         private static bool ContainsString(SerializedProperty listProp, string value)
@@ -2092,38 +2179,77 @@ namespace Hidano.FacialControl.Editor.Inspector
         }
 
         /// <summary>
-        /// Expression 行の先頭に名前ヘッダ（背景色付きの名前表示 + 削除ボタン）を追加し、名前の Label を返す。
-        /// 配色は共通 USS の <c>facial-control-expression-row-name-header</c> で Light / Dark 両テーマ向けに定義する。
+        /// Expression 行 (Foldout) の見出しを作る。背景色付きの見出しに名前を大きめの文字で出し、右端に × (削除) ボタンを置く。
+        /// 配色と文字の大きさは共通 USS の <c>facial-control-expression-row-name-header</c> で Light / Dark 両テーマ向けに定義する。
         /// </summary>
-        private Label BuildExpressionNameHeader(VisualElement row, string expressionName, int exprIndex)
+        private void BuildExpressionNameHeader(Foldout row, string expressionName, int exprIndex)
         {
-            var header = new VisualElement();
-            header.AddToClassList(ExpressionRowNameHeaderClass);
+            var toggle = row.Q<Toggle>(className: Foldout.toggleUssClassName);
+            if (toggle == null) return;
+            toggle.AddToClassList(ExpressionRowNameHeaderClass);
 
-            var label = new Label
+            var text = toggle.Q<Label>(className: Foldout.textUssClassName);
+            if (text != null)
             {
                 // 名前に含まれる <...> をリッチテキストとして解釈せず、入力欄と同じ文字列を表示する
-                enableRichText = false,
-            };
-            label.AddToClassList(ExpressionRowNameHeaderLabelClass);
-            header.Add(label);
+                text.enableRichText = false;
+                text.AddToClassList(ExpressionRowNameHeaderLabelClass);
+            }
 
             var removeButton = new Button(() => RemoveExpression(exprIndex))
             {
-                text = "削除",
+                name = ExpressionRowRemoveButtonName,
+                text = "×",
+                tooltip = "この Expression を削除",
             };
-            removeButton.style.marginLeft = 6;
-            removeButton.style.flexShrink = 0f;
-            header.Add(removeButton);
+            removeButton.AddToClassList(ExpressionRowRemoveButtonClass);
+            // ボタンの押下で見出しの開閉が起きないようにする。
+            removeButton.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
+            removeButton.RegisterCallback<PointerUpEvent>(evt => evt.StopPropagation());
+            removeButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
+            toggle.Add(removeButton);
 
-            SetExpressionNameHeaderText(label, expressionName);
-            row.Add(header);
-            return label;
+            SetExpressionNameHeaderText(row, expressionName);
         }
 
-        private static void SetExpressionNameHeaderText(Label label, string expressionName)
+        private static void SetExpressionNameHeaderText(Foldout row, string expressionName)
         {
-            label.text = string.IsNullOrEmpty(expressionName) ? ExpressionRowNameHeaderEmptyText : expressionName;
+            row.text = string.IsNullOrEmpty(expressionName) ? ExpressionRowNameHeaderEmptyText : expressionName;
+        }
+
+        /// <summary>
+        /// Hierarchy と同じく、Alt を押しながら <paramref name="foldout"/> を開閉したら、中の Foldout もすべて同じ状態にする。
+        /// </summary>
+        private static void EnableAltRecursiveToggle(Foldout foldout)
+        {
+            var toggle = foldout.Q<Toggle>(className: Foldout.toggleUssClassName);
+            if (toggle == null) return;
+
+            bool altHeld = false;
+            toggle.RegisterCallback<PointerDownEvent>(evt => altHeld = evt.altKey, TrickleDown.TrickleDown);
+            toggle.RegisterCallback<PointerUpEvent>(evt => altHeld = evt.altKey, TrickleDown.TrickleDown);
+            toggle.RegisterCallback<KeyDownEvent>(evt => altHeld = evt.altKey, TrickleDown.TrickleDown);
+            foldout.RegisterValueChangedCallback(evt =>
+            {
+                // 子 Foldout・内側の Toggle の ChangeEvent<bool> も bubble してくるので、自分の開閉だけを見る。
+                if (evt.target != foldout) return;
+                bool recursive = altHeld;
+                altHeld = false;
+                if (recursive)
+                {
+                    SetFoldoutTreeOpen(foldout, evt.newValue);
+                }
+            });
+        }
+
+        /// <summary><paramref name="root"/> の中の Foldout をすべて開く / 閉じる (<paramref name="root"/> 自身は変えない)。</summary>
+        internal static void SetFoldoutTreeOpen(VisualElement root, bool open)
+        {
+            if (root == null) return;
+            root.Query<Foldout>().ForEach(f =>
+            {
+                if (f != root) f.value = open;
+            });
         }
 
         private void BindExpressionThumbnail(ExpressionThumbnailView view, AnimationClip clip)
@@ -2151,6 +2277,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             section.style.marginTop = 6;
             PersistFoldoutOpenState(
                 section, $"expression.{GetExpressionIdAt(exprIndex)}.overlays", defaultOpen: true);
+            EnableAltRecursiveToggle(section);
 
             if (overlaysProp == null)
             {
@@ -2189,6 +2316,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             foldout.style.marginTop = 6;
             PersistFoldoutOpenState(
                 foldout, $"expression.{GetExpressionIdAt(exprIndex)}.phoneme-overlays", defaultOpen: false);
+            EnableAltRecursiveToggle(foldout);
 
             var summary = new Label(BuildPhonemeOverlaySummaryText(overlaysProp, exprIndex))
             {
@@ -2604,7 +2732,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             return null;
         }
 
-        private void BuildAnimationClipFields(VisualElement row, VisualElement fieldContainer, int exprIndex)
+        private void BuildAnimationClipFields(VisualElement row, VisualElement fieldContainer, VisualElement summaryContainer, int exprIndex)
         {
             var entryProp = _expressionsProperty.GetArrayElementAtIndex(exprIndex);
             var clipProp = entryProp.FindPropertyRelative("animationClip");
@@ -2644,7 +2772,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             };
             rendererSummary.SetEnabled(false);
             rendererSummary.style.minHeight = 60f;
-            row.Add(rendererSummary);
+            summaryContainer.Add(rendererSummary);
 
             RefreshRendererSummary(row, clipProp != null ? clipProp.objectReferenceValue as AnimationClip : null);
         }
