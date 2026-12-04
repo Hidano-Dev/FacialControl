@@ -465,6 +465,26 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.AreEqual(5, stack.ContributeMask.Length);
         }
 
+        [Test]
+        public void TryGetExpressionWeight_WithLayerStacks_ParentReturnsRoutedStackWeight()
+        {
+            // 子スタックがあるとき、Tick されるのはレイヤーに登録された子スタックだけ。親は子の値を返す (HID-530)。
+            var source = new TestTriggerSource(BuildProfile());
+            IInputSource emotion = ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Emotion, ExclusionMode.LastWins);
+            IInputSource eye = ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Eye, ExclusionMode.LastWins);
+
+            source.TriggerOn("eyeclose");
+            emotion.Tick(1f);
+            eye.Tick(1f);
+
+            Assert.IsTrue(source.TryGetExpressionWeight("eyeclose", out float parentWeight));
+            Assert.AreEqual(1f, parentWeight, 1e-5f);
+            Assert.IsTrue(((IExpressionWeightSource)eye).TryGetExpressionWeight("eyeclose", out float eyeWeight));
+            Assert.AreEqual(1f, eyeWeight, 1e-5f);
+            Assert.IsTrue(((IExpressionWeightSource)emotion).TryGetExpressionWeight("eyeclose", out float emotionWeight));
+            Assert.AreEqual(0f, emotionWeight, 1e-5f, "振り分け先でない子スタックには積まれない");
+        }
+
         private sealed class ZeroBlendShapeSource : ExpressionTriggerInputSourceBase
         {
             private readonly System.Collections.BitArray _mask;

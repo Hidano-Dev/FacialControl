@@ -737,6 +737,47 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
+        /// <paramref name="expressionId"/> の今の適用度を、レイヤーに登録された入力源のうち
+        /// <see cref="IExpressionWeightSource"/> を実装するものから集めて返す (HID-530)。
+        /// 複数の入力源が同じ Expression を扱うときは最大値を返す。
+        /// 適用度は入力源の中での値で、レイヤー weight や入力源 weight は掛けていない。
+        /// 毎フレーム呼んでもヒープ確保をしない。
+        /// </summary>
+        /// <param name="expressionId">Expression の id。</param>
+        /// <param name="weight">適用度 (0..1)。扱う入力源が無ければ 0。</param>
+        /// <returns>どれかの入力源が <paramref name="expressionId"/> を扱うなら true。</returns>
+        public bool TryGetExpressionWeight(string expressionId, out float weight)
+        {
+            weight = 0f;
+            if (string.IsNullOrEmpty(expressionId) || _registry == null)
+            {
+                return false;
+            }
+
+            bool found = false;
+            for (int l = 0; l < _registry.LayerCount; l++)
+            {
+                int sourceCount = _registry.GetSourceCountForLayer(l);
+                for (int s = 0; s < sourceCount; s++)
+                {
+                    if (!(_registry.GetSource(l, s) is IExpressionWeightSource weightSource)
+                        || !weightSource.TryGetExpressionWeight(expressionId, out float sourceWeight))
+                    {
+                        continue;
+                    }
+
+                    found = true;
+                    if (sourceWeight > weight)
+                    {
+                        weight = sourceWeight;
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
         /// プロファイルの <c>inputSources</c> 宣言から生成された Expression トリガー型
         /// 入力源を id で検索する。ランタイム UI（<see cref="Adapters.Playable.FacialController"/>
         /// 経由のデモ HUD / Editor ツール）から特定アダプタを掴んで <c>TriggerOn</c> /

@@ -258,6 +258,73 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
 
         #endregion
 
+        #region Expression の適用度 (HID-530)
+
+        [Test]
+        public void Type_ImplementsExpressionWeightSource()
+        {
+            Assert.That(typeof(IExpressionWeightSource).IsAssignableFrom(typeof(AnalogExpressionInputSource)), Is.True);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_BoundExpression_ReturnsCurveTimesScale()
+        {
+            var curve = new UnityEngine.AnimationCurve(
+                new UnityEngine.Keyframe(0f, 0f, 0f, 0f),
+                new UnityEngine.Keyframe(1f, 1f, 2f, 2f));
+            AnalogExpressionInputSource sut = Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 0.5f, curve));
+
+            bool found = sut.TryGetExpressionWeight(ExpressionId, out float weight);
+
+            Assert.That(found, Is.True);
+            Assert.That(weight, Is.EqualTo(curve.Evaluate(OriginalValue) * 0.5f).Within(1e-6f));
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_UnboundExpression_ReturnsFalseWithZero()
+        {
+            AnalogExpressionInputSource sut = Build();
+
+            Assert.That(sut.TryGetExpressionWeight("angry", out float weight), Is.False);
+            Assert.That(weight, Is.EqualTo(0f));
+            Assert.That(sut.TryGetExpressionWeight(null, out _), Is.False);
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_ScaleAboveOne_ClampsToOne()
+        {
+            _original.Value = 0.8f;
+            AnalogExpressionInputSource sut = Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 2f));
+
+            sut.TryGetExpressionWeight(ExpressionId, out float weight);
+
+            Assert.That(weight, Is.EqualTo(1f).Within(1e-6f));
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_AfterReplace_ReadsReplacedSource()
+        {
+            AnalogExpressionInputSource sut = Build();
+            sut.AttachRegistry(_registry, _slug);
+
+            _registry.Replace(_slug, SourceId, new FakeScalarSource("rec-lt", 0.7f));
+
+            sut.TryGetExpressionWeight(ExpressionId, out float weight);
+            Assert.That(weight, Is.EqualTo(0.7f).Within(1e-6f), "REC / Timeline が差し替えた入力の適用度を返す");
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_NegativeInput_ReturnsZero()
+        {
+            _original.Value = -0.4f;
+            AnalogExpressionInputSource sut = Build();
+
+            Assert.That(sut.TryGetExpressionWeight(ExpressionId, out float weight), Is.True);
+            Assert.That(weight, Is.EqualTo(0f));
+        }
+
+        #endregion
+
         private AnalogExpressionInputSource Build(UnityEngine.AnimationCurve responseCurve)
         {
             return Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f, responseCurve));

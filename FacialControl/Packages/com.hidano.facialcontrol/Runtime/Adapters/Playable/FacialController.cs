@@ -1392,6 +1392,25 @@ namespace Hidano.FacialControl.Adapters.Playable
         }
 
         /// <summary>
+        /// <paramref name="expressionId"/> の今の適用度 (0..1) を返す (HID-530)。
+        /// Normal（トリガー）は遷移の進み具合、Analog は応答カーブ × scale の値で、
+        /// レイヤーに登録された入力源のうち Expression を扱うものから集める（複数あれば最大値）。
+        /// レイヤー weight や入力源 weight は掛けていない。値を直接書く入力源（ARKit / リップシンク / OSC 受信など）は対象外。
+        /// 値はその時点までに進んだ遷移のもので、<c>LateUpdate</c> の合成の後に読むとそのフレームの値になる。
+        /// ヒープ確保をしないので毎フレーム呼んでよい。
+        /// </summary>
+        /// <param name="expressionId">Expression の id。</param>
+        /// <param name="weight">適用度。扱う入力源が無ければ 0。</param>
+        /// <returns>どれかの入力源が <paramref name="expressionId"/> を扱うなら true。</returns>
+        public bool TryGetExpressionWeight(string expressionId, out float weight)
+        {
+            weight = 0f;
+            return _isInitialized
+                && _layerUseCase != null
+                && _layerUseCase.TryGetExpressionWeight(expressionId, out weight);
+        }
+
+        /// <summary>
         /// 外部 (analog-input-binding 等) から現在 active な <see cref="BoneSnapshot"/> 列を差替える
         /// 。次フレームの <see cref="BoneWriter.Apply"/> から有効。
         /// </summary>
