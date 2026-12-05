@@ -31,15 +31,35 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         private const int PositiveControlDatagrams = 5;
         private const int WindowFrames = 10;
 
+        /// <summary>
+        /// 計測ワークロードの BlendShape 名（ARKit 52 相当）。パケットの大きさを実運用に合わせるためだけに使う。
+        /// </summary>
+        private static readonly string[] WorkloadBlendShapeNames =
+        {
+            "eyeBlinkLeft", "eyeLookDownLeft", "eyeLookInLeft", "eyeLookOutLeft", "eyeLookUpLeft",
+            "eyeSquintLeft", "eyeWideLeft", "eyeBlinkRight", "eyeLookDownRight", "eyeLookInRight",
+            "eyeLookOutRight", "eyeLookUpRight", "eyeSquintRight", "eyeWideRight",
+            "jawForward", "jawLeft", "jawRight", "jawOpen",
+            "mouthClose", "mouthFunnel", "mouthPucker", "mouthLeft", "mouthRight",
+            "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft", "mouthFrownRight",
+            "mouthDimpleLeft", "mouthDimpleRight", "mouthStretchLeft", "mouthStretchRight",
+            "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper",
+            "mouthPressLeft", "mouthPressRight", "mouthLowerDownLeft", "mouthLowerDownRight",
+            "mouthUpperUpLeft", "mouthUpperUpRight",
+            "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight",
+            "cheekPuff", "cheekSquintLeft", "cheekSquintRight",
+            "noseSneerLeft", "noseSneerRight",
+            "tongueOut",
+        };
+
         [UnityTest]
         public IEnumerator WorkloadSenderAndMeasurementInstruments_SelfValidate()
         {
             byte[][] floatAddresses = new byte[54][];
             float[] floatValues = new float[54];
-            string[] arkitNames = ARKitDetector.ARKit52Names;
             for (int i = 0; i < 52; i++)
             {
-                string name = arkitNames[i];
+                string name = WorkloadBlendShapeNames[i];
                 floatAddresses[i] = Encoding.UTF8.GetBytes("/avatar/parameters/" + name);
                 floatValues[i] = i / 52f;
             }

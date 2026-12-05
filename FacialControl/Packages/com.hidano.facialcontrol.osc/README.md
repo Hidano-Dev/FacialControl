@@ -15,7 +15,6 @@
 |---|---|---|
 | **OSC Receiver** (`OscReceiverAdapterBinding`) | `osc-receiver` | UDP で受信した BlendShape / Gaze をソースとして登録する |
 | **OSC Sender** (`OscSenderAdapterBinding`) | `osc-sender` | 合成後の BlendShape と Gaze を購読し、OSC bundle として複数 endpoint へ送信する |
-| **ARKit / PerfectSync** (`ArKitOscAdapterBinding`) | `arkit-perfectsync` | `/ARKit/{name}` を購読するアナログソース（実験的。ソースの登録経路は未接続） |
 
 一番よく変える受信ポート・送信先は binding 本体に持つ。対応表の更新間隔や staleness など滅多に変えない項目は、任意で割り当てる上級設定アセット（Receiver: **`OscReceiverRuntimeSettingsSO`** / Sender: **`OscSenderRuntimeSettingsSO`**。どちらも `AdapterRuntimeSettingsCollectionSO` の sub-asset）に置く。未割り当てなら既定値で動く。
 
@@ -30,7 +29,7 @@
 
 ## アドレス形式
 
-OSC Receiver / OSC Sender は次の制御アドレスだけを使う。BlendShape・Gaze ごとの名前つきアドレス（`/avatar/parameters/{name}` / `/ARKit/{name}` 等）は送受信しない（ARKit / PerfectSync binding は `/ARKit/{name}` を購読する）。
+OSC Receiver / OSC Sender は次の制御アドレスだけを使う。BlendShape・Gaze ごとの名前つきアドレス（`/avatar/parameters/{name}` / `/ARKit/{name}` 等）は送受信しない。ARKit 52 / PerfectSync のフェイシャルキャプチャは `com.hidano.facialcontrol.ifacialmocap`（iFacialMocap 受信）で扱う。
 
 | アドレス | 内容 |
 |---|---|

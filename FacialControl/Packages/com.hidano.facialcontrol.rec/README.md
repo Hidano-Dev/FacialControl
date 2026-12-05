@@ -33,7 +33,7 @@ REC は次の 5 系統を、ソースの消費点で記録します。
 | 系1 | `ExpressionUseCase` / `FacialController.Activate` 経由の Expression 操作 |
 | weight | レイヤー weight の変更（kind 12 / 14 の基準・時刻付き値）。ソースごとの weight は存在しない（ソースは常に 1 で足し合わせる） |
 
-明示的除外は、ソース分類カタログと同じ次の 8 型です。これらは観測対象のレコードとして扱いません。
+明示的除外は、ソース分類カタログと同じ次の 7 型です。これらは観測対象のレコードとして扱いません。
 
 | 型 | 除外区分 | 理由 |
 |---|---|---|
@@ -42,7 +42,6 @@ REC は次の 5 系統を、ソースの消費点で記録します。
 | `Hidano.FacialControl.Rec.Adapters.Playback.RecPlaybackAnalogSource` | InjectionSource | REC 自身の再生注入用内部ソース |
 | `Hidano.FacialControl.Rec.Adapters.Playback.RecPlaybackValueProviderSource` | InjectionSource | REC 自身の値提供型再生注入用内部ソース |
 | `Hidano.FacialControl.Adapters.InputSources.InputActionAnalogSource` | WrappedByObservedSource | registry には観測対象の wrapper 経由で登録され、元型を直接記録しない |
-| `Hidano.FacialControl.Adapters.InputSources.ArKitOscAnalogSource` | NotRegisteredAtRuntime | Adapter が公開する値であり、runtime の registry に登録されない |
 | `Hidano.FacialControl.Adapters.InputSources.OscFloatAnalogSource` | NotRegisteredAtRuntime | runtime / Editor の合成パイプラインに到達しない |
 | `Hidano.FacialControl.Timeline.Editor.BakeSimulationHarness+OfflineExpressionSource` | EditorOnly | Editor のベイク専用で、runtime の registry に登録されない |
 

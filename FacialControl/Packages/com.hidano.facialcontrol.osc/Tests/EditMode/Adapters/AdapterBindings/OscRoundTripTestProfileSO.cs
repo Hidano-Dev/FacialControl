@@ -10,7 +10,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
     /// <see cref="WritableAdapterBindings"/> を公開する（core 側 TestFacialCharacterProfileSO の osc 版）。
     /// ScriptableObject の MonoScript 解決のため独立ファイルかつ public sealed として配置する。
     /// </summary>
-    public sealed class OscArKitRoundTripTestProfileSO : FacialCharacterProfileSO
+    public sealed class OscRoundTripTestProfileSO : FacialCharacterProfileSO
     {
         public List<AdapterBindingBase> WritableAdapterBindings => _adapterBindings;
     }

@@ -176,7 +176,6 @@ namespace Hidano.FacialControl.Adapters.OSC
                     if (!string.IsNullOrEmpty(name))
                     {
                         AddMapping(OscAddressFormatter.VRChatParameterPrefix + name, i, true);
-                        AddMapping(OscAddressFormatter.ARKitParameterPrefix + name, i, true);
                     }
                 }
 

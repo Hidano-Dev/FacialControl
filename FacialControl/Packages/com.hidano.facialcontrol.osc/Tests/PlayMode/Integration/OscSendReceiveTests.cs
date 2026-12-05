@@ -55,11 +55,12 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
         }
 
         [Test]
-        public void ExtractBlendShapeName_ARKitAddress_ReturnsBlendShapeName()
+        public void ExtractBlendShapeName_ARKitAddress_ReturnsNull()
         {
+            // /ARKit/{name} は ARKit / PerfectSync binding の廃止（HID-537）で対象外にした。
             string result = OscReceiver.ExtractBlendShapeName("/ARKit/eyeBlinkLeft");
 
-            Assert.AreEqual("eyeBlinkLeft", result);
+            Assert.IsNull(result);
         }
 
         [Test]
@@ -95,14 +96,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
         }
 
         [Test]
-        public void ExtractBlendShapeName_ARKitPrefixOnly_ReturnsNull()
-        {
-            string result = OscReceiver.ExtractBlendShapeName("/ARKit/");
-
-            Assert.IsNull(result);
-        }
-
-        [Test]
         public void ExtractBlendShapeName_VRChatJapanese_ReturnsName()
         {
             string result = OscReceiver.ExtractBlendShapeName("/avatar/parameters/笑顔");
@@ -111,9 +104,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
         }
 
         [Test]
-        public void ExtractBlendShapeName_ARKitWithSpecialChars_ReturnsName()
+        public void ExtractBlendShapeName_VRChatWithSpecialChars_ReturnsName()
         {
-            string result = OscReceiver.ExtractBlendShapeName("/ARKit/jaw_Open.L");
+            string result = OscReceiver.ExtractBlendShapeName("/avatar/parameters/jaw_Open.L");
 
             Assert.AreEqual("jaw_Open.L", result);
         }
@@ -320,23 +313,23 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
         // ================================================================
 
         [Test]
-        public void HandleOscMessage_ARKitAddressMatchesByBlendShapeName_WritesToBuffer()
+        public void HandleOscMessage_ARKitAddressWithSameBlendShapeName_IsIgnored()
         {
             _buffer = new OscDoubleBuffer(1);
-            // マッピングは VRChat アドレスだが、BlendShape 名は eyeBlinkLeft
+            // マッピングは VRChat アドレスで、BlendShape 名は eyeBlinkLeft
             var mappings = new[]
             {
                 new OscMapping("/avatar/parameters/eyeBlinkLeft", "eyeBlinkLeft", "eye")
             };
             _receiver.Initialize(_buffer, mappings);
 
-            // ARKit 形式のアドレスで送信 — アドレスは一致しないが BlendShape 名で解決
+            // ARKit 形式のアドレスは BlendShape 名が同じでも解決しない（HID-537 で /ARKit/{name} の対応を廃止）
             var message = new uOSC.Message("/ARKit/eyeBlinkLeft", 0.8f);
             _receiver.HandleOscMessage(message);
             _buffer.Swap();
 
             var readBuffer = _buffer.GetReadBuffer();
-            Assert.AreEqual(0.8f, readBuffer[0], 0.0001f);
+            Assert.AreEqual(0f, readBuffer[0], 0.0001f);
         }
 
         // ================================================================

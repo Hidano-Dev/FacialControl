@@ -47,7 +47,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
             AdapterRuntimeSettingsCollectionSO collection = CreateCollectionWithLegacy(
                 "{\"listenPort\":9100,\"stalenessSeconds\":1.0,\"bundleMode\":\"individualMessage\"}",
                 out OscRuntimeSettingsSO legacy);
-            OscArKitRoundTripTestProfileSO profile = CreateProfile(
+            OscRoundTripTestProfileSO profile = CreateProfile(
                 new OscReceiverAdapterBinding { Slug = "osc", LegacySettings = legacy });
 
             bool migrated = OscAdapterBindingSettingsSection.MigrateReceiver(FindBindingProperty(profile, 0));
@@ -69,7 +69,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
         public void MigrateReceiver_LegacyWithDefaultAdvancedValues_LeavesAdvancedUnassigned()
         {
             CreateCollectionWithLegacy("{\"listenPort\":9100}", out OscRuntimeSettingsSO legacy);
-            OscArKitRoundTripTestProfileSO profile = CreateProfile(
+            OscRoundTripTestProfileSO profile = CreateProfile(
                 new OscReceiverAdapterBinding { Slug = "osc", LegacySettings = legacy });
 
             OscAdapterBindingSettingsSection.MigrateReceiver(FindBindingProperty(profile, 0));
@@ -88,7 +88,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
             legacy.FromJson("{\"listenPort\":9100,\"stalenessSeconds\":1.0}");
             string legacyPath = TempFolderPath + "/Legacy_" + Guid.NewGuid().ToString("N") + ".asset";
             AssetDatabase.CreateAsset(legacy, legacyPath);
-            OscArKitRoundTripTestProfileSO profile = CreateProfile(
+            OscRoundTripTestProfileSO profile = CreateProfile(
                 new OscReceiverAdapterBinding { Slug = "osc", LegacySettings = legacy });
 
             OscAdapterBindingSettingsSection.MigrateReceiver(FindBindingProperty(profile, 0));
@@ -108,7 +108,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
                 + "{\"endpoint\":\"192.168.1.20\",\"port\":9000,\"enabled\":true,\"preset\":0},"
                 + "{\"endpoint\":\"127.0.0.1\",\"port\":9001,\"enabled\":false,\"preset\":1}]}",
                 out OscRuntimeSettingsSO legacy);
-            OscArKitRoundTripTestProfileSO profile = CreateProfile(
+            OscRoundTripTestProfileSO profile = CreateProfile(
                 new OscSenderAdapterBinding { Slug = "osc-sender", LegacySettings = legacy });
 
             bool migrated = OscAdapterBindingSettingsSection.MigrateSender(FindBindingProperty(profile, 0));
@@ -133,7 +133,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
                 "{\"heartbeatIntervalSeconds\":2.0,\"endpoints\":["
                 + "{\"endpoint\":\"127.0.0.1\",\"port\":9000,\"enabled\":true,\"preset\":0}]}",
                 out OscRuntimeSettingsSO legacy);
-            OscArKitRoundTripTestProfileSO profile = CreateProfile(
+            OscRoundTripTestProfileSO profile = CreateProfile(
                 new OscSenderAdapterBinding { Slug = "osc-sender", LegacySettings = legacy });
 
             bool migrated = OscAdapterBindingSettingsSection.MigrateSender(FindBindingProperty(profile, 0));
@@ -152,7 +152,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
             CreateCollectionWithLegacy(
                 "{\"senderEnabled\":false,\"endpoints\":[{\"endpoint\":\"127.0.0.1\",\"port\":9000,\"enabled\":true,\"preset\":0}]}",
                 out OscRuntimeSettingsSO legacy);
-            OscArKitRoundTripTestProfileSO profile = CreateProfile(
+            OscRoundTripTestProfileSO profile = CreateProfile(
                 new OscSenderAdapterBinding { Slug = "osc-sender", LegacySettings = legacy });
 
             UnityEngine.TestTools.LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("senderEnabled=false"));
@@ -185,9 +185,9 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
             return collection;
         }
 
-        private static OscArKitRoundTripTestProfileSO CreateProfile(Hidano.FacialControl.Domain.Adapters.AdapterBindingBase binding)
+        private static OscRoundTripTestProfileSO CreateProfile(Hidano.FacialControl.Domain.Adapters.AdapterBindingBase binding)
         {
-            var profile = ScriptableObject.CreateInstance<OscArKitRoundTripTestProfileSO>();
+            var profile = ScriptableObject.CreateInstance<OscRoundTripTestProfileSO>();
             profile.WritableAdapterBindings.Add(binding);
             string path = TempFolderPath + "/Profile_" + Guid.NewGuid().ToString("N") + ".asset";
             AssetDatabase.CreateAsset(profile, path);
@@ -195,7 +195,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
             return profile;
         }
 
-        private static SerializedProperty FindBindingProperty(OscArKitRoundTripTestProfileSO profile, int index)
+        private static SerializedProperty FindBindingProperty(OscRoundTripTestProfileSO profile, int index)
         {
             var serializedObject = new SerializedObject(profile);
             SerializedProperty list = serializedObject.FindProperty("_adapterBindings");

@@ -668,7 +668,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.AdapterBindings
                     CollectionAssert.Contains(allowedTypes, source.GetType(),
                         $"登録型 {source.GetType().FullName} は観測対象型ではありません。");
                     Assert.That(source, Is.Not.TypeOf<OscFloatAnalogSource>());
-                    Assert.That(source, Is.Not.TypeOf<ArKitOscAnalogSource>());
                 }
             }
             finally

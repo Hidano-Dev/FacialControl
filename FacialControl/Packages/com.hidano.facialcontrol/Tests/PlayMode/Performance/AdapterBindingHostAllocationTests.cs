@@ -14,8 +14,8 @@ using UnityEngine.TestTools;
 using VContainer.Unity;
 #if FACIALCONTROL_HAS_INPUTSYSTEM_MODULE && FACIALCONTROL_HAS_OSC_MODULE
 using Hidano.FacialControl.Adapters.AdapterBindings;
-using Hidano.FacialControl.Adapters.AdapterBindings.ARKit;
 using Hidano.FacialControl.Adapters.AdapterBindings.InputSystem;
+using Hidano.FacialControl.Adapters.OSC;
 using Hidano.FacialControl.Testing;
 #endif
 
@@ -25,7 +25,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
     /// <see cref="AdapterBindingHost"/> の GC 契約テスト。
     /// 通常フレーム / 例外後のスキップ継続フレームは 0 バイト、例外発生フレームは 1 KB 未満であることを
     /// 10 体 × 3 binding 構成で検証する。binding は Mock 派生（TrackingAdapterBinding）と、
-    /// InputSystem / OSC モジュールが存在する場合は実 binding（OscReceiver / InputSystem / ArKitOsc）の両方で確認する。
+    /// InputSystem / OSC モジュールが存在する場合は実 binding（OscReceiver / InputSystem / OscSender）の両方で確認する。
     /// </summary>
     [TestFixture]
     [MediumTest]
@@ -132,9 +132,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         }
 
 #if FACIALCONTROL_HAS_INPUTSYSTEM_MODULE && FACIALCONTROL_HAS_OSC_MODULE
-        // ---- 実 binding（OSC + InputSystem + ARKit）構成 ----
+        // ---- 実 binding（OSC Receiver + InputSystem + OSC Sender）構成 ----
         // Mock 派生で確立した 0-alloc 契約が実具象（OscReceiverAdapterBinding / InputSystemAdapterBinding /
-        // ArKitOscAdapterBinding）でも維持されていることを同じ 3 binding × 10 体構成で確認する。
+        // OscSenderAdapterBinding）でも維持されていることを同じ 3 binding × 10 体構成で確認する。
 
         [Test]
         public void Tick_NormalSteadyState_RealBindingsAllocateZeroBytes()
@@ -206,7 +206,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                 "Real-binding exception frame managed allocation exceeded the budget: " + allocated + " bytes");
         }
 
-        // 各 character につき OSC + InputSystem + ARKit を 1 binding ずつ生成する。
+        // 各 character につき OSC Receiver + InputSystem + OSC Sender を 1 binding ずつ生成する。
         // どれも external resource（UDP socket, InputActionAsset）を要する OnStart を完走させない
         // 最小設定で構築するため、各 binding の OnStart は warning ブランチで早期 return し
         // 内部 _started フラグは false のまま維持される。これにより
@@ -230,9 +230,11 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                         Slug = "real-input-system-" + characterIndex,
                     };
                 case 2:
-                    return new ArKitOscAdapterBinding
+                    // 送信先を空にして警告ブランチで早期 return させる（UDP socket を開かない）。
+                    return new OscSenderAdapterBinding
                     {
-                        Slug = "real-arkit-" + characterIndex,
+                        Slug = "real-osc-sender-" + characterIndex,
+                        Endpoints = new System.Collections.Generic.List<OscSenderEndpointConfig>(),
                     };
                 default:
                     throw new InvalidOperationException(
