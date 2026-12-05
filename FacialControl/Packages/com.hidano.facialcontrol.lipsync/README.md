@@ -1,6 +1,6 @@
 # FacialControl uLipSync Adapter
 
-`com.hidano.facialcontrol` と `com.hidano.ulipsync-asio`（uLipSync の ASIO 対応フォーク）を橋渡しする Windows 向けアダプタ。uLipSync の音素解析結果（A / I / U / E / O の比率と音量）を、FacialControl の **音素 Overlay slot** への入力源に変換する。キャラクター Prefab に uLipSync 系コンポーネントを事前に付ける必要はなく、再生時に binding が動的に構築・破棄する。
+`com.hidano.facialcontrol` と `com.hidano.ulipsync-asio`（uLipSync の ASIO 対応フォーク）を橋渡しする Windows 向けアダプタ。uLipSync の音素解析結果（A / I / U / E / O の比率と音量）を、FacialControl の **音素 Overlay slot** へのソースに変換する。キャラクター Prefab に uLipSync 系コンポーネントを事前に付ける必要はなく、再生時に binding が動的に構築・破棄する。
 
 ## 対応範囲
 
@@ -10,7 +10,7 @@
 
 ## 提供する binding
 
-**uLipSync**（`ULipSyncAdapterBinding`、既定 slug `ulipsync`）
+**uLipSync**（`ULipSyncAdapterBinding`、既定 slug `lipsync`）
 
 | 設定 | 内容 |
 |---|---|
@@ -21,7 +21,7 @@
 | **Voice Gate** | 発話ゲート（下記「iFacialMocap との相互排他」）。On / Off / Hold / Attack / Release / Stale Timeout |
 | **Suppress Blend Shape Names** | 発話中に 0 で押さえ込む BlendShape 名（キャプチャの口まわり） |
 
-登録する入力源 id は固定 prefix `lipsync-overlay:{a|i|u|e|o}`。Profile の **Slots** に `a / i / u / e / o` が宣言されている slot だけ登録される（表情ライブラリタブの **Phoneme slots を初期化** ボタンで一括宣言できる）。binding を Add すると `overlay` レイヤー（`blend`、`overlay:{slot}` と `lipsync-overlay:{slot}` の 10 入力源）が自動追加される。
+登録するソース id は `<binding の slug>:{a|i|u|e|o}`（既定 slug なら `lipsync:a` 〜 `lipsync:o`）。Profile の **Slots** に `a / i / u / e / o` が宣言されている slot だけ登録される（表情ライブラリタブの **Phoneme slots を初期化** ボタンで一括宣言できる）。binding を Add すると `overlay` レイヤー（`blend`、`overlay:{slot}` と `<slug>:{slot}` の 10 ソース）が自動追加される。ソース id は binding の slug に追従するので、slug を変えた場合はレイヤーのソースを選び直す。
 
 ## 使い方
 
@@ -44,16 +44,16 @@ iFacialMocap などのフェイシャルキャプチャと同じキャラクタ�
 | レイヤー | priority | inputSources |
 |---|---|---|
 | `capture` | 1 | iFacialMocap Receiver の slug |
-| `lipsync` | 2 | `lipsync-overlay:a` 〜 `lipsync-overlay:o` のみ |
+| `lipsync` | 2 | `lipsync:a` 〜 `lipsync:o`（uLipSync binding の slug が既定の `lipsync` の場合）のみ |
 
-`lipsync` レイヤーには他の入力源を入れない（ゲートがレイヤー weight を書き換えるため一緒に消える）。OSC Receiver の対象レイヤーを未指定にすると先頭レイヤーへ補われるので、`lipsync` を先頭にする場合は対象レイヤーを `capture` に指定する。priority は同値にしない。binding 追加時に自動で作られる `overlay` レイヤーのように他の入力源（`overlay:{slot}` 等）と同居するレイヤーは weight を書かず、入力源の有効 / 無効だけで制御する（Attack / Release は効かない）。
+`lipsync` レイヤーには他のソースを入れない（ゲートがレイヤー weight を書き換えるため一緒に消える）。OSC Receiver の対象レイヤーを未指定にすると先頭レイヤーへ補われるので、`lipsync` を先頭にする場合は対象レイヤーを `capture` に指定する。priority は同値にしない。binding 追加時に自動で作られる `overlay` レイヤーのように他のソース（`overlay:{slot}` 等）と同居するレイヤーは weight を書かず、ソースの有効 / 無効だけで制御する（Attack / Release は効かない）。
 
 - **発話の判定**: uLipSync の正規化済み音量（activity、0〜1）が `On` 以上で発話開始。発話中は `Off` 以上の間続き、下回った状態が `Hold` 秒続くと発話終了。`Off` が `On` より大きい設定は `On` と同じ扱い。しきい値 0 は `activity > 0` で判定する
-- **gate weight**: 発話中は 1、無言は 0 へ、`Attack` / `Release` 秒で線形に近づく（0 以下なら即時）。uLipSync の入力源だけを宣言した全レイヤーの weight に毎フレーム書く。weight 0 の間は入力源も止めて下位レイヤーをそのまま通す
+- **gate weight**: 発話中は 1、無言は 0 へ、`Attack` / `Release` 秒で線形に近づく（0 以下なら即時）。uLipSync のソースだけを宣言した全レイヤーの weight に毎フレーム書く。weight 0 の間はソースも止めて下位レイヤーをそのまま通す
 - **途絶**: uLipSync のコールバックが `Stale Timeout` 秒届かなければ activity 0 として閉じる（マイク停止・デバイス抜けで口が開いたまま残らない。0 以下で無効）
 - **口まわりの押さえ込み**: `Suppress Blend Shape Names` の BlendShape には発話中（gate weight > 0）に 0 を書く（母音側が同じ BlendShape を動かす場合はその値）。**フェイシャルキャプチャの口まわりを追加** ボタンで ARKit 52 の口の開閉・形状系 21 個（`jawOpen` `jawForward` `jawLeft` `jawRight` `mouthClose` `mouthFunnel` `mouthPucker` `mouthLeft` `mouthRight` `mouthRoll*` `mouthShrug*` `mouthPress*` `mouthLowerDown*` `mouthUpperUp*` `mouthStretch*`）を追加する。`mouthSmile*` / `mouthFrown*` / `mouthDimple*` は感情表現としてキャプチャに残す。iFacialMocap Receiver の Mappings を上書きしている場合は、口まわりのキャプチャ名に割り当てた反映先も追加する。参照モデルがあればメッシュにある名前だけ追加する。既存の項目は残し、重複は追加しない。メッシュに無い名前は起動時に警告する
-- **OFF にした場合**: 入力源は常に有効（従来挙動）。実行中に OFF にするとレイヤー weight を一度 1 に戻す。Suppress Blend Shape Names は OFF でも常に 0 を書く（UDP LipSync と同じ。従来挙動にするなら空にする）
-- **Inspector の警告**: uLipSync の入力源を宣言したレイヤーが無い、他の入力源と同居している、iFacialMocap Receiver / OSC Receiver を宣言したレイヤーの priority が uLipSync のレイヤー（複数あれば最大値）以上、のときに binding の下に表示する
+- **OFF にした場合**: ソースは常に有効（従来挙動）。実行中に OFF にするとレイヤー weight を一度 1 に戻す。Suppress Blend Shape Names は OFF でも常に 0 を書く（UDP LipSync と同じ。従来挙動にするなら空にする）
+- **Inspector の警告**: uLipSync のソースを宣言したレイヤーが無い、他のソースと同居している、iFacialMocap Receiver / OSC Receiver を宣言したレイヤーの priority が uLipSync のレイヤー（複数あれば最大値）以上、のときに binding の下に表示する
 - **Live Monitor**: binding Inspector 下部の Foldout に、Play 中の activity / Speaking / weight / 対象レイヤーを表示する。スクリプトからは `VoiceGate` / `GateLayerNames` で参照できる
 
 | 設定 | 既定値 |

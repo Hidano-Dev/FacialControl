@@ -44,8 +44,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "overlay",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
+                    new InputSourceDeclarationSerializable { id = "lipsync:a" },
                     new InputSourceDeclarationSerializable { id = "lipsync-overlay:a" },
-                    new InputSourceDeclarationSerializable { id = "ulipsync:a" },
                     new InputSourceDeclarationSerializable { id = "unknown:ghost" },
                 },
             });
@@ -60,11 +60,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    new InvalidDeclarationRef(0, 1, "ulipsync:a"),
+                    new InvalidDeclarationRef(0, 1, "lipsync-overlay:a"),
                     new InvalidDeclarationRef(0, 2, "unknown:ghost"),
                 },
                 invalidDeclarations);
-            Assert.That(_profile.Layers[0].inputSources[1].id, Is.EqualTo("ulipsync:a"));
+            Assert.That(_profile.Layers[0].inputSources[1].id, Is.EqualTo("lipsync-overlay:a"));
             Assert.That(_profile.Layers[0].inputSources[2].id, Is.EqualTo("unknown:ghost"));
         }
 
@@ -76,8 +76,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "overlay",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "lipsync-overlay:a" },
-                    new InputSourceDeclarationSerializable { id = "ulipsync" },
+                    new InputSourceDeclarationSerializable { id = "lipsync:a" },
+                    new InputSourceDeclarationSerializable { id = "lipsync" },
                 },
             });
 

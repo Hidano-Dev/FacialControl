@@ -11,7 +11,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
 {
     /// <summary>
     /// 同梱サンプル MicLipSyncDemo の Profile アセットが README に書かれた構成
-    /// （slot a/i/u/e/o の宣言、overlay レイヤーの overlay:/lipsync-overlay: 入力、smile の slot a Override）を保っていることを固定する。
+    /// （slot a/i/u/e/o の宣言、overlay レイヤーの overlay:/lipsync: ソース、smile の slot a Override）を保っていることを固定する。
     /// </summary>
     [TestFixture]
     [MediumTest]
@@ -73,15 +73,15 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
                 new[]
                 {
                     "overlay:a",
-                    "lipsync-overlay:a",
+                    "lipsync:a",
                     "overlay:i",
-                    "lipsync-overlay:i",
+                    "lipsync:i",
                     "overlay:u",
-                    "lipsync-overlay:u",
+                    "lipsync:u",
                     "overlay:e",
-                    "lipsync-overlay:e",
+                    "lipsync:e",
                     "overlay:o",
-                    "lipsync-overlay:o"
+                    "lipsync:o"
                 },
                 profile.LayerInputSources.Span[0].Select(input => input.Id).ToArray());
         }

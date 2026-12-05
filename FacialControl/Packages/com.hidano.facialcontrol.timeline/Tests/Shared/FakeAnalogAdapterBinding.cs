@@ -16,7 +16,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
     /// <list type="bullet">
     ///   <item><c>{slug}:lt</c> — 1 軸の <see cref="FakeAnalogInputSource"/>（Timeline の Analog チャネルの乗っ取り先）</item>
     ///   <item><c>{slug}:gaze</c> — 2 軸の <see cref="FakeAnalogInputSource"/>（Timeline の Gaze チャネルの乗っ取り先。OSC binding が登録する gaze 入力源の代役）</item>
-    ///   <item><c>{slug}:analog-expression</c> — core の実 <see cref="AnalogExpressionInputSource"/>（binding <c>lt</c> → Expression <see cref="AnalogExpressionId"/>）。
+    ///   <item><c>{slug}:analog</c> — core の実 <see cref="AnalogExpressionInputSource"/>（binding <c>lt</c> → Expression <see cref="AnalogExpressionId"/>）。
     ///     <see cref="IRegistryAttachableAnalogConsumer.AttachRegistry"/> で registry に接続し、<c>{slug}:lt</c> の Replace に追従する</item>
     /// </list>
     /// <para><see cref="IAnalogExpressionBindingDeclaration"/> で同じ binding を宣言し、Edit プレビューが同じ消費者をオフラインに組めるようにする。</para>
@@ -57,7 +57,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         /// <summary>直近の OnStart で <c>{slug}:gaze</c> に登録した Fake（未開始なら null）。</summary>
         public FakeAnalogInputSource GazeSource => _gazeSource;
 
-        /// <summary>直近の OnStart で <c>{slug}:analog-expression</c> に登録した core の消費者（未開始なら null）。</summary>
+        /// <summary>直近の OnStart で <c>{slug}:analog</c> に登録した core の消費者（未開始なら null）。</summary>
         public AnalogExpressionInputSource AnalogExpressionSink => _analogExpressionSink;
 
         /// <summary>OnStart が呼ばれた回数。</summary>

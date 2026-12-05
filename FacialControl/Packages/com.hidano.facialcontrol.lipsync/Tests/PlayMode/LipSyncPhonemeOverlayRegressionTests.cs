@@ -32,7 +32,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode
                 rendererPaths: null,
                 layerInputSources: new[]
                 {
-                    new[] { new InputSourceDeclaration($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}", null) },
+                    new[] { new InputSourceDeclaration(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, SlotA), null) },
                 },
                 defaultOverlays: null,
                 slots: PhonemeOverlaySlots.ReservedNames.ToArray());
@@ -49,7 +49,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode
                 BlendShapeNames.Length);
 
             var source = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}"),
+                InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, SlotA)),
                 PhonemeA,
                 provider,
                 BlendShapeNames.Length);

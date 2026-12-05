@@ -128,7 +128,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             analyzer.onLipSyncUpdate.AddListener(blendShape.OnLipSyncUpdate);
             using var provider = new ULipSyncProvider(blendShape, snapshots, BlendShapeCount);
             var inputSource = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse("lipsync-overlay:a"),
+                InputSourceId.Parse("lipsync:a"),
                 PhonemeId,
                 provider,
                 BlendShapeCount);

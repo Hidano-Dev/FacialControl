@@ -33,7 +33,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 {
                     new InputSourceDeclarationSerializable
                     {
-                        id = "lipsync-overlay:a",
+                        id = "lipsync:a",
                         optionsJson = "{\"mode\":\"first\"}",
                     },
                     new InputSourceDeclarationSerializable
@@ -63,10 +63,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         [Test]
         public void AddDeclaration_NewCanonicalId_AppendsIdAndMarksDirty()
         {
-            _mapper.AddDeclaration(_serializedObject, 0, "lipsync-overlay:i");
+            _mapper.AddDeclaration(_serializedObject, 0, "lipsync:i");
 
             Assert.That(_profile.Layers[0].inputSources, Has.Count.EqualTo(3));
-            Assert.That(_profile.Layers[0].inputSources[2].id, Is.EqualTo("lipsync-overlay:i"));
+            Assert.That(_profile.Layers[0].inputSources[2].id, Is.EqualTo("lipsync:i"));
             Assert.That(_profile.Layers[0].inputSources[2].optionsJson, Is.Empty);
             Assert.That(EditorUtility.IsDirty(_profile), Is.True);
 
@@ -103,7 +103,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             _mapper.RemoveDeclaration(_serializedObject, 0, "input");
 
             Assert.That(_profile.Layers[0].inputSources, Has.Count.EqualTo(1));
-            Assert.That(_profile.Layers[0].inputSources[0].id, Is.EqualTo("lipsync-overlay:a"));
+            Assert.That(_profile.Layers[0].inputSources[0].id, Is.EqualTo("lipsync:a"));
 
             Undo.PerformUndo();
 

@@ -29,7 +29,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor
             return new[]
             {
                 "overlay:a",
-                "lipsync-overlay:a",
+                "lipsync:a",
                 "overlay:i",
             };
         }
@@ -115,7 +115,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor
 
             string[] ids = layer.inputSources.Select(source => source.id).ToArray();
             CollectionAssert.AreEqual(
-                new[] { "overlay:a", "lipsync-overlay:a", "overlay:i", "legacy-single" },
+                new[] { "overlay:a", "lipsync:a", "overlay:i", "legacy-single" },
                 ids);
         }
     }

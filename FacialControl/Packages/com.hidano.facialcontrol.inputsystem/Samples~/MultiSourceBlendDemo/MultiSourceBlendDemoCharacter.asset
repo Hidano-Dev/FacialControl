@@ -21,18 +21,15 @@ MonoBehaviour:
     - id: input-system
       weight: 1
       optionsJson: 
-    - id: input-system:analog-expression
+    - id: input-system:analog
       weight: 1
-      optionsJson: 
+      optionsJson:
     layerOverrideMask:
     - emotion
   - name: overlay
     priority: 1
     exclusionMode: 0
-    inputSources:
-    - id: input-system:overlay:overlay
-      weight: 1
-      optionsJson: 
+    inputSources: []
     layerOverrideMask: []
   _expressions:
   - id: smile

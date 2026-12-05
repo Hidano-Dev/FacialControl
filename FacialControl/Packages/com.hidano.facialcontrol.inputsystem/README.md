@@ -6,7 +6,7 @@
 
 | パッケージ | バージョン | 用途 |
 |---|---|---|
-| `com.hidano.facialcontrol` | 1.0.0 | Adapter Binding / 入力源レジストリ / Gaze チャネル |
+| `com.hidano.facialcontrol` | 1.0.0 | Adapter Binding / ソースレジストリ / Gaze チャネル |
 | `com.unity.inputsystem` | 1.17.0 以上（1.19.0 で検証） | InputActionAsset の購読 |
 
 ## 提供する binding
@@ -28,15 +28,17 @@
 
 Value 型の Action を `Normal` に割り当てた場合は、値が 0 より大きい間 ON になる。
 
-## 登録される入力源 id
+## 登録されるソース id
+
+レイヤーに値を出すもの（InputSystem・OSC 受信・リップシンク・Timeline など）を「ソース」と呼ぶ。レイヤーの **ソース** 欄で選ぶ id は次のとおり。
 
 | id | 条件 |
 |---|---|
 | `<slug>` | 常に登録（表情トリガー） |
-| `<slug>:analog-expression` | `Analog` 行がある場合 |
-| `<slug>:overlay:<レイヤー名>` | `Overlay` 行の重ね先レイヤーごとに 1 つ。同じレイヤーへ重ねる行はまとめて出力する |
+| `<slug>:analog` | `Analog` 行がある場合 |
+| `<slug>:overlay.<レイヤー名>` | `Overlay` 行の重ね先レイヤーごとに 1 つ。同じレイヤーへ重ねる行はまとめて出力する。**起動時に重ね先レイヤーへ自動で宣言される**ので、レイヤーのソース欄に入れなくてよい |
 | `<slug>:<channelId>` / `.left` / `.right` | `Gaze` 行ごと（既定チャネル id は `gaze`） |
-| `<slug>:<actionName>` | `Analog` / `Overlay` 行が参照する Action ごと（他 binding から参照可能） |
+| `<slug>:<actionName>` | `Analog` / `Overlay` 行が参照する Action ごと（他 binding から参照可能。レイヤーには値を出さない） |
 
 binding を Add した時点で、これらの id を持つ既定レイヤーが Profile に自動追加される。
 
@@ -45,7 +47,7 @@ binding を Add した時点で、これらの id を持つ既定レイヤーが
 1. `.inputactions` を用意する（同梱サンプルの `MultiSourceBlendDemoActions.inputactions` を複製してもよい。ActionMap `Expression` に `Trigger1`〜`Trigger10`（Button）、`Look`（Vector2）、`LeftTrigger` / `RightTrigger`（Axis）を持つ）
 2. `FacialCharacterProfileSO` の **Adapter Bindings** で **Input System** を Add し、InputActionAsset と ActionMap 名を設定
 3. **キーバインディング** に行を追加し、表情 ID・動作モード・Action 名を設定
-4. `Gaze` 行を使う場合、目線の可動範囲は Profile の目線タブで調整する（入力源の選択は不要）
+4. `Gaze` 行を使う場合、目線の可動範囲は Profile の目線タブで調整する（ソースの選択は不要）
 5. キャラクターに `FacialController` を付けて Play。binding は `OnStart` で InputActionAsset を複製して有効化し、`Dispose` で破棄する（Scene に追加の MonoBehaviour は不要）
 
 ## カスタム InputProcessor

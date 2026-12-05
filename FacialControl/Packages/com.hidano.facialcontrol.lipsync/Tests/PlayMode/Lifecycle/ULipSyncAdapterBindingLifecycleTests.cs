@@ -32,8 +32,8 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
     [MediumTest]
     internal class ULipSyncAdapterBindingLifecycleTests : LipSyncDeviceStoreTestBase
     {
-        private const string Slug = "ulipsync";
-        private const string OverlayASlug = "lipsync-overlay:a";
+        private const string Slug = ULipSyncAdapterBinding.DefaultSlug;
+        private const string OverlayASlug = Slug + ":a";
         private const string MicDeviceName = "Unit Test Mic";
         private const string MissingDeviceName = "Missing Mic";
         private const string PrimaryMicDeviceName = "DeviceStore Primary Mic";
@@ -355,7 +355,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
 
             LogAssert.Expect(
                 LogType.Error,
-                new Regex("ULipSyncAdapterBinding.*lipsync-overlay:a"));
+                new Regex("ULipSyncAdapterBinding.*'lipsync:a'"));
             duplicate.OnStart(in ctx);
 
             Assert.That(duplicate.IsStarted, Is.False);
@@ -555,16 +555,16 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
 
         private void AssertRegistered(string slot)
         {
-            // 登録キーはレイヤーの入力源 id と同じ固定 prefix "lipsync-overlay:{slot}" でなければ
+            // 登録キーはレイヤーのソース id と同じ "<binding slug>:{slot}" でなければ
             // FacialController.ResolveLayerInputSourcesFromRegistry が解決できず集約に乗らない。
-            string id = $"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{slot}";
+            string id = LipSyncPhonemeOverlayInputSource.ComposeId(Slug, slot);
             Assert.That(_registry.TryResolve(id, out IInputSource source), Is.True, id);
             Assert.That(source, Is.InstanceOf<LipSyncPhonemeOverlayInputSource>(), id);
         }
 
         private void AssertNotRegistered(string slot)
         {
-            string id = $"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{slot}";
+            string id = LipSyncPhonemeOverlayInputSource.ComposeId(Slug, slot);
             Assert.That(_registry.TryResolve(id, out IInputSource source), Is.False, id);
             Assert.That(source, Is.Null, id);
         }

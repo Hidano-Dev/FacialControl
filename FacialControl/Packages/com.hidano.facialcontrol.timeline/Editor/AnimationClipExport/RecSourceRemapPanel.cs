@@ -9,11 +9,11 @@ using UnityEngine.UIElements;
 namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
 {
     /// <summary>
-    /// REC の入力源・レイヤー → 対象 Profile の対応表を編集する UI 部品（HID-412 の対応表を HID-409 のウィンドウで使う）。
+    /// REC のソース・レイヤー → 対象 Profile の対応表を編集する UI 部品（HID-412 の対応表を HID-409 のウィンドウで使う）。
     /// </summary>
     /// <remarks>
     /// <para>判定（未対応・衝突・id の形式）は REC Export ウィンドウと同じ <see cref="RecSourceRemapResolver"/> に任せ、表示文言・選択肢も
-    /// <see cref="RecTimelineExportWindow"/> と共有する。行は REC の入力源（値チャネル・表情トリガー）と、レイヤー weight を記録したレイヤー。</para>
+    /// <see cref="RecTimelineExportWindow"/> と共有する。行は REC のソース（値チャネル・表情トリガー）と、レイヤー weight を記録したレイヤー。</para>
     /// <para>REC 側・Profile 側の集計は <see cref="Rebuild"/> で 1 回だけ行い、選択の変更では対応表の判定だけをやり直す。
     /// 選択は同じ REC（recordingKey）と同じ Profile（profileKey）の間だけ残す。</para>
     /// </remarks>
@@ -21,7 +21,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
     {
         internal const string ProblemBoxName = "rec-remap-panel-problems";
 
-        /// <summary>入力源 id を直接入力している行のドロップダウンの表示。</summary>
+        /// <summary>ソース id を直接入力している行のドロップダウンの表示。</summary>
         internal const string CustomChoice = "(手入力)";
 
         private const string HeaderCaption = "Source / Layer Remap";
@@ -56,7 +56,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             // 録ったときと同じ Profile で書き出すなら触らない欄なので、既定では畳む。書き出しを止める誤りがあるときだけ開く。
             _foldout = new Foldout { value = false };
             _foldout.style.marginTop = 4f;
-            _foldout.tooltip = "REC に記録された入力源 id・レイヤー名を、書き出しに使う Profile 側へ付け替える表。\n" +
+            _foldout.tooltip = "REC に記録されたソース id・レイヤー名を、書き出しに使う Profile 側へ付け替える表。\n" +
                 "別のキャラで録った REC を使うときや、録った後に Profile の名前を変えたときに使う";
             Add(_foldout);
 
@@ -97,7 +97,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         /// <summary>対応表を当てた現在の判定結果（REC と Profile が揃うまで null）。</summary>
         public RecRemapReport Report { get; private set; }
 
-        /// <summary>書き出しを止める問題（対応先の重複・形式が不正な入力源 id）があれば true。</summary>
+        /// <summary>書き出しを止める問題（対応先の重複・形式が不正なソース id）があれば true。</summary>
         public bool HasErrors => Report != null && Report.HasErrors;
 
         /// <summary>この対応表を作った REC の識別子（<see cref="RecTimelineExportWindow.HashRecording"/>。読み込んでいなければ null）。</summary>
@@ -132,7 +132,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                 _layerChoices.Clear();
                 _list.Add(new Label(timeline == null
                     ? "REC を読み込むと対応表を編集できます。"
-                    : "Profile を選ぶと、REC の入力源・レイヤーを Profile の入力源・レイヤーへ対応付けられます。"));
+                    : "Profile を選ぶと、REC のソース・レイヤーを Profile のソース・レイヤーへ対応付けられます。"));
                 Refresh();
                 return;
             }
@@ -161,7 +161,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             RetainOnly(_layerChoices, layerKeys, layerTargets, allowCustomId: false);
             if (sourceKeys.Count == 0 && layerKeys.Count == 0)
             {
-                _list.Add(new Label("付け替えの対象（入力源・レイヤー weight）はありません。"));
+                _list.Add(new Label("付け替えの対象（ソース・レイヤー weight）はありません。"));
             }
 
             for (int i = 0; i < initial.Sources.Count; i++)
@@ -256,13 +256,13 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             dropdown.style.width = 180f;
             row.Add(dropdown);
 
-            // Analog / 目線の入力源は AdapterBinding が registry に直接登録するため、レイヤーの inputSources にある id だけでは
-            // 対応先を選べない（例: iFacialMocap の ifm:head）。入力源は id を直接入力しても対応付けられるようにする。
+            // Analog / 目線のソースは AdapterBinding が registry に直接登録するため、レイヤーの inputSources にある id だけでは
+            // 対応先を選べない（例: iFacialMocap の ifm:head）。ソースは id を直接入力しても対応付けられるようにする。
             // 入力した id の形式は判定（RecRemapStatus.InvalidId）で確かめ、不正なら書き出しを止める。
             TextField customField = null;
             if (allowCustomId)
             {
-                customField = new TextField { value = isCustom ? current : string.Empty, tooltip = "対応先の入力源 id を直接入力（空ならそのまま）" };
+                customField = new TextField { value = isCustom ? current : string.Empty, tooltip = "対応先のソース id を直接入力（空ならそのまま）" };
                 customField.style.width = 120f;
                 customField.RegisterValueChangedCallback(evt =>
                 {

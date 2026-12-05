@@ -23,7 +23,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
         public const string InputRowNamePrefix = "routing-layer-input-";
         public const string AutoDeclaredSuffix = "(自動)";
         public const string AutoDeclaredTooltip =
-            "binding の対象レイヤー指定により、起動時に自動で宣言される入力源。"
+            "binding の対象レイヤー指定により、起動時に自動で宣言されるソース。"
             + "Profile アセットには宣言が無いため、削除・繋ぎ替えはできない。";
         public const string TypeBadgeName = "routing-layer-type-badge";
         public const string TypeBadgeText = "Layer";

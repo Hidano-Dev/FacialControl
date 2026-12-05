@@ -16,7 +16,7 @@ namespace Hidano.FacialControl.Domain.Models
     /// </para>
     /// <para>
     /// 文字 <c>:</c> は <see cref="InputSourceRegistry"/> が <c>slug:sub</c> 形式で合成キーを
-    /// 構築するための区切り文字として使われる（例: <c>input:analog-expression</c>）。
+    /// 構築するための区切り文字として使われる（例: <c>input:analog</c>）。
     /// <see cref="AdapterSlug"/> 自身は <c>:</c> を含めない（slug の regex 側で禁止）が、
     /// レイヤーの <c>inputSources[].id</c> として永続化される文字列は合成済みキーであり
     /// <c>:</c> を含みうるため、本識別子の regex でのみ <c>:</c> を許容する。

@@ -36,4 +36,4 @@
 - heartbeat 間隔と loopback 抑制は既定値のまま（上級設定アセットは割り当てていない）。変えたい場合は `AdapterRuntimeSettingsCollection` に `OscSenderRuntimeSettingsSO` を追加し、**OSC Sender → 上級設定** に割り当てる
 - 同一プロセスで `OscReceiverDemo` も動かす場合は、上記の上級設定アセットで **Suppress Loopback** を OFF にする
 - 受信側は対応表を受け取ってから値を反映する。最初の数フレームは反映されない
-- デモ信号 binding は動作確認専用。実運用では Input System / iFacialMocap などの入力源 binding に差し替える
+- デモ信号 binding は動作確認専用。実運用では Input System / iFacialMocap などのソース binding に差し替える

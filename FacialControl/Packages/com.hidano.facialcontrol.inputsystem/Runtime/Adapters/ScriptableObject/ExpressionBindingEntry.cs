@@ -47,8 +47,8 @@ namespace Hidano.FacialControl.InputSystem.Adapters.ScriptableObject
 
         [Tooltip(
             "Overlay モード時のみ有効: 選んだ Expression を重ねるレイヤー名（既定 \"overlay\"）。"
-            + " Expression に Action の値を掛けて、入力源 <slug>:overlay:<レイヤー名> から出力する（レイヤー weight は変えない）。"
-            + " そのレイヤーの inputSources にこの入力源を宣言して配線する。同じレイヤーへ複数の Action を重ねられる。")]
+            + " Expression に Action の値を掛けて、ソース <slug>:overlay.<レイヤー名> から出力する（レイヤー weight は変えない）。"
+            + " このソースは起動時にそのレイヤーへ自動で宣言される。同じレイヤーへ複数の Action を重ねられる。")]
         public string overlayTargetLayer = "overlay";
 
         [Tooltip(

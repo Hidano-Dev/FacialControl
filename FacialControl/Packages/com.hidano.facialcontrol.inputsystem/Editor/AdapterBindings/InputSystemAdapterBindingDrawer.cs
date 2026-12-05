@@ -417,7 +417,7 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
             {
                 name = OverlayTargetLayerFieldName,
                 tooltip = "Overlay モード時のみ有効。選んだ表情に Action の値を掛けて、このレイヤーへ重ねる（既定 \"overlay\"）。"
-                    + " 入力源 <slug>:overlay:<レイヤー名> をそのレイヤーの inputSources に宣言して配線する。レイヤー weight は変えない。",
+                    + " ソース <slug>:overlay.<レイヤー名> は起動時にそのレイヤーへ自動で宣言される。レイヤー weight は変えない。",
             };
 
             UpdateOverlayFieldVisibility(overlayTargetLayerField, currentMode);

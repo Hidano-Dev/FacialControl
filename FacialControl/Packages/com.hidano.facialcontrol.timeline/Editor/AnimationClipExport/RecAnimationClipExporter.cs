@@ -178,7 +178,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                     readResult.Timeline, profile, profileAsset.name, remap, recordingPath, out IReadOnlyList<string> problems))
             {
                 return RecAnimationClipExportResult.Failed(
-                    "入力源・レイヤーの対応表で対応先が重複している、または入力源 id の形式が不正なため書き出しません:\n" + string.Join("\n", problems), problems);
+                    "ソース・レイヤーの対応表で対応先が重複している、またはソース id の形式が不正なため書き出しません:\n" + string.Join("\n", problems), problems);
             }
 
             var sequence = new RecEventSequenceAdapter(readResult.Timeline, remap);

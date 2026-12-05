@@ -8,6 +8,12 @@
 
 - `InputSystemAdapterBinding` が `IAnalogExpressionBindingDeclaration` を実装した。Analog モードのキーバインディング行を、`OnStart` と同じ規則（InputActionAsset と Slug が揃っているときだけ）で列挙する。Timeline の Edit プレビューで analog expression が反映される
 
+### Changed
+
+- **（破壊的変更）ソース id を改めた（HID-536）。** 移行処理は無い
+  - Analog 表情: `<slug>:analog-expression` → `<slug>:analog`
+  - Overlay 行: `<slug>:overlay:<重ね先レイヤー名>` → `<slug>:overlay.<重ね先レイヤー名>`。Profile には書かず、起動時に重ね先レイヤーへ自動で足す（`IAdapterBindingTargetLayerInputs`）。同梱サンプルの overlay レイヤーの宣言も外した
+
 ## [1.0.0] - 2026-09-25
 
 初回リリース。

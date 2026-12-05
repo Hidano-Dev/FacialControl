@@ -454,7 +454,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                     {
                         new InputSourceDeclarationSerializable
                         {
-                            id = "lipsync-overlay:a",
+                            id = "lipsync:a",
                             optionsJson = "{\"keep\":true}",
                         },
                     },
@@ -482,11 +482,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "lipsync-overlay:a",
-                        "lipsync-overlay:i",
-                        "lipsync-overlay:u",
-                        "lipsync-overlay:e",
-                        "lipsync-overlay:o",
+                        "lipsync:a",
+                        "lipsync:i",
+                        "lipsync:u",
+                        "lipsync:e",
+                        "lipsync:o",
                     },
                     parsed.layers[0].inputSources.Select(source => source.id).ToArray());
                 Assert.That(parsed.layers[0].inputSources[0].optionsJson, Is.EqualTo("{\"keep\":true}"));

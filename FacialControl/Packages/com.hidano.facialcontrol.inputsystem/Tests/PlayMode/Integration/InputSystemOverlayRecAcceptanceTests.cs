@@ -193,7 +193,9 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
                 layerInputSources: new[]
                 {
                     new[] { new InputSourceDeclaration("overlay-input", null) },
-                    new[] { new InputSourceDeclaration("overlay-input:overlay:overlay", null) }
+                    // Overlay のソース (overlay-input:overlay.overlay) は宣言しない。FacialController が起動時に
+                    // 重ね先レイヤーへ自動で補う経路ごと検証する (HID-536)。
+                    new InputSourceDeclaration[0]
                 });
             public override FacialProfile LoadProfile() => CreateProfile();
         }

@@ -7,19 +7,19 @@ using Hidano.FacialControl.Domain.Services;
 namespace Hidano.FacialControl.LipSync.Adapters
 {
     /// <summary>
-    /// 発話ゲートの対象レイヤー（uLipSync の入力源を <c>inputSources</c> に宣言したレイヤー）の解決と、
-    /// キャプチャ系入力源とのレイヤー構成の検査。Runtime（<see cref="ULipSyncAdapterBinding"/>）と
+    /// 発話ゲートの対象レイヤー（uLipSync のソースを <c>inputSources</c> に宣言したレイヤー）の解決と、
+    /// キャプチャ系ソースとのレイヤー構成の検査。Runtime（<see cref="ULipSyncAdapterBinding"/>）と
     /// Inspector の警告表示で共有する。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// uLipSync の入力源 id は <c>lipsync-overlay:{a|i|u|e|o}</c>（固定 prefix）で登録される。
-    /// 旧構成の binding slug（既定 <c>ulipsync</c>）を宣言したレイヤーも uLipSync のレイヤーとして扱う。
+    /// uLipSync のソース id は <c>&lt;binding slug&gt;:{a|i|u|e|o}</c>（既定 slug なら <c>lipsync:a</c> 等）で登録される。
+    /// 旧構成の素の binding slug（既定 <c>lipsync</c>）を宣言したレイヤーも uLipSync のレイヤーとして扱う。
     /// </para>
     /// <para>
-    /// 発話ゲートがレイヤー weight を書くのは、uLipSync の入力源<b>だけ</b>を宣言したレイヤーに限る。
-    /// binding 追加時に自動で作られる <c>overlay</c> レイヤーのように他の入力源（<c>overlay:{slot}</c> 等）と
-    /// 同居するレイヤーの weight を書くと、無言の間それらも一緒に消えるため。同居レイヤーは入力源の
+    /// 発話ゲートがレイヤー weight を書くのは、uLipSync のソース<b>だけ</b>を宣言したレイヤーに限る。
+    /// binding 追加時に自動で作られる <c>overlay</c> レイヤーのように他のソース（<c>overlay:{slot}</c> 等）と
+    /// 同居するレイヤーの weight を書くと、無言の間それらも一緒に消えるため。同居レイヤーはソースの
     /// 有効 / 無効だけで制御し、Inspector で警告する。
     /// </para>
     /// </remarks>
@@ -132,13 +132,13 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 && inputSourceId.StartsWith(slug, StringComparison.Ordinal);
         }
 
-        /// <summary>レイヤーが uLipSync の入力源（<c>lipsync-overlay:*</c> または binding slug）を宣言しているか。</summary>
+        /// <summary>レイヤーが uLipSync のソース（binding slug、または <c>&lt;slug&gt;:a</c> 等）を宣言しているか。</summary>
         public static bool DeclaresULipSync(in Layer layer, string bindingSlug)
         {
             for (int i = 0; i < layer.InputSourceIds.Count; i++)
             {
                 string id = layer.InputSourceIds[i];
-                if (DeclaresSlug(id, LipSyncPhonemeOverlayInputSource.SlugPrefix) || DeclaresSlug(id, bindingSlug))
+                if (DeclaresSlug(id, bindingSlug))
                 {
                     return true;
                 }
@@ -159,7 +159,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
                     continue;
                 }
 
-                if (!DeclaresSlug(id, LipSyncPhonemeOverlayInputSource.SlugPrefix) && !DeclaresSlug(id, bindingSlug))
+                if (!DeclaresSlug(id, bindingSlug))
                 {
                     return false;
                 }
@@ -229,8 +229,8 @@ namespace Hidano.FacialControl.LipSync.Adapters
             if (!hasGateLayer)
             {
                 warnings.Add(
-                    $"uLipSync の入力源（{LipSyncPhonemeOverlayInputSource.SlugPrefix}:a〜o）を inputSources に宣言したレイヤーがありません。"
-                    + "発話ゲートはレイヤー weight を書けず、入力源の有効 / 無効だけで制御します。");
+                    $"uLipSync のソース（{bindingSlug}:a〜o）を選んだレイヤーがありません。"
+                    + "発話ゲートはレイヤー weight を書けず、ソースの有効 / 無効だけで制御します。");
                 return warnings;
             }
 
@@ -240,8 +240,8 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 if (DeclaresULipSync(in layer, bindingSlug) && !DeclaresOnlyULipSync(in layer, bindingSlug))
                 {
                     warnings.Add(
-                        $"レイヤー '{layer.Name}' には uLipSync 以外の入力源も宣言されているため、発話ゲートはこのレイヤーの weight を書きません"
-                        + "（入力源の有効 / 無効だけで制御し、Attack / Release は効きません）。uLipSync の入力源だけを宣言した専用レイヤーに分けてください。");
+                        $"レイヤー '{layer.Name}' には uLipSync 以外のソースも選ばれているため、発話ゲートはこのレイヤーの weight を書きません"
+                        + "（ソースの有効 / 無効だけで制御し、Attack / Release は効きません）。uLipSync のソースだけを選んだ専用レイヤーに分けてください。");
                 }
             }
 
@@ -268,9 +268,9 @@ namespace Hidano.FacialControl.LipSync.Adapters
 
                     warnings.Add(
                         DeclaresULipSync(in layer, bindingSlug)
-                            ? $"レイヤー '{layer.Name}' に uLipSync とキャプチャ入力源 '{captureSlug}' が同居しています。"
+                            ? $"レイヤー '{layer.Name}' に uLipSync とキャプチャのソース '{captureSlug}' が同居しています。"
                               + "発話ゲートがレイヤー weight を書き換えるとキャプチャも一緒に消えるため、キャプチャは uLipSync より低い priority の別レイヤーに分けてください。"
-                            : $"キャプチャ入力源 '{captureSlug}' のレイヤー '{layer.Name}'（priority {layer.Priority}）が uLipSync のレイヤー（priority {maxGatePriority}）以上の priority です。"
+                            : $"キャプチャのソース '{captureSlug}' のレイヤー '{layer.Name}'（priority {layer.Priority}）が uLipSync のレイヤー（priority {maxGatePriority}）以上の priority です。"
                               + "発話中に uLipSync の口が上書きされるため、キャプチャのレイヤーを uLipSync より低い priority にしてください。");
                 }
             }

@@ -684,51 +684,34 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
 
         #endregion
 
-        #region InputSources（必須フィールド契約）
+        #region InputSources（空・欠落の契約）
 
-        // layers[].inputSources は必須かつ非空。欠落 / 空配列は FormatException で中断し、
-        // 例外メッセージに欠落フィールド名 'inputSources' を含める。Parser は暗黙に
-        // input source を補完せず、他レイヤーの宣言を流用した補完も行わない。
+        // layers[].inputSources が空配列・欠落のレイヤーは「手で選んだソースが無い」レイヤーとして読む (HID-536)。
+        // InputSystem の Overlay 行や OSC Receiver のように、起動時に自動で宣言されるソースだけで動くレイヤーがあるため。
+        // Parser は暗黙に input source を補完せず、他レイヤーの宣言を流用した補完も行わない。
 
         [Test]
-        public void ParseProfile_LayerMissingInputSources_ThrowsFormatExceptionWithFieldNameInMessage()
+        public void ParseProfile_LayerInputSourcesEmptyArray_ReturnsLayerWithoutDeclarations()
         {
             var json = @"{
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins""}
+                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input""}]},
+                    {""name"":""overlay"",""priority"":1,""exclusionMode"":""lastWins"",""inputSources"":[]}
                 ],
                 ""expressions"":[]
             }";
 
-            var ex = Assert.Throws<FormatException>(() => _parser.ParseProfile(json));
-            Assert.IsTrue(
-                ex.Message.Contains("inputSources"),
-                $"例外メッセージには欠落フィールド名 'inputSources' を含める必要がある。実際: {ex.Message}");
+            FacialProfile profile = _parser.ParseProfile(json);
+
+            Assert.AreEqual(2, profile.Layers.Length);
+            Assert.AreEqual(1, profile.LayerInputSources.Span[0].Length, "他レイヤーの宣言はそのまま。");
+            Assert.AreEqual(0, profile.LayerInputSources.Span[1].Length, "空配列は宣言なし。補完しない。");
         }
 
         [Test]
-        public void ParseProfile_LayerInputSourcesEmptyArray_ThrowsFormatExceptionWithFieldNameInMessage()
+        public void ParseProfile_LayerMissingInputSources_ReturnsLayerWithoutDeclarations()
         {
-            // 空配列も「必須かつ非空」契約違反として FormatException になる。
-            var json = @"{
-                ""schemaVersion"":""1.0"",
-                ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[]}
-                ],
-                ""expressions"":[]
-            }";
-
-            var ex = Assert.Throws<FormatException>(() => _parser.ParseProfile(json));
-            Assert.IsTrue(
-                ex.Message.Contains("inputSources"),
-                $"例外メッセージには欠落フィールド名 'inputSources' を含める必要がある。実際: {ex.Message}");
-        }
-
-        [Test]
-        public void ParseProfile_OneLayerMissingInputSourcesAmongMany_ThrowsFormatException()
-        {
-            // 1 つでも欠落していればエラーとして扱う。
             var json = @"{
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
@@ -738,79 +721,14 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""expressions"":[]
             }";
 
-            Assert.Throws<FormatException>(() => _parser.ParseProfile(json));
+            FacialProfile profile = _parser.ParseProfile(json);
+
+            Assert.AreEqual(0, profile.LayerInputSources.Span[1].Length, "欠落も宣言なしとして読む。他レイヤーの宣言を流用しない。");
         }
 
         [Test]
-        public void ParseProfile_OneLayerMissingInputSourcesAmongMany_MessageNamesMissingLayer()
+        public void ParseLayerInputSources_LayerMissingInputSources_ReturnsEmptyEntries()
         {
-            // 他のレイヤーが正しく宣言されていても、1 つでも欠落していれば例外になる。
-            // 他レイヤーの宣言を流用して暗黙補完することはない。
-            var json = @"{
-                ""schemaVersion"":""1.0"",
-                ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input""}]},
-                    {""name"":""lipsync"",""priority"":1,""exclusionMode"":""blend""}
-                ],
-                ""expressions"":[]
-            }";
-
-            var ex = Assert.Throws<FormatException>(() => _parser.ParseProfile(json));
-            Assert.IsTrue(
-                ex.Message.Contains("inputSources"),
-                $"例外メッセージには 'inputSources' を含める必要がある。実際: {ex.Message}");
-            Assert.IsTrue(
-                ex.Message.Contains("lipsync"),
-                $"欠落したレイヤー名 'lipsync' を例外メッセージに含めることで、どのレイヤーの欠落かを診断可能にする。実際: {ex.Message}");
-        }
-
-        [Test]
-        public void ParseProfile_LayerMissingInputSources_DoesNotReturnProfile()
-        {
-            // 契約: inputSources 欠落時、Parser は FacialProfile を構築せず必ず例外で中断する。
-            // これにより FacialController 側で Aggregator / Registry を組み立てるための
-            // LayerInputSources 情報が伝播せず、暗黙の Expression パイプラインフォールバックが成立し得ない。
-            var json = @"{
-                ""schemaVersion"":""1.0"",
-                ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins""}
-                ],
-                ""expressions"":[]
-            }";
-
-            FacialProfile? parsed = null;
-            try
-            {
-                parsed = _parser.ParseProfile(json);
-            }
-            catch (FormatException)
-            {
-                // 期待どおり。
-            }
-
-            Assert.IsNull(
-                parsed,
-                "inputSources 欠落時に FacialProfile が構築されてはならない (暗黙フォールバック禁止)。");
-        }
-
-        [Test]
-        public void ParseLayerInputSources_LayerMissingInputSources_ThrowsFormatException()
-        {
-            var json = @"{
-                ""schemaVersion"":""1.0"",
-                ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins""}
-                ],
-                ""expressions"":[]
-            }";
-
-            Assert.Throws<FormatException>(() => _parser.ParseLayerInputSources(json));
-        }
-
-        [Test]
-        public void ParseLayerInputSources_LayerMissingInputSources_ThrowsFormatExceptionWithFieldNameInMessage()
-        {
-            // ParseLayerInputSources の経路でも同じ契約が成立する必要がある。
             var json = @"{
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
@@ -819,10 +737,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""expressions"":[]
             }";
 
-            var ex = Assert.Throws<FormatException>(() => _parser.ParseLayerInputSources(json));
-            Assert.IsTrue(
-                ex.Message.Contains("inputSources"),
-                $"例外メッセージには欠落フィールド名 'inputSources' を含める必要がある。実際: {ex.Message}");
+            var result = _parser.ParseLayerInputSources(json);
+
+            Assert.AreEqual(1, result.Length);
+            Assert.AreEqual(0, result[0].Length);
         }
 
         [Test]

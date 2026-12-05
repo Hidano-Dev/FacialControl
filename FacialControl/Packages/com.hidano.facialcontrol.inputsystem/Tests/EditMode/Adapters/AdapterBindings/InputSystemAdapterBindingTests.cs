@@ -102,8 +102,42 @@ namespace Hidano.FacialControl.InputSystem.Tests.EditMode.Adapters.AdapterBindin
             string[] ids = ((IAdapterBindingDeclaredInputs)binding).GetDeclaredInputSourceIds().ToArray();
 
             CollectionAssert.AreEqual(
-                new[] { "input-system", "input-system:analog-expression", "input-system:overlay:overlay" },
+                new[] { "input-system", "input-system:analog", "input-system:overlay.overlay" },
                 ids);
+        }
+
+        [Test]
+        public void GetTargetLayerInputs_Configured_ReturnsOneInputPerOverlayTargetLayer()
+        {
+            var binding = new InputSystemAdapterBinding { Slug = "input-system" };
+            binding.Configure(null, "Expression", new[]
+            {
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "R", expressionId = "close", overlayTargetLayer = "overlay" },
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "L", expressionId = "wink", overlayTargetLayer = "overlay" },
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "M", expressionId = "smile", overlayTargetLayer = "eye" },
+                new ExpressionBindingEntry { bindingMode = BindingMode.Analog, actionName = "A", expressionId = "aa" },
+            });
+
+            IReadOnlyList<TargetLayerInput> inputs = binding.GetTargetLayerInputs(configured: true);
+
+            Assert.AreEqual(2, inputs.Count);
+            Assert.AreEqual("overlay", inputs[0].LayerName);
+            Assert.AreEqual("input-system:overlay.overlay", inputs[0].InputSourceId);
+            Assert.AreEqual("eye", inputs[1].LayerName);
+            Assert.AreEqual("input-system:overlay.eye", inputs[1].InputSourceId);
+        }
+
+        [Test]
+        public void GetTargetLayerInputs_RuntimeBeforeStart_ReturnsEmpty()
+        {
+            var binding = new InputSystemAdapterBinding { Slug = "input-system" };
+            binding.Configure(null, "Expression", new[]
+            {
+                new ExpressionBindingEntry { bindingMode = BindingMode.Overlay, actionName = "R", expressionId = "close" },
+            });
+
+            Assert.AreEqual(0, binding.GetTargetLayerInputs(configured: false).Count,
+                "起動前は登録していないので、ランタイム経路では何も補わない。");
         }
 
         [Test]
@@ -121,7 +155,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.EditMode.Adapters.AdapterBindin
             string[] ids = binding.GetDeclaredInputSourceIds().ToArray();
 
             CollectionAssert.AreEqual(
-                new[] { "input-system", "input-system:overlay:overlay", "input-system:overlay:overlay-smile" },
+                new[] { "input-system", "input-system:overlay.overlay", "input-system:overlay.overlay-smile" },
                 ids,
                 "重ね先レイヤーごとに 1 つ。Expression が空の Overlay 行は宣言しない");
         }

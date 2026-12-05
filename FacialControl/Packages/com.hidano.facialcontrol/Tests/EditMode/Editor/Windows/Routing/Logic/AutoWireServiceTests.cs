@@ -45,7 +45,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 {
                     new InputSourceDeclarationSerializable
                     {
-                        id = "lipsync-overlay:a",
+                        id = "lipsync:a",
                         optionsJson = "{\"keep\":true}",
                     },
                 },
@@ -64,11 +64,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "lipsync-overlay:a",
-                    "lipsync-overlay:i",
-                    "lipsync-overlay:u",
-                    "lipsync-overlay:e",
-                    "lipsync-overlay:o",
+                    "lipsync:a",
+                    "lipsync:i",
+                    "lipsync:u",
+                    "lipsync:e",
+                    "lipsync:o",
                 },
                 _profile.Layers[0].inputSources.Select(source => source.id).ToArray());
             Assert.That(_profile.Layers[0].inputSources[0].optionsJson, Is.EqualTo("{\"keep\":true}"));
@@ -79,7 +79,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             Undo.PerformUndo();
 
             Assert.That(_profile.Layers[0].inputSources, Has.Count.EqualTo(1));
-            Assert.That(_profile.Layers[0].inputSources[0].id, Is.EqualTo("lipsync-overlay:a"));
+            Assert.That(_profile.Layers[0].inputSources[0].id, Is.EqualTo("lipsync:a"));
             Assert.That(_profile.Slots, Is.Empty);
         }
 

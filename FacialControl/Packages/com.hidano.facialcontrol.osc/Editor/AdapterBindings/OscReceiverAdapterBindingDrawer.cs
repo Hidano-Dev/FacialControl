@@ -96,7 +96,7 @@ namespace Hidano.FacialControl.Osc.Editor.AdapterBindings
             var dropdown = new DropdownField("対象レイヤー")
             {
                 name = TargetLayerFieldElementName,
-                tooltip = "受信値を足す既存レイヤー。起動時にこのレイヤーの入力源へ slug を自動で補う（Profile は書き換えない）。"
+                tooltip = "受信値を足す既存レイヤー。起動時にこのレイヤーのソースへ slug を自動で補う（Profile は書き換えない）。"
                     + "slug がどこかのレイヤーに宣言済みなら何もしない。未指定なら先頭レイヤー。",
             };
 
@@ -120,7 +120,7 @@ namespace Hidano.FacialControl.Osc.Editor.AdapterBindings
                     ? FindLayerDeclaringInputSource(serializedObject, slugProp.stringValue)
                     : null;
                 manualNote.text = declaringLayer != null
-                    ? $"slug '{slugProp.stringValue}' はレイヤー '{declaringLayer}' の入力源に宣言済みのため、対象レイヤーは使われません（宣言どおりに合成します）。"
+                    ? $"slug '{slugProp.stringValue}' はレイヤー '{declaringLayer}' のソースに選ばれているため、対象レイヤーは使われません（宣言どおりに合成します）。"
                     : string.Empty;
                 manualNote.style.display = declaringLayer != null ? DisplayStyle.Flex : DisplayStyle.None;
             }

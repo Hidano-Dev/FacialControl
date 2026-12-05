@@ -9,7 +9,13 @@ namespace Hidano.FacialControl.LipSync.Adapters
 {
     public sealed class LipSyncPhonemeOverlayInputSource : ValueProviderInputSourceBase
     {
-        public const string SlugPrefix = "lipsync-overlay";
+        /// <summary>
+        /// 音素 slot のソース id（<c>&lt;binding slug&gt;:&lt;slot&gt;</c>。既定 slug なら <c>lipsync:a</c>）を作る。
+        /// </summary>
+        public static string ComposeId(string bindingSlug, string slot)
+        {
+            return bindingSlug + ":" + slot;
+        }
 
         // provider が出す合成値（uLipSync 委譲後の volume × phoneme weight × snapshot）の総和が
         // この閾値を下回るフレームはレイヤー合成に乗せない。無音時に下位レイヤーを上書きしない契約。

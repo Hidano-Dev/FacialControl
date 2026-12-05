@@ -12,6 +12,7 @@
 
 ### Changed
 
+- **（破壊的変更）ソース id を `lipsync-overlay:{a|i|u|e|o}` から `<binding の slug>:{a|i|u|e|o}` にし、既定 slug を `ulipsync` から `lipsync` にした（HID-536）。** 移行処理は無い。slug を変えたらレイヤーのソースを選び直す。同梱サンプルは `lipsync:a`〜`lipsync:o`
 - 発話ゲートが既定 ON のため、発話と判定されるまで（音量が Voice On Threshold 未満の間や Release 後）は phoneme overlay 入力源が出力しない。従来どおりの挙動にするには binding の Voice Gate Enabled を OFF にする（Suppress Blend Shape Names は OFF でも常に効くため、空にしておく）。フィールド追加前に保存した binding は既定値（ON）で読み込む
 
 ## [1.0.0] - 2026-09-25

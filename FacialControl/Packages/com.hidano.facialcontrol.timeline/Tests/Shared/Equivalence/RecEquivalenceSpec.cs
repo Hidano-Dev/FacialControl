@@ -24,7 +24,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public const string GazeSourceId = FakeAnalogAdapterBinding.DefaultSlug + ":" + FakeAnalogAdapterBinding.GazeSub;
 
         /// <summary>Analog 値を掛ける Expression（overlay レイヤー）の消費者の id。</summary>
-        public const string AnalogExpressionSourceId = FakeAnalogAdapterBinding.DefaultSlug + ":analog-expression";
+        public const string AnalogExpressionSourceId = FakeAnalogAdapterBinding.DefaultSlug + ":analog";
 
         /// <summary>値提供型の入力源（<see cref="FakeValueProviderAdapterBinding"/>）。</summary>
         public const string ValueProviderSourceId = FakeValueProviderAdapterBinding.DefaultSlug;

@@ -139,7 +139,7 @@ namespace Hidano.FacialControl.RoutingEditor.Tests.EditMode
             RoutingGraphView graphView = CreateGraphView();
             var edge = new Edge
             {
-                output = graphView.AdapterNodeViews[0].GetOutputPort("lipsync-overlay:a"),
+                output = graphView.AdapterNodeViews[0].GetOutputPort("lipsync:a"),
                 input = graphView.LayerNodeViews[0].InputPort,
             };
 
@@ -150,7 +150,7 @@ namespace Hidano.FacialControl.RoutingEditor.Tests.EditMode
 
             Assert.That(_mapper.AddDeclarationCalls, Is.EqualTo(1));
             Assert.That(_mapper.LastLayerIndex, Is.EqualTo(0));
-            Assert.That(_mapper.LastCanonicalId, Is.EqualTo("lipsync-overlay:a"));
+            Assert.That(_mapper.LastCanonicalId, Is.EqualTo("lipsync:a"));
             Assert.That(change.edgesToCreate, Has.Count.EqualTo(1));
             Assert.That(change.edgesToCreate[0], Is.InstanceOf<RoutingEdge>());
         }
@@ -164,11 +164,11 @@ namespace Hidano.FacialControl.RoutingEditor.Tests.EditMode
         {
             RoutingGraphView graphView = CreateGraphView();
 
-            graphView.SetInvalidInputs(new[] { new DanglingEdgeData(0, 2, "ulipsync:a") });
+            graphView.SetInvalidInputs(new[] { new DanglingEdgeData(0, 2, "lipsync-overlay:a") });
 
             Assert.That(graphView.OrphanInputNodes, Has.Count.EqualTo(1));
             OrphanInputNodeView orphanNode = graphView.OrphanInputNodes[0];
-            Assert.That(orphanNode.Data.Id, Is.EqualTo("ulipsync:a"));
+            Assert.That(orphanNode.Data.Id, Is.EqualTo("lipsync-overlay:a"));
             // 孤立ノードは削除不可（UI 操作で宣言が消えない）。
             Assert.That(orphanNode.capabilities & Capabilities.Deletable, Is.EqualTo((Capabilities)0));
             // 表示のみで、SO への書き込み経路（mapper）は一切呼ばれない。
@@ -213,10 +213,10 @@ namespace Hidano.FacialControl.RoutingEditor.Tests.EditMode
                 new[]
                 {
                     new AdapterNodeData(
-                        "ulipsync",
-                        "ulipsync",
+                        "lipsync",
+                        "lipsync",
                         supportsAutoWire: true,
-                        new[] { new AdapterOutputData("lipsync-overlay:a", "a") }),
+                        new[] { new AdapterOutputData("lipsync:a", "a") }),
                 });
             graphView.SetLayerNodes(
                 new[] { new LayerNodeData(0, "overlay", 1, ExclusionMode.Blend, new string[0]) },

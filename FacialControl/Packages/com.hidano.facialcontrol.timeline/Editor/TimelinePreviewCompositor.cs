@@ -37,7 +37,7 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// Profile 内容ハッシュの照合結果（<see cref="ProfileCheck"/>）は描画可否に使わず、stale 表示と再ベイク予約の契機にする。</para>
     /// <para>Analog チャネルは、Profile の AdapterBinding のうち <see cref="IAnalogExpressionBindingDeclaration"/> を実装するものから
     /// Play と同じ <see cref="AnalogExpressionInputSource"/> をオフラインに組み（OnStart は呼ばない）、レイヤー宣言
-    /// （<c>{slug}:analog-expression</c>）どおりのレイヤーへ接続する。消費者が読む <c>{slug}:{SourceId}</c> は、Play の乗っ取りと
+    /// （<c>{slug}:analog</c>）どおりのレイヤーへ接続する。消費者が読む <c>{slug}:{SourceId}</c> は、Play の乗っ取りと
     /// 同じ id の Analog Value トラックの値で駆動する（Req 7.1）。Timeline 以外の live 入力が無い条件で Play と一致する。
     /// Editor 専用・メインスレッド専用。</para>
     /// </remarks>

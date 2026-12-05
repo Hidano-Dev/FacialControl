@@ -323,7 +323,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                         0,
                         i,
                         new LipSyncPhonemeOverlayInputSource(
-                            InputSourceId.Parse("lipsync-overlay:" + characterIndex + ":" + slot),
+                            InputSourceId.Parse("lipsync" + characterIndex + ":" + slot),
                             PhonemeOverlaySlots.MapReservedToPhonemeId(slot),
                             provider,
                             BlendShapeCount)));
@@ -381,7 +381,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                         0,
                         i,
                         new LipSyncPhonemeOverlayInputSource(
-                            InputSourceId.Parse("lipsync-overlay:" + characterIndex + ":" + slot),
+                            InputSourceId.Parse("lipsync" + characterIndex + ":" + slot),
                             PhonemeOverlaySlots.MapReservedToPhonemeId(slot),
                             provider,
                             BlendShapeCount,

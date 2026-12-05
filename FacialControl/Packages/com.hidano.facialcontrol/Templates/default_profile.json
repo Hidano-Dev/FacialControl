@@ -3,12 +3,11 @@
     "rendererPaths": [],
     "layers": [
         {"name": "emotion", "priority": 0, "exclusionMode": "lastWins", "inputSources": [
-            {"id": "input"},
-            {"id": "osc", "options": {"stalenessSeconds": 1.0}}
+            {"id": "input-system"}
         ]},
-        {"name": "lipsync", "priority": 1, "exclusionMode": "blend", "inputSources": [{"id": "lipsync"}]},
+        {"name": "lipsync", "priority": 1, "exclusionMode": "blend", "inputSources": []},
         {"name": "eye", "priority": 2, "exclusionMode": "lastWins", "inputSources": [
-            {"id": "input"}
+            {"id": "input-system"}
         ]}
     ],
     "expressions": [

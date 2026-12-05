@@ -2,12 +2,12 @@
 
 ## 1. slot とレイヤー
 
-uLipSync の出力は、FacialControl の **音素 Overlay slot**（`a / i / u / e / o`）への入力源として流れる。まず Profile に slot を宣言する。
+uLipSync の出力は、FacialControl の **音素 Overlay slot**（`a / i / u / e / o`）へのソースとして流れる。まず Profile に slot を宣言する。
 
 1. `FacialCharacterProfileSO` の **表情ライブラリ** タブで **Phoneme slots を初期化 (a/i/u/e/o)** を押す（小文字 5 つ。別名や追加音素は対象外）
-2. **Adapter Bindings** で **uLipSync** を Add する。`overlay` レイヤー（優先度 10、`blend`）が自動追加され、入力源 id に `overlay:{slot}` と `lipsync-overlay:{slot}` の 10 件が並ぶ
+2. **Adapter Bindings** で **uLipSync** を Add する。`overlay` レイヤー（優先度 10、`blend`）が自動追加され、ソース id に `overlay:{slot}` と `<binding の slug>:{slot}`（既定 slug `lipsync` なら `lipsync:{slot}`）の 10 件が並ぶ
 
-手で書く場合の JSON は次のとおり。
+手で書く場合の JSON は次のとおり（binding の slug が既定の `lipsync` の場合）。
 
 ```json
 {
@@ -16,18 +16,18 @@ uLipSync の出力は、FacialControl の **音素 Overlay slot**（`a / i / u /
     {
       "name": "overlay", "priority": 10, "exclusionMode": "blend",
       "inputSources": [
-        { "id": "overlay:a" }, { "id": "lipsync-overlay:a" },
-        { "id": "overlay:i" }, { "id": "lipsync-overlay:i" },
-        { "id": "overlay:u" }, { "id": "lipsync-overlay:u" },
-        { "id": "overlay:e" }, { "id": "lipsync-overlay:e" },
-        { "id": "overlay:o" }, { "id": "lipsync-overlay:o" }
+        { "id": "overlay:a" }, { "id": "lipsync:a" },
+        { "id": "overlay:i" }, { "id": "lipsync:i" },
+        { "id": "overlay:u" }, { "id": "lipsync:u" },
+        { "id": "overlay:e" }, { "id": "lipsync:e" },
+        { "id": "overlay:o" }, { "id": "lipsync:o" }
       ]
     }
   ]
 }
 ```
 
-`lipsync-overlay` は binding の slug に依存しない固定 prefix。Slots に宣言されていない音素、または Analyzer Profile に存在しない音素は登録されず、1 件も登録できない場合は警告が出る。
+音素ソースの id の prefix は binding の slug に追従する。slug を変えた場合は、レイヤーのソースを新しい id で選び直す。Slots に宣言されていない音素、または Analyzer Profile に存在しない音素は登録されず、1 件も登録できない場合は警告が出る。
 
 ## 2. 音素エントリ
 

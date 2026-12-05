@@ -29,7 +29,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Performance
             };
             using var provider = new ULipSyncProvider(source, snapshots, blendShapeCount: 4);
             var inputSource = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse("lipsync-overlay:a"),
+                InputSourceId.Parse("lipsync:a"),
                 "A",
                 provider,
                 blendShapeCount: 4);

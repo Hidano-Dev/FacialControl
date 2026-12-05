@@ -1010,8 +1010,8 @@ namespace Hidano.FacialControl.Domain.Services
 
             UnityEngine.Debug.LogWarning(
                 $"[ExpressionTriggerInputSource] id='{Id}': Expression '{expression.Id}' のレイヤー '{layerName}' は" +
-                $"この入力源を宣言していないため、宣言しているレイヤー ({string.Join(", ", declaredLayers)}) に出します。" +
-                "Expression のレイヤーか、レイヤーの入力源の宣言を見直してください。この警告は Expression ごとに 1 回だけ出ます。");
+                $"このソースを選んでいないため、選んでいるレイヤー ({string.Join(", ", declaredLayers)}) に出します。" +
+                "Expression のレイヤーか、レイヤーのソースの選択を見直してください。この警告は Expression ごとに 1 回だけ出ます。");
         }
 
         /// <summary>

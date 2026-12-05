@@ -242,7 +242,9 @@ namespace Hidano.FacialControl.Adapters.Json
                 snapshot.rendererPaths = new List<string>();
         }
 
-        // preview 破壊的変更 (D-5): inputSources は必須フィールド。欠落 / 空配列はエラー。
+        // inputSources が空・欠落のレイヤーは「手で選んだソースが無い」レイヤーとして読む (HID-536)。
+        // InputSystem の Overlay 行や OSC Receiver のソースは起動時に自動で宣言されるため、宣言 0 件でも動く。
+        // 暗黙に input などを補完はしない。
         private static void ValidateLayerInputSources(ProfileSnapshotDto dto)
         {
             if (dto.layers == null)
@@ -251,14 +253,9 @@ namespace Hidano.FacialControl.Adapters.Json
             for (int i = 0; i < dto.layers.Count; i++)
             {
                 var layer = dto.layers[i];
-                if (layer == null)
-                    continue;
-
-                if (layer.inputSources == null || layer.inputSources.Count == 0)
+                if (layer != null && layer.inputSources == null)
                 {
-                    throw new FormatException(
-                        $"レイヤー '{layer.name}' に必須フィールド 'inputSources' が欠落しています。" +
-                        "preview 段階の破壊的変更 (D-5) により、inputSources は各レイヤー必須かつ非空配列である必要があります。");
+                    layer.inputSources = new List<InputSourceDto>();
                 }
             }
         }

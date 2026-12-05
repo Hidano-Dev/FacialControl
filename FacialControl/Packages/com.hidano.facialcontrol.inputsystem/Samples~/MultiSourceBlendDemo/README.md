@@ -92,7 +92,7 @@
 
 右トリガーは、Expression `Blink`（`overlay` レイヤー）を押し込み量に応じて重ねます。`MultiSourceBlendDemoCharacter` の Inspector → Input System のバインディングで、右トリガーの行（モード **Overlay**）の **Expression** と **重ね先レイヤー** を変えると、別の表情を重ねられます。
 
-- 重ね先レイヤーに出すには、そのレイヤーの入力源に `input-system:overlay:<重ね先レイヤー名>` を登録します（サンプルでは `overlay` レイヤーに `input-system:overlay:overlay`）。
+- 重ね先レイヤーへは起動時に自動でつながります（ソース `input-system:overlay.<重ね先レイヤー名>` がそのレイヤーに足されます）。レイヤーのソース欄に入れる必要はありません。重ね先レイヤーが Profile に無いときは警告が出ます。
 - 重ねる表情はレイヤー weight を変えません。Expression の値に押し込み量を掛けて出します。
 
 ### すでに目を閉じている表情ではまばたきを止める
