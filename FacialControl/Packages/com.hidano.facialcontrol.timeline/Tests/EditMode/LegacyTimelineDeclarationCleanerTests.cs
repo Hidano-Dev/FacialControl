@@ -95,7 +95,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void RemoveStateDeclarations_RemovesOnlyStateAndKeepsValueSinkWeight()
+        public void RemoveStateDeclarations_RemovesOnlyStateAndKeepsValueSink()
         {
             FacialCharacterProfileSO so = CreateProfile();
 
@@ -104,8 +104,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             Assert.That(removed, Is.EqualTo(2));
             IReadOnlyList<LegacyTimelineDeclaration> after = LegacyTimelineDeclarationCleaner.Scan(so, Slug);
             Assert.That(Ids(after), Is.EquivalentTo(new[] { "timeline:emotion" }));
-            InputSourceDeclarationSerializable value = so.Layers[0].inputSources.Find(d => d.id == "timeline:emotion");
-            Assert.That(value.weight, Is.EqualTo(0.5f));
             Assert.That(so.Layers[0].inputSources.Exists(d => d.id == "osc:emotion"), Is.True, "他の宣言は残る");
             Assert.That(so.Layers[0].inputSources.Exists(d => d.id == "other:emotion:state"), Is.True, "他 slug の state は対象外");
             Assert.That(EditorUtility.IsDirty(so), Is.True);
@@ -171,10 +169,10 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 priority = 0,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "timeline:emotion:state", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "timeline:emotion", weight = 0.5f },
-                    new InputSourceDeclarationSerializable { id = "osc:emotion", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "other:emotion:state", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = "timeline:emotion:state" },
+                    new InputSourceDeclarationSerializable { id = "timeline:emotion" },
+                    new InputSourceDeclarationSerializable { id = "osc:emotion" },
+                    new InputSourceDeclarationSerializable { id = "other:emotion:state" },
                 },
             });
             so.Layers.Add(new LayerDefinitionSerializable
@@ -183,7 +181,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 priority = 1,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "timeline:layer1:state", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = "timeline:layer1:state" },
                 },
             });
             AssetDatabase.CreateAsset(so, _folderPath + "/Profile.asset");

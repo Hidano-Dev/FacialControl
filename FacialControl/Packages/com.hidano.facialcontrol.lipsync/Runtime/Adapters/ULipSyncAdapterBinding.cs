@@ -253,7 +253,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
         }
 
         /// <inheritdoc />
-        public IEnumerable<(string id, float weight)> GetDefaultLayerInputSources(string layerName)
+        public IEnumerable<string> GetDefaultLayerInputSources(string layerName)
         {
             if (!string.Equals(layerName, OverlayLayerNameValue, StringComparison.Ordinal))
             {
@@ -263,7 +263,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
             for (int i = 0; i < PhonemeOverlaySlots.ReservedNames.Length; i++)
             {
                 string slot = GetReservedPhonemeSlot(i);
-                yield return ($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{slot}", 1f);
+                yield return $"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{slot}";
             }
         }
 

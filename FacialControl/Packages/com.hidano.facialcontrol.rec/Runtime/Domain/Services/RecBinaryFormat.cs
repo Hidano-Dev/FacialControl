@@ -21,6 +21,11 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         public const int HeaderSize = 16;
         public const int FooterRecordSize = 13;
 
+        // 旧形式の入力源 weight レコードのサイズ。読み飛ばし専用（HID-535 で入力源 weight を廃止）。
+        // kind 13: kind + timestamp + layer index + source index + weight / kind 15: kind + layer index + source index + weight。
+        private const int LegacyInputSourceWeightSampleSize = 1 + 8 + 2 + 2 + 4;
+        private const int LegacyBaselineInputSourceWeightSize = 1 + 2 + 2 + 4;
+
         private const byte MagicF = (byte)'F';
         private const byte MagicR = (byte)'R';
         private const byte MagicE = (byte)'E';
@@ -103,11 +108,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             int expressionSize = 1 + 8 + 2 + 2;
             int baselineExpressionSize = 1 + 2 + 2;
             int timedLayerWeightSize = 1 + 8 + 2 + 4;
-            int timedInputWeightSize = 1 + 8 + 2 + 2 + 4;
             int baselineLayerWeightSize = 1 + 2 + 4;
-            int baselineInputWeightSize = 1 + 2 + 2 + 4;
-            int weightSize = Math.Max(Math.Max(timedLayerWeightSize, timedInputWeightSize),
-                Math.Max(baselineLayerWeightSize, baselineInputWeightSize));
+            int weightSize = Math.Max(timedLayerWeightSize, baselineLayerWeightSize);
             int expressionRecordSize = Math.Max(expressionSize, baselineExpressionSize);
             int providerSize = Math.Max(valueProviderSize, baselineValueProviderSize);
             return Math.Max(Math.Max(idDefineSize, analogSize), Math.Max(providerSize, Math.Max(expressionRecordSize, weightSize)));
@@ -169,7 +171,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
             size += timeline.Baseline.ExpressionEntries.Count * (1 + 2 + 2);
             size += timeline.Baseline.LayerWeightEntries.Count * 7;
-            size += timeline.Baseline.InputSourceWeightEntries.Count * 9;
 
             for (int i = 0; i < timeline.Events.Count; i++)
             {
@@ -334,16 +335,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 recordCount++;
             }
 
-            for (int i = 0; i < timeline.Baseline.InputSourceWeightEntries.Count; i++)
-            {
-                var entry = timeline.Baseline.InputSourceWeightEntries[i];
-                if (!idTable.TryGetLayerIndex(entry.LayerName, out ushort layerIndex)
-                    || !idTable.TryGetSourceIndex(entry.SlotId, out ushort sourceIndex))
-                    throw new InvalidOperationException("Unknown baseline input-source weight id.");
-                offset += WriteRecord(destination.Slice(offset), RecEvent.CreateBaselineInputSourceWeight(layerIndex, sourceIndex), new[] { entry.Weight });
-                recordCount++;
-            }
-
             for (int i = 0; i < timeline.Events.Count; i++)
             {
                 IReadOnlyList<float> axes = timeline.GetAnalogAxes(i);
@@ -404,7 +395,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             var baselineValueProviderRecords = new List<(ushort sourceIndex, bool isValid, byte[] mask, float[] values)>();
             var baselineExpressionRecords = new List<(ushort sourceIndex, ushort expressionIndex)>();
             var baselineLayerWeightRecords = new List<(ushort layerIndex, float weight)>();
-            var baselineInputSourceWeightRecords = new List<(ushort layerIndex, ushort sourceIndex, float weight)>();
             var events = new List<RecEvent>();
             var analogAxesByEvent = new List<IReadOnlyList<float>>();
             var maskBytesByEvent = new List<IReadOnlyList<byte>>();
@@ -438,7 +428,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                     baselineValueProviderRecords,
                     baselineExpressionRecords,
                     baselineLayerWeightRecords,
-                    baselineInputSourceWeightRecords,
                     events,
                     analogAxesByEvent,
                     maskBytesByEvent,
@@ -481,7 +470,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             }
 
             if (!TryBuildTimeline(idTable, baselineTriggerRecords, baselineAnalogRecords, baselineValueProviderRecords,
-                baselineExpressionRecords, baselineLayerWeightRecords, baselineInputSourceWeightRecords,
+                baselineExpressionRecords, baselineLayerWeightRecords,
                 events, analogAxesByEvent, maskBytesByEvent, durationSeconds,
                 out RecTimeline timeline, out error))
             {
@@ -566,12 +555,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                     return 1 + 2 + 2;
                 case RecEventKind.LayerWeightSample:
                     return 1 + 8 + 2 + 4;
-                case RecEventKind.InputSourceWeightSample:
-                    return 1 + 8 + 2 + 2 + 4;
                 case RecEventKind.BaselineLayerWeight:
                     return 1 + 2 + 4;
-                case RecEventKind.BaselineInputSourceWeight:
-                    return 1 + 2 + 2 + 4;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(evt), $"Unsupported event kind {evt.Kind}.");
             }
@@ -636,11 +621,9 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                     BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(3, 2), evt.ExpressionIdIndex);
                     break;
                 case RecEventKind.LayerWeightSample:
-                case RecEventKind.InputSourceWeightSample:
                     WriteTimedWeight(destination.Slice(1), evt, values);
                     break;
                 case RecEventKind.BaselineLayerWeight:
-                case RecEventKind.BaselineInputSourceWeight:
                     WriteBaselineWeight(destination.Slice(1), evt, values);
                     break;
                 default:
@@ -695,26 +678,14 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             if (values.Length != 1) throw new ArgumentException("Weight payload must contain one float.", nameof(values));
             BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(0, 8), BitConverter.DoubleToInt64Bits(evt.TimestampSeconds));
             BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(8, 2), evt.LayerIdIndex);
-            int offset = 10;
-            if (evt.Kind == RecEventKind.InputSourceWeightSample)
-            {
-                BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(offset, 2), evt.SourceIdIndex);
-                offset += 2;
-            }
-            BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(offset, 4), BitConverter.SingleToInt32Bits(values[0]));
+            BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(10, 4), BitConverter.SingleToInt32Bits(values[0]));
         }
 
         private static void WriteBaselineWeight(Span<byte> destination, RecEvent evt, ReadOnlySpan<float> values)
         {
             if (values.Length != 1) throw new ArgumentException("Weight payload must contain one float.", nameof(values));
             BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(0, 2), evt.LayerIdIndex);
-            int offset = 2;
-            if (evt.Kind == RecEventKind.BaselineInputSourceWeight)
-            {
-                BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(offset, 2), evt.SourceIdIndex);
-                offset += 2;
-            }
-            BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(offset, 4), BitConverter.SingleToInt32Bits(values[0]));
+            BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(2, 4), BitConverter.SingleToInt32Bits(values[0]));
         }
 
         private static void WriteValueProvider(Span<byte> destination, RecEvent evt, ReadOnlySpan<float> values, ReadOnlySpan<byte> maskBytes)
@@ -794,7 +765,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             List<(ushort sourceIndex, bool isValid, byte[] mask, float[] values)> baselineValueProviderRecords,
             List<(ushort sourceIndex, ushort expressionIndex)> baselineExpressionRecords,
             List<(ushort layerIndex, float weight)> baselineLayerWeightRecords,
-            List<(ushort layerIndex, ushort sourceIndex, float weight)> baselineInputSourceWeightRecords,
             List<RecEvent> events,
             List<IReadOnlyList<float>> analogAxesByEvent,
             List<IReadOnlyList<byte>> maskBytesByEvent,
@@ -831,13 +801,13 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 case RecEventKind.BaselineExpression:
                     return TryReadBaselineExpression(source, baselineExpressionRecords, ref parsedRecordCount, out recordBytes);
                 case RecEventKind.LayerWeightSample:
-                    return TryReadTimedWeight(source, kind, events, analogAxesByEvent, maskBytesByEvent, ref parsedRecordCount, out recordBytes, out error);
-                case RecEventKind.InputSourceWeightSample:
-                    return TryReadTimedWeight(source, kind, events, analogAxesByEvent, maskBytesByEvent, ref parsedRecordCount, out recordBytes, out error);
+                    return TryReadTimedWeight(source, events, analogAxesByEvent, maskBytesByEvent, ref parsedRecordCount, out recordBytes, out error);
                 case RecEventKind.BaselineLayerWeight:
                     return TryReadBaselineLayerWeight(source, baselineLayerWeightRecords, ref parsedRecordCount, out recordBytes);
-                case RecEventKind.BaselineInputSourceWeight:
-                    return TryReadBaselineInputSourceWeight(source, baselineInputSourceWeightRecords, ref parsedRecordCount, out recordBytes);
+                case RecEventKind.LegacyInputSourceWeightSample:
+                    return TrySkipLegacyRecord(source, LegacyInputSourceWeightSampleSize, ref parsedRecordCount, out recordBytes);
+                case RecEventKind.LegacyBaselineInputSourceWeight:
+                    return TrySkipLegacyRecord(source, LegacyBaselineInputSourceWeightSize, ref parsedRecordCount, out recordBytes);
                 case RecEventKind.Footer:
                     return TryReadFooter(source, ref hasFooter, ref durationSeconds, ref footerRecordCount, out recordBytes);
                 default:
@@ -1158,24 +1128,37 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             parsedRecordCount++; recordBytes = 13; return true;
         }
 
-        private static bool TryReadTimedWeight(ReadOnlySpan<byte> source, RecEventKind kind,
+        private static bool TryReadTimedWeight(ReadOnlySpan<byte> source,
             List<RecEvent> events, List<IReadOnlyList<float>> payloads, List<IReadOnlyList<byte>> masks,
             ref uint parsedRecordCount, out int recordBytes, out string error)
         {
-            int size = kind == RecEventKind.LayerWeightSample ? 15 : 17;
+            const int size = 1 + 8 + 2 + 4;
             recordBytes = 0; error = null;
             if (source.Length < size) return false;
             double timestamp = BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(source.Slice(1, 8)));
-            if (!TryValidateTimestamp(timestamp, kind, out error)) return false;
+            if (!TryValidateTimestamp(timestamp, RecEventKind.LayerWeightSample, out error)) return false;
             ushort layerIndex = BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(9, 2));
-            ushort sourceIndex = kind == RecEventKind.InputSourceWeightSample
-                ? BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(11, 2)) : (ushort)0;
-            int valueOffset = kind == RecEventKind.InputSourceWeightSample ? 13 : 11;
-            float weight = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(source.Slice(valueOffset, 4)));
-            events.Add(kind == RecEventKind.LayerWeightSample
-                ? RecEvent.CreateLayerWeightSample(timestamp, layerIndex)
-                : RecEvent.CreateInputSourceWeightSample(timestamp, layerIndex, sourceIndex));
+            float weight = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(source.Slice(11, 4)));
+            events.Add(RecEvent.CreateLayerWeightSample(timestamp, layerIndex));
             payloads.Add(new[] { weight }); masks.Add(Array.Empty<byte>()); parsedRecordCount++; recordBytes = size; return true;
+        }
+
+        /// <summary>
+        /// 旧形式（HID-535 以前）の入力源 weight レコード（kind 13 / 15）を読み飛ばす。中身は解釈せず、イベントにも
+        /// 基準にも入れない。footer のレコード数には含まれているので、読んだレコードとして数える。
+        /// 長さが足りなければ末尾切れとして扱う（false を返し、error は呼び出し側で null のまま）。
+        /// </summary>
+        private static bool TrySkipLegacyRecord(ReadOnlySpan<byte> source, int size, ref uint parsedRecordCount, out int recordBytes)
+        {
+            recordBytes = 0;
+            if (source.Length < size)
+            {
+                return false;
+            }
+
+            parsedRecordCount++;
+            recordBytes = size;
+            return true;
         }
 
         private static bool TryReadBaselineLayerWeight(ReadOnlySpan<byte> source,
@@ -1185,16 +1168,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             records.Add((BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(1, 2)),
                 BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(source.Slice(3, 4)))));
             parsedRecordCount++; recordBytes = 7; return true;
-        }
-
-        private static bool TryReadBaselineInputSourceWeight(ReadOnlySpan<byte> source,
-            List<(ushort layerIndex, ushort sourceIndex, float weight)> records, ref uint parsedRecordCount, out int recordBytes)
-        {
-            recordBytes = 0; if (source.Length < 9) return false;
-            records.Add((BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(1, 2)),
-                BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(3, 2)),
-                BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(source.Slice(5, 4)))));
-            parsedRecordCount++; recordBytes = 9; return true;
         }
 
         private static bool TryReadBaselineExpression(ReadOnlySpan<byte> source,
@@ -1271,7 +1244,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             List<(ushort sourceIndex, bool isValid, byte[] mask, float[] values)> baselineValueProviderRecords,
             List<(ushort sourceIndex, ushort expressionIndex)> baselineExpressionRecords,
             List<(ushort layerIndex, float weight)> baselineLayerWeightRecords,
-            List<(ushort layerIndex, ushort sourceIndex, float weight)> baselineInputSourceWeightRecords,
             List<RecEvent> events,
             List<IReadOnlyList<float>> analogAxesByEvent,
             List<IReadOnlyList<byte>> maskBytesByEvent,
@@ -1292,9 +1264,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 var valueProviderEntries = BuildBaselineValueProviderEntries(idTable, baselineValueProviderRecords);
                 var expressionEntries = BuildBaselineExpressionEntries(idTable, baselineExpressionRecords);
                 var layerWeightEntries = BuildBaselineLayerWeightEntries(idTable, baselineLayerWeightRecords);
-                var inputSourceWeightEntries = BuildBaselineInputSourceWeightEntries(idTable, baselineInputSourceWeightRecords);
                 var baseline = new RecBaselineState(triggerEntries, analogEntries, valueProviderEntries, expressionEntries,
-                    layerWeightEntries, inputSourceWeightEntries, BuildBlendShapeNames(idTable),
+                    layerWeightEntries, BuildBlendShapeNames(idTable),
                     idTable.LeftEyeBonePath, idTable.RightEyeBonePath);
                 timeline = new RecTimeline(
                     baseline,
@@ -1453,37 +1424,19 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             return entries;
         }
 
-        private static IReadOnlyList<InputSourceWeightEntry> BuildBaselineInputSourceWeightEntries(
-            RecIdTable idTable, List<(ushort layerIndex, ushort sourceIndex, float weight)> records)
-        {
-            var entries = new List<InputSourceWeightEntry>(records.Count);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < records.Count; i++)
-            {
-                if (!idTable.TryGetLayerId(records[i].layerIndex, out string layerId)
-                    || !idTable.TryGetSourceId(records[i].sourceIndex, out string sourceId))
-                    throw new InvalidOperationException("Baseline input-source weight referenced undefined id index.");
-                string key = records[i].layerIndex + ":" + records[i].sourceIndex;
-                if (!seen.Add(key))
-                    throw new InvalidOperationException($"Duplicate BaselineInputSourceWeight record for layer index {records[i].layerIndex} and source index {records[i].sourceIndex}.");
-                entries.Add(new InputSourceWeightEntry(layerId, sourceId, records[i].weight));
-            }
-            return entries;
-        }
-
         private static bool IsTimedKind(RecEventKind kind)
         {
             return kind == RecEventKind.TriggerOn || kind == RecEventKind.TriggerOff
                 || kind == RecEventKind.AnalogSample || kind == RecEventKind.ValueProviderSample
                 || kind == RecEventKind.ExpressionActivate || kind == RecEventKind.ExpressionDeactivate
-                || kind == RecEventKind.LayerWeightSample || kind == RecEventKind.InputSourceWeightSample;
+                || kind == RecEventKind.LayerWeightSample || kind == RecEventKind.LegacyInputSourceWeightSample;
         }
 
         private static bool IsBaselineKind(RecEventKind kind)
         {
             return kind == RecEventKind.BaselineTrigger || kind == RecEventKind.BaselineAnalog
                 || kind == RecEventKind.BaselineValueProvider || kind == RecEventKind.BaselineExpression
-                || kind == RecEventKind.BaselineLayerWeight || kind == RecEventKind.BaselineInputSourceWeight;
+                || kind == RecEventKind.BaselineLayerWeight || kind == RecEventKind.LegacyBaselineInputSourceWeight;
         }
 
         private static float[] CopyAxesToTemp(IReadOnlyList<float> axes)

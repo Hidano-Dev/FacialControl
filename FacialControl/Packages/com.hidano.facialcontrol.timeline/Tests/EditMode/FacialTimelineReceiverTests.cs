@@ -274,7 +274,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         [Test]
         public void BeginPlaybackSession_LegacyStateDeclaration_FailsAndLeavesRegistryUnchanged()
         {
-            Scenario s = CreateScenario(declarations: new[] { new InputSourceDeclaration(StateId, 1f, null) });
+            Scenario s = CreateScenario(declarations: new[] { new InputSourceDeclaration(StateId, null) });
             s.Host.Attach();
             string[] idsBefore = s.Host.SnapshotRegistryIds();
             using var logs = new TimelineLogCounter();
@@ -292,7 +292,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         public void BeginPlaybackSession_MultipleFailureCauses_ReportsTrackStructureFirstAndLogsOnce()
         {
             // (1) 旧構造のトラック + (2) Bake 参照不整合 + (3) 旧 :state 宣言 が同時にある。
-            Scenario s = CreateScenario(declarations: new[] { new InputSourceDeclaration(StateId, 1f, null) });
+            Scenario s = CreateScenario(declarations: new[] { new InputSourceDeclaration(StateId, null) });
             s.Track.Bake = null;
             s.Timeline.CreateTrack<FacialExpressionTrack>(null, "legacy");
             s.Host.Attach();
@@ -311,7 +311,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         [Test]
         public void BeginPlaybackSession_BakeConflictAndLegacyDeclaration_ReportsBakeBeforeDeclaration()
         {
-            Scenario s = CreateScenario(declarations: new[] { new InputSourceDeclaration(StateId, 1f, null) });
+            Scenario s = CreateScenario(declarations: new[] { new InputSourceDeclaration(StateId, null) });
             s.Track.Bake = null;
             s.Host.Attach();
             using var logs = new TimelineLogCounter();

@@ -114,20 +114,18 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             var sink = new NullRecEventSink();
             using var useCase = new RecordingUseCase(observationBus, clock, sink);
 
-            // 全レイヤー weight と全スロット weight を毎フレーム変化させる（Req 9.5）。
-            // 基準に無いレイヤー / スロットは最初の 1 フレームで IdDefine が追記され、以後は定常状態になる。
+            // 全レイヤー weight を毎フレーム変化させる（Req 9.5）。
+            // 基準に無いレイヤーは最初の 1 フレームで IdDefine が追記され、以後は定常状態になる。
             string[] layers = { "emotion", "lipsync", "eyes" };
-            string[] slots = { "@expression", "input:osc", "input:gamepad" };
             RecBaselineState baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new Hidano.FacialControl.Domain.Models.LayerWeightEntry(layers[0], 1f) },
-                new[] { new Hidano.FacialControl.Domain.Models.InputSourceWeightEntry(layers[0], slots[0], 1f) });
+                new[] { new Hidano.FacialControl.Domain.Models.LayerWeightEntry(layers[0], 1f) });
 
             useCase.StartRecording(baseline);
 
             for (int i = 0; i < WarmupFrames; i++)
             {
-                PublishWeightFrame(useCase, clock, layers, slots, i);
+                PublishWeightFrame(useCase, clock, layers, i);
             }
 
             ForceFullCollection();
@@ -135,7 +133,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
 
             for (int i = 0; i < MeasurementFrames; i++)
             {
-                PublishWeightFrame(useCase, clock, layers, slots, WarmupFrames + i);
+                PublishWeightFrame(useCase, clock, layers, WarmupFrames + i);
             }
 
             Assert.That(recorder.LastValue, Is.EqualTo(0L),
@@ -281,7 +279,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             RecordingUseCase useCase,
             ManualRecClock clock,
             string[] layers,
-            string[] slots,
             int frameIndex)
         {
             clock.SetElapsedSeconds(frameIndex * DeltaTime);
@@ -289,10 +286,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             for (int l = 0; l < layers.Length; l++)
             {
                 useCase.OnLayerWeightSample(layers[l], weight);
-                for (int s = 0; s < slots.Length; s++)
-                {
-                    useCase.OnInputSourceWeightSample(layers[l], slots[s], 1f - weight);
-                }
             }
         }
 
@@ -376,6 +369,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
 
         private static RecTimeline CreateWeightPlaybackTimeline(int frameCount)
         {
+            // 1 フレームにつき 2 レイヤーの weight を変化させる。
             var events = new RecEvent[frameCount * 2];
             var weightsByEvent = new IReadOnlyList<float>[events.Length];
             for (int i = 0; i < frameCount; i++)
@@ -384,7 +378,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 float weight = (i % 100) / 100f;
                 int eventIndex = i * 2;
                 events[eventIndex] = RecEvent.CreateLayerWeightSample(timestamp, 0);
-                events[eventIndex + 1] = RecEvent.CreateInputSourceWeightSample(timestamp, 0, 0);
+                events[eventIndex + 1] = RecEvent.CreateLayerWeightSample(timestamp, 1);
                 weightsByEvent[eventIndex] = new[] { weight };
                 weightsByEvent[eventIndex + 1] = new[] { 1f - weight };
             }
@@ -395,12 +389,11 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                     null,
                     null,
                     null,
-                    new[] { new Hidano.FacialControl.Domain.Models.LayerWeightEntry("layer", 1f) },
-                    new[] { new Hidano.FacialControl.Domain.Models.InputSourceWeightEntry("layer", "input:source", 1f) }),
+                    new[] { new Hidano.FacialControl.Domain.Models.LayerWeightEntry("layer", 1f) }),
                 events,
                 new[] { "input:source" },
                 Array.Empty<string>(),
-                new[] { "layer" },
+                new[] { "layer", "layer2" },
                 (frameCount + 1) * DeltaTime,
                 weightsByEvent);
         }
@@ -575,10 +568,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             }
 
             public void InjectLayerWeight(string layerName, float weight)
-            {
-            }
-
-            public void InjectInputSourceWeight(string layerName, string slotId, float weight)
             {
             }
 

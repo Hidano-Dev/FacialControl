@@ -61,12 +61,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             var source = new TriggerSource(profile, blendShapeNames);
             var legacySource = new TriggerSource(profile, blendShapeNames);
             var legacySlot = new LegacySharedSlot(legacySource);
-            var current = new List<(int layerIdx, IInputSource source, float weight)>();
-            var legacy = new List<(int layerIdx, IInputSource source, float weight)>();
+            var current = new List<(int layerIdx, IInputSource source)>();
+            var legacy = new List<(int layerIdx, IInputSource source)>();
             for (int i = 0; i < declaringLayers.Count; i++)
             {
-                current.Add((declaringLayers[i], source, 1f));
-                legacy.Add((declaringLayers[i], legacySlot, 1f));
+                current.Add((declaringLayers[i], source));
+                legacy.Add((declaringLayers[i], legacySlot));
             }
 
             using var currentUseCase = new LayerUseCase(profile, new ExpressionUseCase(profile), blendShapeNames, current);

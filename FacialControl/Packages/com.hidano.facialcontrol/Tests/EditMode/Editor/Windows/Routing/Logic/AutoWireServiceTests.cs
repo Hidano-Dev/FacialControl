@@ -35,7 +35,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         }
 
         [Test]
-        public void AutoWire_OverlayLayer_WiresWeightOneAndDeclaresSlotsInSingleUndo()
+        public void AutoWire_OverlayLayer_WiresSourcesAndDeclaresSlotsInSingleUndo()
         {
             _profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
             _profile.Layers.Add(new LayerDefinitionSerializable
@@ -46,7 +46,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                     new InputSourceDeclarationSerializable
                     {
                         id = "lipsync-overlay:a",
-                        weight = 0.25f,
                         optionsJson = "{\"keep\":true}",
                     },
                 },
@@ -72,9 +71,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                     "lipsync-overlay:o",
                 },
                 _profile.Layers[0].inputSources.Select(source => source.id).ToArray());
-            Assert.That(_profile.Layers[0].inputSources[0].weight, Is.EqualTo(0.25f));
             Assert.That(_profile.Layers[0].inputSources[0].optionsJson, Is.EqualTo("{\"keep\":true}"));
-            Assert.That(_profile.Layers[0].inputSources.Skip(1).All(source => Mathf.Approximately(source.weight, 1f)), Is.True);
             CollectionAssert.AreEqual(
                 new[] { "a", "i", "u", "e", "o" },
                 _profile.Slots);

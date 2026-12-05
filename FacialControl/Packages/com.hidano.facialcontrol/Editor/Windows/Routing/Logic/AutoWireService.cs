@@ -83,7 +83,7 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                 for (int i = 0; i < additions.Count; i++)
                 {
                     PendingDeclaration addition = additions[i];
-                    _wiringSerializedMapper.AddDeclaration(serializedObject, addition.LayerIndex, addition.CanonicalId, 1f);
+                    _wiringSerializedMapper.AddDeclaration(serializedObject, addition.LayerIndex, addition.CanonicalId);
                 }
             }
             finally

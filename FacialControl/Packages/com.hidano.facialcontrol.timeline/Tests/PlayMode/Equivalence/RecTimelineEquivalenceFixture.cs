@@ -330,7 +330,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 exclusionMode = ExclusionMode.LastWins,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.TriggerSourceId, weight = 1f },
+                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.TriggerSourceId },
                 },
             });
             profileAsset.Layers.Add(new LayerDefinitionSerializable
@@ -340,7 +340,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 exclusionMode = ExclusionMode.LastWins,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.AnalogExpressionSourceId, weight = 1f },
+                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.AnalogExpressionSourceId },
                 },
             });
             profileAsset.Layers.Add(new LayerDefinitionSerializable
@@ -350,7 +350,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 exclusionMode = ExclusionMode.LastWins,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.ValueProviderSourceId, weight = 1f },
+                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.ValueProviderSourceId },
                 },
             });
 

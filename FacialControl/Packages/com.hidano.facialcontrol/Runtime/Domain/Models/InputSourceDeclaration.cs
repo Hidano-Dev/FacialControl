@@ -10,22 +10,21 @@ namespace Hidano.FacialControl.Domain.Models
     /// <see cref="OptionsJson"/> は JSON 上の <c>options</c> フィールドの生 JSON サブ文字列
     /// （<c>{ ... }</c> ブロックそのもの）を保持する。空 / null の場合は options 未指定として扱う。
     /// </para>
+    /// <para>
+    /// 入力源ごとの weight は持たない。レイヤー内の入力源は常に 1 で足し合わされる（HID-535）。
+    /// </para>
     /// </summary>
     public readonly struct InputSourceDeclaration
     {
         /// <summary>入力源 ID（予約 ID または <c>x-</c> プレフィックス拡張）。</summary>
         public string Id { get; }
 
-        /// <summary>ソースウェイト（0〜1、省略時 1.0）。</summary>
-        public float Weight { get; }
-
         /// <summary><c>options</c> フィールドの生 JSON サブ文字列（null / 空なら未指定）。</summary>
         public string OptionsJson { get; }
 
-        public InputSourceDeclaration(string id, float weight, string optionsJson)
+        public InputSourceDeclaration(string id, string optionsJson)
         {
             Id = id;
-            Weight = weight;
             OptionsJson = optionsJson;
         }
     }

@@ -33,7 +33,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain.Services
                 bus.OnExpressionActivated("@expression", "smile");
                 bus.OnExpressionDeactivated("@expression", "smile");
                 bus.OnLayerWeightSample("Face", 0.5f);
-                bus.OnInputSourceWeightSample("Face", "jaw", 0.25f);
             });
         }
 
@@ -49,7 +48,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain.Services
             bus.OnTriggerOff("input", "smile");
             bus.PublishAnalogSample("gaze", axes);
             bus.OnLayerWeightSample("Face", 0.5f);
-            bus.OnInputSourceWeightSample("Face", "jaw", 0.25f);
 
             Assert.IsTrue(bus.HasObservers);
             Assert.That(observer.TriggerOnCalls, Is.EqualTo(new[] { ("input", "smile") }));
@@ -57,7 +55,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain.Services
             Assert.That(observer.AnalogCalls[0].sourceId, Is.EqualTo("gaze"));
             Assert.That(observer.AnalogCalls[0].axes, Is.EqualTo(axes));
             Assert.That(observer.LayerWeightCalls, Is.EqualTo(new[] { ("Face", 0.5f) }));
-            Assert.That(observer.InputSourceWeightCalls, Is.EqualTo(new[] { ("Face", "jaw", 0.25f) }));
         }
 
         [Test]
@@ -156,14 +153,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain.Services
             bus.Subscribe(throwing);
             bus.OnLayerWeightSample("Face", 0.75f);
             bus.OnLayerWeightSample("Face", 0.25f);
-            bus.OnInputSourceWeightSample("Face", "jaw", 0.4f);
 
-            LogAssert.Expect(LogType.Exception, InvalidOperationPattern);
+            // ThrowingObserver は OnLayerWeightSample 2 回分の例外を出す（ログに残り、配信は継続する）。
             LogAssert.Expect(LogType.Exception, InvalidOperationPattern);
             LogAssert.Expect(LogType.Exception, InvalidOperationPattern);
             Assert.That(first.LayerWeightCalls, Is.EqualTo(new[] { ("Face", 0.75f), ("Face", 0.25f) }));
             Assert.That(second.LayerWeightCalls, Is.EqualTo(new[] { ("Face", 0.25f) }));
-            Assert.That(second.InputSourceWeightCalls, Is.EqualTo(new[] { ("Face", "jaw", 0.4f) }));
         }
 
         [Test]
@@ -217,7 +212,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain.Services
                 new List<(string sourceId, float[] axes)>();
             public int ValueProviderCalls { get; private set; }
             public List<(string layerName, float weight)> LayerWeightCalls { get; } = new List<(string, float)>();
-            public List<(string layerName, string slotId, float weight)> InputSourceWeightCalls { get; } = new List<(string, string, float)>();
             public List<(string sourceId, string expressionId)> ActivatedCalls { get; } =
                 new List<(string sourceId, string expressionId)>();
             public List<(string sourceId, string expressionId)> DeactivatedCalls { get; } =
@@ -261,11 +255,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain.Services
                 LayerWeightCalls.Add((layerName, weight));
                 OnLayerWeightAction?.Invoke();
             }
-
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight)
-            {
-                InputSourceWeightCalls.Add((layerName, slotId, weight));
-            }
         }
 
         private sealed class ThrowingObserver : IFacialInputObserver
@@ -302,11 +291,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain.Services
             }
 
             public void OnLayerWeightSample(string layerName, float weight)
-            {
-                throw new InvalidOperationException("FacialInputObservationBusTests observer failure");
-            }
-
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight)
             {
                 throw new InvalidOperationException("FacialInputObservationBusTests observer failure");
             }

@@ -240,7 +240,7 @@ namespace Hidano.FacialControl.RoutingEditor.Tests.EditMode
 
             public string LastCanonicalId { get; private set; } = string.Empty;
 
-            public void AddDeclaration(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight)
+            public void AddDeclaration(SerializedObject serializedObject, int layerIndex, string canonicalId)
             {
                 AddDeclarationCalls++;
                 LastLayerIndex = layerIndex;
@@ -254,10 +254,6 @@ namespace Hidano.FacialControl.RoutingEditor.Tests.EditMode
                 LastCanonicalId = canonicalId;
             }
 
-            public void SetWeight(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight)
-            {
-            }
-
             public void SetLayerProperties(
                 SerializedObject serializedObject,
                 int layerIndex,
@@ -265,18 +261,6 @@ namespace Hidano.FacialControl.RoutingEditor.Tests.EditMode
                 int priority,
                 ExclusionMode exclusionMode,
                 IReadOnlyList<string> overrideMask)
-            {
-            }
-
-            public void BeginContinuousWeight(SerializedObject serializedObject, int layerIndex, string canonicalId)
-            {
-            }
-
-            public void SetWeightContinuous(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight)
-            {
-            }
-
-            public void EndContinuousWeight()
             {
             }
         }

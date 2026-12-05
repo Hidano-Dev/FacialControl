@@ -60,7 +60,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 for (int j = 0; j < src.layers[i].inputSources.Count; j++)
                 {
                     Assert.AreEqual(src.layers[i].inputSources[j].id, dst.layers[i].inputSources[j].id);
-                    Assert.AreEqual(src.layers[i].inputSources[j].weight, dst.layers[i].inputSources[j].weight);
                 }
             }
 
@@ -277,7 +276,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                         exclusionMode = "lastWins",
                         inputSources = new List<InputSourceDto>
                         {
-                            new InputSourceDto { id = "input", weight = 1.0f },
+                            new InputSourceDto { id = "input" },
                         },
                     },
                     new LayerDefinitionDto
@@ -287,7 +286,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                         exclusionMode = "blend",
                         inputSources = new List<InputSourceDto>
                         {
-                            new InputSourceDto { id = "analog-blendshape", weight = 0.75f },
+                            new InputSourceDto { id = "analog-blendshape" },
                         },
                     },
                 },

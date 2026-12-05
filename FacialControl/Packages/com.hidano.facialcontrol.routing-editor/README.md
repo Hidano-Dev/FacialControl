@@ -25,7 +25,6 @@
 
 - **エッジを作る**: Adapter の出力ポートから Layer の入力ポートへドラッグ。レイヤーに入力源宣言が追加される
 - **エッジを消す**: エッジを選択して Delete。宣言が削除される
-- **重みを変える**: エッジのポート上のスライダーで `inputSources[].weight` を編集する。ドラッグ中は 1 つの Undo にまとめられる
 - **Undo / Redo**: すべての編集は `SerializedObject` 経由で Profile に書き込まれ、Unity の Undo に対応する。Inspector 側の変更もウィンドウに即時反映される
 
 ## core との境界

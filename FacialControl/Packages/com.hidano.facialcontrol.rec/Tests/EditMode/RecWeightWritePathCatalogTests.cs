@@ -14,7 +14,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         [Test]
         public void WeightWritePaths_EveryEntry_TypeAndMemberExist()
         {
-            Assert.That(RecInputSourceCoverageCatalog.WeightWritePaths, Has.Count.EqualTo(13));
+            Assert.That(RecInputSourceCoverageCatalog.WeightWritePaths, Has.Count.EqualTo(4));
             var violations = FindViolations(RecInputSourceCoverageCatalog.WeightWritePaths);
 
             Assert.That(violations, Is.Empty);

@@ -27,7 +27,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
             return Capture(registry, expressionGate, null, blendShapeCount);
         }
 
-        /// <param name="weightGate">現在のレイヤー / 入力源 weight。null なら weight 基準は空。</param>
+        /// <param name="weightGate">現在のレイヤー weight。null なら weight 基準は空。</param>
         public static RecBaselineState Capture(
             IInputSourceRegistry registry,
             IExpressionActivationGate expressionGate,
@@ -44,12 +44,10 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
             var valueProviderEntries = new List<RecBaselineState.ValueProviderEntry>();
             var expressionEntries = new List<string>();
             var layerWeightEntries = new List<LayerWeightEntry>();
-            var inputSourceWeightEntries = new List<InputSourceWeightEntry>();
 
             if (weightGate != null)
             {
                 weightGate.CollectLayerWeights(layerWeightEntries);
-                weightGate.CollectInputSourceWeights(inputSourceWeightEntries);
             }
 
             if (expressionGate != null)
@@ -153,8 +151,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 analogEntries,
                 valueProviderEntries,
                 expressionEntries,
-                layerWeightEntries,
-                inputSourceWeightEntries);
+                layerWeightEntries);
         }
 
         /// <summary>

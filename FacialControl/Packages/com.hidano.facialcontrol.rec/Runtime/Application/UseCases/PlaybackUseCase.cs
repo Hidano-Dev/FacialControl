@@ -289,11 +289,6 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
             _weightPort.InjectLayerWeight(layerName, weight);
         }
 
-        public void VisitInputSourceWeightSample(string layerName, string slotId, float weight)
-        {
-            _weightPort.InjectInputSourceWeight(layerName, slotId, weight);
-        }
-
         private void LogMissingExpressionIdsOnce()
         {
             for (int i = 0; i < _missingExpressionIds.Length; i++)
@@ -360,7 +355,7 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
             }
 
             return new RecBaselineState(filteredTriggers, copiedAnalogs, baseline.ValueProviderEntries, filteredExpressions,
-                baseline.LayerWeightEntries, baseline.InputSourceWeightEntries);
+                baseline.LayerWeightEntries);
         }
 
         private static string[] CopyMissingExpressionIds(IReadOnlyList<string> missingExpressionIds)
@@ -404,7 +399,6 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
             public bool CanBeginInjection(out string reason) { reason = string.Empty; return true; }
             public bool TryBeginInjection(RecBaselineState baseline) { return true; }
             public void InjectLayerWeight(string layerName, float weight) { }
-            public void InjectInputSourceWeight(string layerName, string slotId, float weight) { }
             public void EndInjection() { }
         }
     }

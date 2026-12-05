@@ -41,11 +41,11 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 blendShapeNames.Length,
                 new[]
                 {
-                    (0, 0, (IInputSource)fixture.ValueSink, 1f),
+                    (0, 0, (IInputSource)fixture.ValueSink),
                     (0, 1, (IInputSource)new FixedValueSource(
                         InputSourceId.Parse("live:blink"),
                         blendShapeNames,
-                        ("Blink", 0.4f)), 1f),
+                        ("Blink", 0.4f))),
                 });
 
             fixture.AdvanceTo(0.25f);
@@ -264,7 +264,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         private sealed class AggregationHarness : IDisposable
         {
             private readonly LayerInputSourceRegistry _registry;
-            private readonly LayerInputSourceWeightBuffer _weightBuffer;
             private readonly LayerInputSourceAggregator _aggregator;
             private readonly int[] _priorities;
             private readonly float[] _layerWeights;
@@ -272,24 +271,10 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             public AggregationHarness(
                 FacialProfile profile,
                 int blendShapeCount,
-                IReadOnlyList<(int layerIndex, int sourceIndex, IInputSource source, float weight)> bindings)
+                IReadOnlyList<(int layerIndex, int sourceIndex, IInputSource source)> bindings)
             {
-                var registrationBindings = new (int layerIndex, int sourceIndex, IInputSource source)[bindings.Count];
-                int maxLayerIndex = 0;
-                for (int i = 0; i < bindings.Count; i++)
-                {
-                    registrationBindings[i] = (bindings[i].layerIndex, bindings[i].sourceIndex, bindings[i].source);
-                    maxLayerIndex = Math.Max(maxLayerIndex, bindings[i].layerIndex);
-                }
-
-                _registry = new LayerInputSourceRegistry(profile, blendShapeCount, registrationBindings);
-                _weightBuffer = new LayerInputSourceWeightBuffer(_registry.LayerCount, _registry.MaxSourcesPerLayer);
-                foreach ((int layerIndex, int sourceIndex, IInputSource _, float weight) in bindings)
-                {
-                    _weightBuffer.SetWeight(layerIndex, sourceIndex, weight);
-                }
-
-                _aggregator = new LayerInputSourceAggregator(_registry, _weightBuffer, blendShapeCount);
+                _registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
+                _aggregator = new LayerInputSourceAggregator(_registry, blendShapeCount);
                 _priorities = new int[_registry.LayerCount];
                 _layerWeights = new float[_registry.LayerCount];
                 Output = new float[blendShapeCount];
@@ -340,8 +325,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     blendShapeNames.Count,
                     new[]
                     {
-                        (0, 0, (IInputSource)valueSink, 1f),
-                        (1, 0, (IInputSource)_overlaySource, 1f),
+                        (0, 0, (IInputSource)valueSink),
+                        (1, 0, (IInputSource)_overlaySource),
                     });
             }
 

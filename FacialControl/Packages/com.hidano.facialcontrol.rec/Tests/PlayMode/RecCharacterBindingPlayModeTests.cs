@@ -143,7 +143,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             Assert.That(resolved, Is.Not.SameAs(valueProvider));
             Assert.That(resolved, Is.InstanceOf<IInjectedInputSource>());
             var layerUseCase = GetLayerUseCase(controller);
-            layerUseCase.BindLateInputSource(0, resolved, 1f);
+            layerUseCase.BindLateInputSource(0, resolved);
             layerUseCase.UpdateWeights(0f);
             Assert.That(layerUseCase.GetBlendedOutput(), Is.EqualTo(new[] { 0.75f }));
 
@@ -202,45 +202,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             Assert.That(analogResolved, Is.SameAs(analogSource), "no port may remain established after a failed start");
             Assert.That(registry.TryResolve(triggerSource.Id, out IInputSource triggerResolved), Is.True);
             Assert.That(triggerResolved, Is.SameAs(triggerSource), "no port may remain established after a failed start");
-        }
-
-        [UnityTest]
-        public IEnumerator Playback_ValueProviderReplaceAndRestore_KeepsSlotWeights()
-        {
-            SetupFullCoverageHarness(
-                out FacialController controller,
-                out RecCharacterBinding binding,
-                out FakeObservationBus bus,
-                out FakeInputSourceRegistry registry,
-                out FakeValueProvider valueProvider,
-                out Expression expression);
-            LayerUseCase layerUseCase = GetLayerUseCase(controller);
-            controller.SetInputSourceWeight(0, 1, 0.35f);
-            layerUseCase.UpdateWeights(0f);
-            var before = new List<InputSourceWeightEntry>();
-            controller.WeightInjectionGate.CollectInputSourceWeights(before);
-            Assert.That(before.Exists(e => e.Weight == 0.35f), Is.True, "the value provider slot weight must be observable");
-
-            Assert.That(binding.StartRecording("vp-weights"), Is.True);
-            valueProvider.Publish(0.5f);
-            binding.StopRecording();
-            Assert.That(binding.LoadRecording("vp-weights"), Is.True);
-            Assert.That(binding.StartPlayback(), Is.True);
-            yield return null;
-
-            Assert.That(registry.TryResolve(valueProvider.Id, out IInputSource replaced), Is.True);
-            Assert.That(replaced, Is.Not.SameAs(valueProvider), "the value provider must be replaced during playback");
-            var during = new List<InputSourceWeightEntry>();
-            controller.WeightInjectionGate.CollectInputSourceWeights(during);
-            Assert.That(during, Is.EqualTo(before), "replacing the value provider must not change slot weights");
-
-            binding.StopPlayback();
-            yield return null;
-            Assert.That(registry.TryResolve(valueProvider.Id, out IInputSource restored), Is.True);
-            Assert.That(restored, Is.SameAs(valueProvider));
-            var after = new List<InputSourceWeightEntry>();
-            controller.WeightInjectionGate.CollectInputSourceWeights(after);
-            Assert.That(after, Is.EqualTo(before), "restoring the original value provider must not change slot weights");
         }
 
         [UnityTest]
@@ -851,7 +812,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 profile,
                 expressionUseCase,
                 new[] { "Smile" },
-                new[] { (layerIdx: 0, source: (IInputSource)valueProvider, weight: 1f) });
+                new[] { (layerIdx: 0, source: (IInputSource)valueProvider) });
 
             SetControllerPrivateField(controller, "_isInitialized", true);
             SetControllerPrivateField(controller, "_currentProfile", (FacialProfile?)profile);
@@ -977,7 +938,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             }
 
             public void OnLayerWeightSample(string layerName, float weight) { _observer?.OnLayerWeightSample(layerName, weight); }
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight) { _observer?.OnInputSourceWeightSample(layerName, slotId, weight); }
 
             public void PublishTriggerOn(string sourceId, string expressionId)
             {

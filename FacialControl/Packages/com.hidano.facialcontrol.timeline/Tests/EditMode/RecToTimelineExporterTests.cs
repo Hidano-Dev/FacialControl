@@ -61,7 +61,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             Assert.That(sequence[3].Kind, Is.EqualTo(RecordedEventKind.TriggerOff));
             Assert.That(sequence[3].ExpressionId, Is.EqualTo("smile"));
             Assert.That(sequence.SkippedExpressionEventCount, Is.EqualTo(2), "kind 9 / 10 は読み捨てて件数を数える");
-            Assert.That(sequence.SkippedWeightEventCount, Is.EqualTo(0));
         }
 
         [Test]
@@ -480,15 +479,12 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void RecEventSequenceAdapter_WeightKinds_LayerWeightsCollectedAndInputSourceWeightsCounted()
+        public void RecEventSequenceAdapter_LayerWeightKinds_CollectsLayerWeightsOutsideEventSequence()
         {
-            // rec-weight-coverage Req 7.7: weight の時刻付き kind（12 / 13）を含む REC でも例外にせず、
-            // レイヤー weight（基準 + kind 12）はレイヤー weight トラック用に集め（HID-182）、
-            // 入力源 weight（kind 13）は読み捨てて件数を Export 時の警告用に保持する。
+            // レイヤー weight（基準 + kind 12）はイベント列に入れず、レイヤー weight トラック用に集める（HID-182）。
             var baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new LayerWeightEntry("emotion", 1f) },
-                new[] { new InputSourceWeightEntry("emotion", "input:trigger", 1f) });
+                new[] { new LayerWeightEntry("emotion", 1f) });
             var timeline = new RecTimeline(
                 baseline,
                 new[]
@@ -496,7 +492,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     RecEvent.CreateTriggerOn(0.10d, 0, 0),
                     RecEvent.CreateLayerWeightSample(0.20d, 0),
                     RecEvent.CreateAnalogSample(0.30d, 1, 2),
-                    RecEvent.CreateInputSourceWeightSample(0.40d, 0, 0),
                     RecEvent.CreateTriggerOff(0.60d, 0, 0),
                 },
                 new[] { "input:trigger", "analog:mouth" },
@@ -508,7 +503,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     Array.Empty<float>(),
                     new[] { 0.5f },
                     new[] { 0.25f, -0.25f },
-                    new[] { 0.75f },
                     Array.Empty<float>(),
                 });
 
@@ -519,7 +513,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             Assert.That(sequence[1].Kind, Is.EqualTo(RecordedEventKind.AnalogValue));
             Assert.That(sequence[1].SourceId, Is.EqualTo("analog:mouth"));
             Assert.That(sequence[2].Kind, Is.EqualTo(RecordedEventKind.TriggerOff));
-            Assert.That(sequence.SkippedWeightEventCount, Is.EqualTo(1), "入力源 weight（kind 13）だけを読み捨てる");
 
             IReadOnlyList<RecordedLayerWeightSample> layerWeights = sequence.LayerWeightSamples;
             Assert.That(layerWeights.Count, Is.EqualTo(2));
@@ -540,8 +533,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         {
             var baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new LayerWeightEntry("emotion", 1f), new LayerWeightEntry("lipsync", 0f) },
-                null);
+                new[] { new LayerWeightEntry("emotion", 1f), new LayerWeightEntry("lipsync", 0f) });
             var recTimeline = new RecTimeline(
                 baseline,
                 new[]
@@ -690,25 +682,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             }
 
             return tracks.ToArray();
-        }
-
-        [Test]
-        public void RecEventSequenceAdapter_NoWeightKinds_ReportsZeroSkippedWeightEvents()
-        {
-            var timeline = new RecTimeline(
-                RecBaselineState.Empty,
-                new[]
-                {
-                    RecEvent.CreateTriggerOn(0.10d, 0, 0),
-                    RecEvent.CreateTriggerOff(0.60d, 0, 0),
-                },
-                new[] { "input:trigger" },
-                new[] { "smile" },
-                1.0d);
-
-            var sequence = new RecEventSequenceAdapter(timeline);
-
-            Assert.That(sequence.SkippedWeightEventCount, Is.EqualTo(0));
         }
 
         [Test]

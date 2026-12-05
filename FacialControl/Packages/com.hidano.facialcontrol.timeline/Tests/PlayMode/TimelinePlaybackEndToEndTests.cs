@@ -241,7 +241,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             LogAssert.ignoreFailingMessages = true;
             // 旧 Profile: Layer.inputSources に timeline:{layer}:state の宣言が残っている（その Profile で録画・Export した）。
             _fixture = TimelineE2EFixture.Create(configureProfile: profile =>
-                profile.Layers[0].inputSources.Add(new InputSourceDeclarationSerializable { id = EmotionValueSinkId + ":state", weight = 1f }));
+                profile.Layers[0].inputSources.Add(new InputSourceDeclarationSerializable { id = EmotionValueSinkId + ":state" }));
             TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
 
             yield return character.EvaluateAt(MidTriggerSeconds);
@@ -270,7 +270,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             // 第 1 段のロールバック基準: 値 sink（timeline:{layer}）の宣言だけを持つ旧 Profile はそのまま動く。
             _fixture = TimelineE2EFixture.Create();
-            _fixture.EmotionInputSources.Add(new InputSourceDeclarationSerializable { id = EmotionValueSinkId, weight = 1f });
+            _fixture.EmotionInputSources.Add(new InputSourceDeclarationSerializable { id = EmotionValueSinkId });
             _fixture.MarkProfileChanged();
             _fixture.Rebake();
             TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);

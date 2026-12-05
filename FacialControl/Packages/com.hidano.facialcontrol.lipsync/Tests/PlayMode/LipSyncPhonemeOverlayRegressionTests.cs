@@ -32,7 +32,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode
                 rendererPaths: null,
                 layerInputSources: new[]
                 {
-                    new[] { new InputSourceDeclaration($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}", 1f, null) },
+                    new[] { new InputSourceDeclaration($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}", null) },
                 },
                 defaultOverlays: null,
                 slots: PhonemeOverlaySlots.ReservedNames.ToArray());
@@ -55,9 +55,9 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode
                 BlendShapeNames.Length);
 
             var expressionUseCase = new ExpressionUseCase(profile);
-            var additional = new List<(int layerIdx, IInputSource source, float weight)>
+            var additional = new List<(int layerIdx, IInputSource source)>
             {
-                (0, source, 1f),
+                (0, source),
             };
 
             using var layerUseCase = new LayerUseCase(profile, expressionUseCase, BlendShapeNames, additional);

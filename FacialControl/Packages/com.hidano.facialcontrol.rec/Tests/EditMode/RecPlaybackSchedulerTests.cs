@@ -244,18 +244,18 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
-        public void Tick_DispatchesWeightEventsWithLayerAndSlotIdsAndValues()
+        public void Tick_DispatchesLayerWeightEventsWithLayerIdsAndValues()
         {
             var timeline = new RecTimeline(
                 RecBaselineState.Empty,
                 new[]
                 {
                     RecEvent.CreateLayerWeightSample(0.1d, 0),
-                    RecEvent.CreateInputSourceWeightSample(0.2d, 0, 0),
+                    RecEvent.CreateLayerWeightSample(0.2d, 1),
                 },
                 new[] { "osc" },
                 null,
-                new[] { "face" },
+                new[] { "face", "eyes" },
                 0.2d,
                 new[] { new[] { 0.25f }, new[] { 0.75f } });
             var scheduler = new RecPlaybackScheduler();
@@ -267,7 +267,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(visitor.Entries, Is.EqualTo(new[]
             {
                 "layer-weight:face:0.25",
-                "source-weight:face:osc:0.75",
+                "layer-weight:eyes:0.75",
             }));
         }
 
@@ -333,11 +333,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             public void VisitLayerWeightSample(string layerName, float weight)
             {
                 _entries.Add($"layer-weight:{layerName}:{weight:0.00}");
-            }
-
-            public void VisitInputSourceWeightSample(string layerName, string slotId, float weight)
-            {
-                _entries.Add($"source-weight:{layerName}:{slotId}:{weight:0.00}");
             }
         }
     }

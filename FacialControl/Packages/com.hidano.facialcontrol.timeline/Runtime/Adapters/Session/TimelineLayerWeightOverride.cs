@@ -12,7 +12,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
     /// </summary>
     /// <remarks>
     /// <para>開始時に全レイヤーの weight を控えてから宣言値 1 にし、終了時に控えた値へ戻して live の書き込みを再開する。
-    /// 入力源 weight には触れない（<see cref="IWeightInjectionGate.ResetWeightsToDeclared"/> は使わない）。</para>
+    /// 終了時は宣言値ではなく開始時の値へ戻すため <see cref="IWeightInjectionGate.ResetWeightsToDeclared"/> は使わない。</para>
     /// <para>live の weight が既に止まっている（REC 再生中など）ときは奪わない。メインスレッド専用。
     /// 確保は開始時と未知レイヤーの初回警告に閉じる。</para>
     /// </remarks>

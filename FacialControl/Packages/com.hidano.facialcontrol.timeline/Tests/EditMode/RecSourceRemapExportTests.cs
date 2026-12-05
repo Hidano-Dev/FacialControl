@@ -444,7 +444,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 priority = 0,
                 exclusionMode = ExclusionMode.Blend,
             };
-            layer.inputSources.Add(new InputSourceDeclarationSerializable { id = ReceiverId, weight = 1f });
+            layer.inputSources.Add(new InputSourceDeclarationSerializable { id = ReceiverId });
             profile.Layers.Add(layer);
             profile.Expressions.Add(new ExpressionSerializable
             {
@@ -475,8 +475,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                         new RecBaselineState.ValueProviderEntry("udp-lipsync", true, new byte[] { 0b0000_0010 }, new[] { 0.3f }),
                     },
                     null,
-                    new[] { new LayerWeightEntry("lipsync", 1f) },
-                    null)
+                    new[] { new LayerWeightEntry("lipsync", 1f) })
                 .WithBlendShapeNames(new[] { "eyeBlinkLeft", "jawOpen" })
                 .WithGazeEyeBonePaths("Armature/Head/LeftEye", "Armature/Head/RightEye");
             var timeline = new RecTimeline(

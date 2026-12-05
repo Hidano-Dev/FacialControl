@@ -182,7 +182,6 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             }
 
             var sequence = new RecEventSequenceAdapter(readResult.Timeline, remap);
-            RecToTimelineExporter.WarnSkippedWeightRecords(sequence, recordingPath);
             RecToTimelineExporter.WarnSkippedExpressionRecords(sequence, recordingPath);
 
             List<FacialAnimationClipPart> parts = BuildPartsForTarget(sequence, controller, profileAsset, profile, options, out string buildError);

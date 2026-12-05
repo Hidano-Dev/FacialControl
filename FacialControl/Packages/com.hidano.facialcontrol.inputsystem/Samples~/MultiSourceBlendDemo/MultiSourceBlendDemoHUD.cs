@@ -1,24 +1,20 @@
 using UnityEngine;
-using Hidano.FacialControl.Adapters.InputSources;
 using Hidano.FacialControl.Adapters.Playable;
-using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
 
 namespace Hidano.FacialControl.Samples
 {
     /// <summary>
-    /// レイヤー上の Trigger 系 ExpressionTrigger 入力源を 1 系統駆動し、ウェイトと
-    /// トリガーで BlendShape 加重和がどう見えるかを目視検証するための PlayMode 専用 HUD。
+    /// レイヤー上の Trigger 系 ExpressionTrigger 入力源を 1 系統駆動し、
+    /// トリガーで BlendShape がどう見えるかを目視検証するための PlayMode 専用 HUD。
     /// アナログ操作 (Vector2 入力 → 両目ボーン / BlendShape) の現在値も同 HUD で観測する。
     /// </summary>
     /// <remarks>
     /// 詳しい使い方は本サンプル同梱の README.md 参照。
-    /// 本 HUD は FacialController の既存公開 API のみを利用し、書込はしないオブザーバ。
+    /// 本 HUD は FacialController の既存公開 API のみを利用する。
     /// アナログ表情の InputAction やボーンパス / BlendShape 名は SO の Inspector で編集する。
     /// 駆動対象は <c>profile.inputSources[].id</c> 形式の slug
-    /// (<c>&lt;slug&gt;</c> または <c>&lt;slug&gt;:&lt;sub&gt;</c>) で指定し、
-    /// レイヤー内の slot index は実行時に
-    /// <see cref="FacialController.GetInputSourceWeightsSnapshot"/> から解決する。
+    /// (<c>&lt;slug&gt;</c> または <c>&lt;slug&gt;:&lt;sub&gt;</c>) で指定する。
     /// </remarks>
     [DefaultExecutionOrder(-100)]
     [AddComponentMenu("FacialControl/Samples/Multi Source Blend Demo HUD")]
@@ -27,10 +23,6 @@ namespace Hidano.FacialControl.Samples
         [Tooltip("対象の FacialController")]
         [SerializeField]
         private FacialController _facialController;
-
-        [Tooltip("HUD を表示するレイヤー index。既定: 0 (emotion)。")]
-        [SerializeField]
-        private int _layerIndex = 0;
 
         [Tooltip("駆動対象の入力源 slug。profile.inputSources[].id 形式 (<slug> または <slug>:<sub>)。既定: input")]
         [SerializeField]
@@ -58,39 +50,12 @@ namespace Hidano.FacialControl.Samples
 
         private static readonly string[] s_expressionIds = { "smile", "anger", "surprise", "lipsync_a" };
 
-        private float _inputWeight = 1.0f;
         private Vector2 _scroll;
-        private bool _initialWeightsApplied;
 
         private void Awake()
         {
             // Game View が非 focus でも Aggregator が tick し続けるように。
             UnityEngine.Application.runInBackground = true;
-        }
-
-        private void Update()
-        {
-            // FacialController は OnEnable で SO + StreamingAssets JSON から非同期に初期化される
-            // 場合があるため、初期化検出後 1 度だけウェイトを適用する。
-            if (_initialWeightsApplied)
-            {
-                return;
-            }
-            if (_facialController == null || !_facialController.IsInitialized)
-            {
-                return;
-            }
-
-            ApplyInitialWeights();
-            _initialWeightsApplied = true;
-        }
-
-        private void ApplyInitialWeights()
-        {
-            if (TryResolveSourceIndex(out int sourceIdx))
-            {
-                _facialController.SetInputSourceWeight(_layerIndex, sourceIdx, _inputWeight);
-            }
         }
 
         private void OnGUI()
@@ -112,24 +77,12 @@ namespace Hidano.FacialControl.Samples
             }
 
             var inputSource = GetSource(_inputSourceSlug);
-            bool hasSourceIdx = TryResolveSourceIndex(out int sourceIdx);
 
             GUILayout.BeginArea(new Rect(10, 10, 480, Screen.height - 20), GUI.skin.box);
             _scroll = GUILayout.BeginScrollView(_scroll);
 
             GUILayout.Label("<b>Multi Source Blend Demo</b>", RichStyle());
-            GUILayout.Label($"layer {_layerIndex} の slug='{_inputSourceSlug}' 入力源を駆動");
-
-            if (hasSourceIdx)
-            {
-                DrawWeightSlider($"Input weight (slug={_inputSourceSlug}, slot={sourceIdx})",
-                    ref _inputWeight, sourceIdx);
-            }
-            else
-            {
-                GUILayout.Label(
-                    $"  slug '{_inputSourceSlug}' は layer {_layerIndex} の inputSources に未宣言。");
-            }
+            GUILayout.Label($"slug='{_inputSourceSlug}' の入力源を駆動");
 
             GUILayout.Space(8);
             GUILayout.Label($"<b>Trigger 入力源 (slug={_inputSourceSlug})</b>", RichStyle());
@@ -146,16 +99,6 @@ namespace Hidano.FacialControl.Samples
             GUILayout.Label(inputSource == null
                 ? $"  {_inputSourceSlug}: (source not registered)"
                 : $"  {_inputSourceSlug}: [{string.Join(", ", inputSource.ActiveExpressionIds)}]");
-
-            GUILayout.Space(10);
-            GUILayout.Label("<b>Weight Snapshot</b>", RichStyle());
-            var snapshot = _facialController.GetInputSourceWeightsSnapshot();
-            for (int i = 0; i < snapshot.Count; i++)
-            {
-                var entry = snapshot[i];
-                GUILayout.Label(
-                    $"  layer={entry.LayerIdx} source={entry.SourceId} weight={entry.Weight:0.00} saturated={entry.Saturated}");
-            }
 
             GUILayout.Space(10);
             DrawBoneSection();
@@ -237,17 +180,6 @@ namespace Hidano.FacialControl.Samples
             return _facialController.GetComponentInChildren<SkinnedMeshRenderer>();
         }
 
-        private void DrawWeightSlider(string label, ref float weight, int sourceIndex)
-        {
-            GUILayout.Label($"{label}: {weight:0.00}");
-            float next = GUILayout.HorizontalSlider(weight, 0f, 1f);
-            if (!Mathf.Approximately(next, weight))
-            {
-                weight = next;
-                _facialController.SetInputSourceWeight(_layerIndex, sourceIndex, weight);
-            }
-        }
-
         private void DrawSourceTriggerRow(ExpressionTriggerInputSourceBase source, string slug)
         {
             if (source == null)
@@ -301,49 +233,6 @@ namespace Hidano.FacialControl.Samples
             }
             _facialController.TryGetExpressionTriggerSourceById(slug, out var source);
             return source;
-        }
-
-        /// <summary>
-        /// <see cref="_inputSourceSlug"/> を <see cref="_layerIndex"/> 内の slot index に解決する。
-        /// snapshot は (layer, slot) 順に走査されるため、同 layer 内の出現順を slot index として採用する。
-        /// 未初期化 / slug 未宣言 / slug 空 のいずれかに該当する場合は false を返す。
-        /// </summary>
-        private bool TryResolveSourceIndex(out int sourceIdx)
-        {
-            sourceIdx = -1;
-            if (_facialController == null || !_facialController.IsInitialized)
-            {
-                return false;
-            }
-            if (string.IsNullOrEmpty(_inputSourceSlug))
-            {
-                return false;
-            }
-
-            var snapshot = _facialController.GetInputSourceWeightsSnapshot();
-            int currentLayer = -1;
-            int slotInLayer = -1;
-            for (int i = 0; i < snapshot.Count; i++)
-            {
-                LayerSourceWeightEntry entry = snapshot[i];
-                if (entry.LayerIdx != currentLayer)
-                {
-                    currentLayer = entry.LayerIdx;
-                    slotInLayer = 0;
-                }
-                else
-                {
-                    slotInLayer++;
-                }
-
-                if (currentLayer == _layerIndex
-                    && entry.SourceId.Value == _inputSourceSlug)
-                {
-                    sourceIdx = slotInLayer;
-                    return true;
-                }
-            }
-            return false;
         }
 
         private static GUIStyle s_richStyle;

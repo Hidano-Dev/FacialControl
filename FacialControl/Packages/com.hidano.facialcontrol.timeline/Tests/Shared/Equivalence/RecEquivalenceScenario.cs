@@ -271,7 +271,6 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 _baselineValueProviders.Count > 0 ? _baselineValueProviders : null,
                 null,
                 _baselineLayerWeights.Count > 0 ? _baselineLayerWeights : null,
-                null,
                 blendShapeNames,
                 RecEquivalenceSpec.LeftEyeName,
                 RecEquivalenceSpec.RightEyeName);

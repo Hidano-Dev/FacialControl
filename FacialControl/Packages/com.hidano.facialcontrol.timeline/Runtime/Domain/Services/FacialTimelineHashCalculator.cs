@@ -21,7 +21,7 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
         /// Profile スナップショットの内容ハッシュ。Timeline 構造には依存しない。
         /// </summary>
         /// <remarks>
-        /// 対象: SchemaVersion / Layers（順序込み）/ LayerInputSources（id と weight、レイヤー順）/
+        /// 対象: SchemaVersion / Layers（順序込み）/ LayerInputSources（id、レイヤー順）/
         /// Expressions（id 順ソート）/ Slots / DefaultOverlays / BaseExpression /
         /// GazeChannels（id / 目ボーンパス、順序込み）。
         /// </remarks>
@@ -308,7 +308,6 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
                 for (int i = 0; i < declarations.Length; i++)
                 {
                     writer.WriteString(declarations[i].Id);
-                    writer.WriteSingle(declarations[i].Weight);
                 }
             }
         }

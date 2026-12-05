@@ -30,7 +30,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
 
             CollectionAssert.AreEqual(new[] { "input" }, Ids(result[0]));
             CollectionAssert.AreEqual(new[] { "lipsync", "osc" }, Ids(result[1]));
-            Assert.AreEqual(TargetLayerInputSourceResolver.AutoDeclarationWeight, result[1][1].Weight);
             Assert.IsNull(result[1][1].OptionsJson);
         }
 
@@ -57,7 +56,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         {
             FacialProfile profile = CreateProfile(
                 new[] { "emotion", "eye" },
-                new[] { new[] { Decl("input") }, new[] { Decl("osc", 0.5f) } });
+                new[] { new[] { Decl("input") }, new[] { Decl("osc", "{\"manual\":true}") } });
             var warnings = new List<string>();
 
             InputSourceDeclaration[][] result = TargetLayerInputSourceResolver.Resolve(
@@ -67,7 +66,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
 
             CollectionAssert.AreEqual(new[] { "input" }, Ids(result[0]), "手動宣言があれば別レイヤーへ二重に足さない。");
             CollectionAssert.AreEqual(new[] { "osc" }, Ids(result[1]));
-            Assert.AreEqual(0.5f, result[1][0].Weight, "手動宣言の weight を変えない。");
+            Assert.AreEqual("{\"manual\":true}", result[1][0].OptionsJson, "手動宣言の options を変えない。");
             Assert.IsEmpty(warnings);
         }
 
@@ -284,9 +283,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             return new FacialProfile("1.0.0", layers, layerInputSources: declarations);
         }
 
-        private static InputSourceDeclaration Decl(string id, float weight = 1f)
+        private static InputSourceDeclaration Decl(string id, string optionsJson = null)
         {
-            return new InputSourceDeclaration(id, weight, null);
+            return new InputSourceDeclaration(id, optionsJson);
         }
 
         private static string[] Ids(InputSourceDeclaration[] declarations)

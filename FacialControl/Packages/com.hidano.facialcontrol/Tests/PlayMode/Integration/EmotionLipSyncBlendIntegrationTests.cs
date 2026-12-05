@@ -1,13 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using Hidano.FacialControl.Application.UseCases;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
 using NUnit.Framework;
-using UnityEngine.TestTools;
 
 using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Tests.PlayMode.Integration
@@ -24,7 +22,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
         private const float Tolerance = 0.0001f;
 
         [Test]
-        public void EmotionAndLipSync_MixedSources_BlendByPriorityMaskAndWeightedSum()
+        public void EmotionAndLipSync_MixedSources_BlendByPriorityMaskAndClampedSum()
         {
             var blendShapeNames = new[]
             {
@@ -48,84 +46,32 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
                         ("BrowDownLeft", 0.60f),
                         ("MouthSmileLeft", 0.20f)),
                 },
-                new List<(int layerIdx, IInputSource source, float weight)>
+                new List<(int layerIdx, IInputSource source)>
                 {
                     (1, new MaskedValueProviderSource(
                         "lipsync-a",
                         blendShapeNames.Length,
                         new[] { 1f, 1f, 0.10f, 0.90f, 1f },
-                        new[] { 2, 3 }), 0.50f),
+                        new[] { 2, 3 })),
                     (1, new MaskedValueProviderSource(
                         "lipsync-b",
                         blendShapeNames.Length,
                         new[] { 1f, 1f, 0.60f, 0.80f, 1f },
-                        new[] { 2, 3 }), 0.75f),
+                        new[] { 2, 3 })),
                 });
 
             harness.ExpressionUseCase.Activate(harness.Profile.Expressions.Span[0]);
             harness.LayerUseCase.UpdateWeights(0f);
 
+            // lipsync レイヤーは index 2/3 だけをマスクで上書きする。
+            // index 2: 0.10 + 0.60 = 0.70（入力源は常に 1 で単純加算）
+            // index 3: 0.90 + 0.80 = 1.70 → 1.00 にクランプ
             AssertOutput(harness.LayerUseCase,
                 0.70f,
                 0.60f,
-                0.50f,
+                0.70f,
                 1.00f,
                 0.00f);
-        }
-
-        [UnityTest]
-        public IEnumerator LipSyncWeightUpdate_FromBackgroundThread_ObservedOnNextUpdate()
-        {
-            var blendShapeNames = new[]
-            {
-                "EyeBlinkLeft",
-                "BrowDownLeft",
-                "MouthSmileLeft",
-                "MouthA",
-            };
-
-            using var harness = CreateHarness(
-                blendShapeNames,
-                new[]
-                {
-                    CreateExpression(
-                        "emotion-angry",
-                        "emotion",
-                        0f,
-                        TransitionCurve.Linear,
-                        ("EyeBlinkLeft", 0.70f),
-                        ("BrowDownLeft", 0.60f),
-                        ("MouthSmileLeft", 0.20f)),
-                },
-                new List<(int layerIdx, IInputSource source, float weight)>
-                {
-                    (1, new MaskedValueProviderSource(
-                        "lipsync-a",
-                        blendShapeNames.Length,
-                        new[] { 1f, 1f, 0.40f, 0.90f },
-                        new[] { 2, 3 }), 0.00f),
-                });
-
-            harness.ExpressionUseCase.Activate(harness.Profile.Expressions.Span[0]);
-            harness.LayerUseCase.UpdateWeights(0f);
-            AssertOutput(harness.LayerUseCase, 0.70f, 0.60f, 0.00f, 0.00f);
-
-            int mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
-            int? backgroundThreadId = null;
-            var task = Task.Run(() =>
-            {
-                backgroundThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
-                harness.LayerUseCase.SetInputSourceWeight(1, sourceIdx: 1, weight: 0.75f);
-            });
-            task.Wait();
-
-            Assert.That(backgroundThreadId.HasValue, Is.True);
-            Assert.That(backgroundThreadId.Value, Is.Not.EqualTo(mainThreadId));
-
-            yield return null;
-
-            harness.LayerUseCase.UpdateWeights(0.016f);
-            AssertOutput(harness.LayerUseCase, 0.70f, 0.60f, 0.30f, 0.675f);
         }
 
         private static void AssertOutput(LayerUseCase useCase, params float[] expected)
@@ -143,7 +89,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
         private static TestHarness CreateHarness(
             string[] blendShapeNames,
             Expression[] expressions,
-            IReadOnlyList<(int layerIdx, IInputSource source, float weight)> additionalInputSources)
+            IReadOnlyList<(int layerIdx, IInputSource source)> additionalInputSources)
         {
             var profile = new FacialProfile(
                 "1.0.0",

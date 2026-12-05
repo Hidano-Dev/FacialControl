@@ -23,9 +23,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 profile,
                 HostBlendShapeNames.Length,
                 new[] { (0, 0, (IInputSource)sink) });
-            using var weightBuffer = new LayerInputSourceWeightBuffer(registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 1f);
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, HostBlendShapeNames.Length);
+            var aggregator = new LayerInputSourceAggregator(registry, HostBlendShapeNames.Length);
             var output = new LayerBlender.LayerInput[registry.LayerCount];
 
             sink.TriggerOn("smile");

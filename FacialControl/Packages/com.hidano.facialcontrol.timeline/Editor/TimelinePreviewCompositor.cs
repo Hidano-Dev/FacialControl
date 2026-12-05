@@ -31,13 +31,13 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// <remarks>
     /// <para>構築時に <see cref="ExpressionUseCase"/> + <see cref="LayerUseCase"/> を Profile から組み、導出で一致した
     /// レイヤーごとに Play と同じ値 sink（<see cref="TimelineBakedValueSink"/>）と state sink
-    /// （<see cref="TimelineExpressionStateSink"/>）を weight 1 で後付け接続する。レイヤー優先度・排他・Base Expression・
+    /// （<see cref="TimelineExpressionStateSink"/>）を後付け接続する。レイヤー優先度・排他・Base Expression・
     /// レイヤー包含の規則は <see cref="LayerUseCase"/> をそのまま使い、Editor 側で合成規則を再実装しない（Req 7.6）。</para>
     /// <para>Bake は <see cref="FacialTimelineBakeLocator"/> で解決し、Found / OverrideUsed のときだけ描画する（<see cref="CanRender"/>）。
     /// Profile 内容ハッシュの照合結果（<see cref="ProfileCheck"/>）は描画可否に使わず、stale 表示と再ベイク予約の契機にする。</para>
     /// <para>Analog チャネルは、Profile の AdapterBinding のうち <see cref="IAnalogExpressionBindingDeclaration"/> を実装するものから
     /// Play と同じ <see cref="AnalogExpressionInputSource"/> をオフラインに組み（OnStart は呼ばない）、レイヤー宣言
-    /// （<c>{slug}:analog-expression</c>）どおりの weight で接続する。消費者が読む <c>{slug}:{SourceId}</c> は、Play の乗っ取りと
+    /// （<c>{slug}:analog-expression</c>）どおりのレイヤーへ接続する。消費者が読む <c>{slug}:{SourceId}</c> は、Play の乗っ取りと
     /// 同じ id の Analog Value トラックの値で駆動する（Req 7.1）。Timeline 以外の live 入力が無い条件で Play と一致する。
     /// Editor 専用・メインスレッド専用。</para>
     /// </remarks>
@@ -377,7 +377,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             TimelineDerivation derivation = TimelineChannelDeriver.Derive(scan.Tracks, _profile);
             _analogTracks = CollectAnalogTracks(scan, derivation.Channels);
             _valueProviderTracks = CollectValueProviderTracks(scan, derivation.Channels, blendShapeNames);
-            List<(int layerIdx, IInputSource source, float weight)> analogConsumers =
+            List<(int layerIdx, IInputSource source)> analogConsumers =
                 BuildDeclaredPreviewSources(blendShapeNames, out List<string> analogConsumerIds);
 
             // Play の FacialController と同じく、レイヤー宣言の入力源を構築時に組み込み、Timeline の sink を後付けする。
@@ -412,8 +412,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                     blendShapeNames,
                     _profile);
 
-                _layerUseCase.BindLateInputSource(layer.LayerIndex, valueId.Value, valueSink, 1f);
-                _layerUseCase.BindLateInputSource(layer.LayerIndex, stateId.Value, stateSink, 1f);
+                _layerUseCase.BindLateInputSource(layer.LayerIndex, valueId.Value, valueSink);
+                _layerUseCase.BindLateInputSource(layer.LayerIndex, stateId.Value, stateSink);
 
                 TimelineStateEvent[] events = CollectLayerEvents(_bake, layer.LayerName);
                 var reconstructor = new TimelineEventStateReconstructor();
@@ -443,18 +443,18 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         /// <summary>
         /// Play でレジストリ経由で宣言レイヤーへ入る入力源のうち、Timeline が値を決めるものをオフラインに組み、
-        /// レイヤー宣言（Play の <c>FacialController</c> がレジストリで解決する順序）どおりの (layer, source, weight) 列にする。
+        /// レイヤー宣言（Play の <c>FacialController</c> がレジストリで解決する順序）どおりの (layer, source) 列にする。
         /// </summary>
         /// <remarks>
         /// <para>Analog Expression 消費者: Profile の AdapterBinding の宣言から Play と同じ消費者を組む。消費者が読む source は
         /// 同じ id の Analog Value トラック（無ければ常に無効の source = live 入力なし）。</para>
         /// <para>値提供型: 値提供型 Value トラックの sink（Play の乗っ取り sink と同じ型）を、ChannelSubId と同じ id の宣言に入れる。</para>
         /// </remarks>
-        private List<(int layerIdx, IInputSource source, float weight)> BuildDeclaredPreviewSources(
+        private List<(int layerIdx, IInputSource source)> BuildDeclaredPreviewSources(
             string[] blendShapeNames,
             out List<string> declaredIds)
         {
-            var result = new List<(int layerIdx, IInputSource source, float weight)>();
+            var result = new List<(int layerIdx, IInputSource source)>();
             declaredIds = new List<string>();
 
             var consumers = new Dictionary<string, IInputSource>(StringComparer.Ordinal);
@@ -538,7 +538,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                     string id = declarations[d].Id;
                     if (id != null && consumers.TryGetValue(id, out IInputSource consumer))
                     {
-                        result.Add((l, consumer, declarations[d].Weight));
+                        result.Add((l, consumer));
                         declaredIds.Add(id);
                     }
                 }

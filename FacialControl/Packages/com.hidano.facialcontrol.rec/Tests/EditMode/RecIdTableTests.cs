@@ -50,8 +50,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         {
             var baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new LayerWeightEntry("face", 1f), new LayerWeightEntry("eyes", 1f) },
-                new[] { new InputSourceWeightEntry("face", "osc", 1f) });
+                new[] { new LayerWeightEntry("face", 1f), new LayerWeightEntry("eyes", 1f) });
 
             RecIdTable table = RecIdTable.CreateSeeded(baseline);
 
@@ -59,25 +58,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(table.GetOrAddLayerId("face"), Is.EqualTo(0));
             Assert.That(table.TryGetLayerIndex("eyes", out ushort index), Is.True);
             Assert.That(index, Is.EqualTo(1));
-        }
-
-        [Test]
-        public void CreateSeeded_WeightBaseline_SeedsSlotIdsAsSourceIdsBeforeReservedSource()
-        {
-            var baseline = new RecBaselineState(
-                null,
-                new[] { new RecBaselineState.AnalogEntry("input:gaze", new[] { 0.5f }) },
-                null, null,
-                new[] { new LayerWeightEntry("face", 1f) },
-                new[]
-                {
-                    new InputSourceWeightEntry("face", "osc", 1f),
-                    new InputSourceWeightEntry("face", "@expression", 1f),
-                });
-
-            RecIdTable table = RecIdTable.CreateSeeded(baseline);
-
-            Assert.That(table.SourceIds, Is.EqualTo(new[] { "input:gaze", "osc", "@expression" }));
         }
 
         [Test]

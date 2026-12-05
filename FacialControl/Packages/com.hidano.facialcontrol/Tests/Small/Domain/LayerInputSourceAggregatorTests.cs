@@ -15,17 +15,13 @@ using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Tests.EditMode.Domain
 {
     /// <summary>
-    /// <see cref="LayerInputSourceAggregator"/> の per-layer 加重和と最終クランプ、
-    /// 空レイヤー警告、2 段パイプライン (AggregateAndBlend)、診断スナップショット、verbose ログのレート制限、
+    /// <see cref="LayerInputSourceAggregator"/> の per-layer 単純和と最終クランプ、
+    /// 空レイヤー警告、2 段パイプライン (AggregateAndBlend)、
     /// layer ContributeMask の OR 集約、および <see cref="ILayerSourceValueObserver"/> への値通知を検証する。
     /// </summary>
     /// <remarks>
-    /// 加重和の観測完了条件:
-    /// <list type="bullet">
-    ///   <item><c>w1=0.5, w2=0.5, v1[k]=1, v2[k]=1</c> → <c>output[k]=1.0</c>。</item>
-    ///   <item>Σw·v > 1 の場合でもクランプのみ 。</item>
-    ///   <item>3 source × 2 layer の固定値入力に対し <c>output[k] = clamp01(Σ wᵢ · values_i[k])</c> が手計算と一致する 。</item>
-    /// </list>
+    /// 入力源ごとの weight は持たない（HID-535）。各レイヤーの出力は
+    /// <c>output[k] = clamp01(Σ values_i[k])</c>（有効な入力源の値の単純和を [0, 1] にクランプ）。
     /// </remarks>
     [TestFixture]
     [SmallTest]
@@ -87,14 +83,14 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void Aggregate_TwoSourcesHalfWeightEach_SumsToOne()
+        public void Aggregate_TwoSources_SumsValues()
         {
-            // 観測完了条件: w1=0.5, w2=0.5, v1=1, v2=1 → output[k] = 1.0
+            // 入力源は常に 1 で足し合わせる: 0.25 + 0.5 = 0.75
             const int blendShapeCount = 4;
             var profile = BuildProfile(layerCount: 1);
 
-            var s0 = new FixedValueSource("s0", blendShapeCount, value: 1f);
-            var s1 = new FixedValueSource("s1", blendShapeCount, value: 1f);
+            var s0 = new FixedValueSource("s0", blendShapeCount, value: 0.25f);
+            var s1 = new FixedValueSource("s1", blendShapeCount, value: 0.5f);
 
             var bindings = new List<(int, int, IInputSource)>
             {
@@ -103,13 +99,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.5f);
-            weightBuffer.SetWeight(0, 1, 0.5f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 
@@ -117,15 +107,15 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.AreEqual(blendShapeCount, values.Length);
             for (int k = 0; k < values.Length; k++)
             {
-                Assert.AreEqual(1.0f, values[k], 1e-6f,
-                    $"w1=0.5*1 + w2=0.5*1 = 1.0 に一致すること (k={k})");
+                Assert.AreEqual(0.75f, values[k], 1e-6f,
+                    $"0.25 + 0.5 = 0.75 に一致すること (k={k})");
             }
         }
 
         [Test]
         public void Aggregate_SumExceedsOne_IsClamped()
         {
-            // Σw·v > 1 でもクランプのみ 
+            // Σv > 1 でもクランプのみ
             const int blendShapeCount = 3;
             var profile = BuildProfile(layerCount: 1);
 
@@ -141,14 +131,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-            weightBuffer.SetWeight(0, 1, 1f);
-            weightBuffer.SetWeight(0, 2, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 
@@ -156,27 +139,54 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             for (int k = 0; k < values.Length; k++)
             {
                 Assert.AreEqual(1.0f, values[k], 1e-6f,
-                    $"Σw·v = 3.0 でもクランプで 1.0 に収まること (k={k})");
+                    $"Σv = 3.0 でもクランプで 1.0 に収まること (k={k})");
             }
         }
 
         [Test]
-        public void Aggregate_MixedWeights_MatchesManualComputation()
+        public void Aggregate_NegativeSum_IsClampedToZero()
         {
-            // 3 source × 2 layer、異なる値・異なる weight で手計算と一致すること。
-            // layer 0: 3 sources, weights (0.1, 0.3, 0.2), values (0.5, 1.0, 0.25)
-            //   → 0.1*0.5 + 0.3*1.0 + 0.2*0.25 = 0.05 + 0.3 + 0.05 = 0.4
-            // layer 1: 3 sources, weights (0.4, 0.2, 0.1), values (0.25, 0.5, 1.0)
-            //   → 0.4*0.25 + 0.2*0.5 + 0.1*1.0 = 0.1 + 0.1 + 0.1 = 0.3
+            // 負の値を書く入力源があっても、和は下限 0 にクランプされる: 0.25 + (-0.75) = -0.5 → 0
+            const int blendShapeCount = 2;
+            var profile = BuildProfile(layerCount: 1);
+
+            var positive = new FixedValueSource("positive", blendShapeCount, value: 0.25f);
+            var negative = new FixedValueSource("negative", blendShapeCount, value: -0.75f);
+
+            var bindings = new List<(int, int, IInputSource)>
+            {
+                (0, 0, positive),
+                (0, 1, negative),
+            };
+
+            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
+            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
+            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
+
+            var values = outputPerLayer[0].BlendShapeValues.Span;
+            for (int k = 0; k < values.Length; k++)
+            {
+                Assert.AreEqual(0f, values[k], 1e-6f,
+                    $"Σv = -0.5 は 0 にクランプされること (k={k})");
+            }
+        }
+
+        [Test]
+        public void Aggregate_ThreeSourcesTwoLayers_MatchesManualSum()
+        {
+            // 3 source × 2 layer、異なる値で手計算と一致すること（レイヤー間で値が混ざらないこと）。
+            // layer 0: values (0.125, 0.25, 0.0625) → 0.4375
+            // layer 1: values (0.25, 0.125, 0.25)  → 0.625
             const int blendShapeCount = 2;
             var profile = BuildProfile(layerCount: 2);
 
-            var l0s0 = new FixedValueSource("l0s0", blendShapeCount, value: 0.5f);
-            var l0s1 = new FixedValueSource("l0s1", blendShapeCount, value: 1.0f);
-            var l0s2 = new FixedValueSource("l0s2", blendShapeCount, value: 0.25f);
+            var l0s0 = new FixedValueSource("l0s0", blendShapeCount, value: 0.125f);
+            var l0s1 = new FixedValueSource("l0s1", blendShapeCount, value: 0.25f);
+            var l0s2 = new FixedValueSource("l0s2", blendShapeCount, value: 0.0625f);
             var l1s0 = new FixedValueSource("l1s0", blendShapeCount, value: 0.25f);
-            var l1s1 = new FixedValueSource("l1s1", blendShapeCount, value: 0.5f);
-            var l1s2 = new FixedValueSource("l1s2", blendShapeCount, value: 1.0f);
+            var l1s1 = new FixedValueSource("l1s1", blendShapeCount, value: 0.125f);
+            var l1s2 = new FixedValueSource("l1s2", blendShapeCount, value: 0.25f);
 
             var bindings = new List<(int, int, IInputSource)>
             {
@@ -185,57 +195,22 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.1f);
-            weightBuffer.SetWeight(0, 1, 0.3f);
-            weightBuffer.SetWeight(0, 2, 0.2f);
-            weightBuffer.SetWeight(1, 0, 0.4f);
-            weightBuffer.SetWeight(1, 1, 0.2f);
-            weightBuffer.SetWeight(1, 2, 0.1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[2];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 
             var l0Values = outputPerLayer[0].BlendShapeValues.Span;
             for (int k = 0; k < l0Values.Length; k++)
             {
-                Assert.AreEqual(0.4f, l0Values[k], 1e-6f,
-                    $"layer0: Σ w·v = 0.4 (k={k})");
+                Assert.AreEqual(0.4375f, l0Values[k], 1e-6f,
+                    $"layer0: Σv = 0.4375 (k={k})");
             }
 
             var l1Values = outputPerLayer[1].BlendShapeValues.Span;
             for (int k = 0; k < l1Values.Length; k++)
             {
-                Assert.AreEqual(0.3f, l1Values[k], 1e-6f,
-                    $"layer1: Σ w·v = 0.3 (k={k})");
-            }
-        }
-
-        [Test]
-        public void Aggregate_ZeroWeights_OutputsZero()
-        {
-            const int blendShapeCount = 2;
-            var profile = BuildProfile(layerCount: 1);
-
-            var s0 = new FixedValueSource("s0", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)> { (0, 0, s0) };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            var values = outputPerLayer[0].BlendShapeValues.Span;
-            for (int k = 0; k < values.Length; k++)
-            {
-                Assert.AreEqual(0f, values[k], 1e-6f,
-                    $"全ての weight=0 のときは output=0 (k={k})");
+                Assert.AreEqual(0.625f, l1Values[k], 1e-6f,
+                    $"layer1: Σv = 0.625 (k={k})");
             }
         }
 
@@ -249,10 +224,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)> { (0, 0, s0) };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
 
             aggregator.Aggregate(deltaTime: 0.016f, outputPerLayer);
@@ -314,12 +286,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)> { (0, 0, partial) };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
 
             // 1 フレーム目
@@ -340,9 +307,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         [Test]
         public void Aggregate_InvalidSource_ContributesZeroWithoutException()
         {
-            // 観測完了条件:
             // 3 source のうち 1 source だけ IsValid=false のとき、残り 2 source の
-            // 加重和のみが出力され、例外が発生しないこと。
+            // 和のみが出力され、例外が発生しないこと。
             const int blendShapeCount = 3;
             var profile = BuildProfile(layerCount: 1);
 
@@ -358,14 +324,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.4f);
-            weightBuffer.SetWeight(0, 1, 1f);    // 無効ソースに何らかの weight が設定されていても
-            weightBuffer.SetWeight(0, 2, 0.2f);  // 寄与ゼロであることを確認する。
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
 
             // 無効ソースが混在していても Aggregate は例外を出してはならない
@@ -373,11 +332,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 
             var values = outputPerLayer[0].BlendShapeValues.Span;
-            // 期待値: 0.4 * 0.5 + 0 * 1 + 0.2 * 0.25 = 0.2 + 0 + 0.05 = 0.25
+            // 期待値: 0.5 + 0 (無効ソース) + 0.25 = 0.75
             for (int k = 0; k < values.Length; k++)
             {
-                Assert.AreEqual(0.25f, values[k], 1e-6f,
-                    $"無効ソース (isValid=false) の寄与は 0、残り 2 source の加重和のみ (k={k})");
+                Assert.AreEqual(0.75f, values[k], 1e-6f,
+                    $"無効ソース (isValid=false) の寄与は 0、残り 2 source の和のみ (k={k})");
             }
         }
 
@@ -392,10 +351,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)>();
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, Math.Max(1, registry.MaxSourcesPerLayer));
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
 
             LogAssert.Expect(LogType.Warning,
@@ -430,13 +386,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-            weightBuffer.SetWeight(0, 1, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
 
             LogAssert.Expect(LogType.Warning,
@@ -473,13 +423,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-            weightBuffer.SetWeight(1, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[2];
 
             LogAssert.Expect(LogType.Warning,
@@ -502,53 +446,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void Aggregate_ValidSourceWithZeroWeight_OutputsZero()
-        {
-            // IsValid=true だが weight=0 のソースは「空レイヤー」ではなく、寄与 0 として扱われる。
-            const int blendShapeCount = 2;
-            var profile = BuildProfile(layerCount: 1);
-
-            var valid = new FixedValueSource("valid", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)> { (0, 0, valid) };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            // weight=0 のまま。IsValid=true だが寄与は 0。
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-
-            for (int frame = 0; frame < 5; frame++)
-            {
-                aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-            }
-
-            var values = outputPerLayer[0].BlendShapeValues.Span;
-            for (int k = 0; k < values.Length; k++)
-            {
-                Assert.AreEqual(0f, values[k], 1e-6f,
-                    $"weight=0 なので出力はゼロ (k={k})");
-            }
-        }
-
-        [Test]
         public void Constructor_NullRegistry_Throws()
         {
-            using var weightBuffer = new LayerInputSourceWeightBuffer(1, 1);
             Assert.Throws<ArgumentNullException>(() =>
-                new LayerInputSourceAggregator(null, weightBuffer, blendShapeCount: 4));
-        }
-
-        [Test]
-        public void Constructor_NullWeightBuffer_Throws()
-        {
-            var profile = BuildProfile(layerCount: 1);
-            var bindings = new List<(int, int, IInputSource)>();
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount: 4, bindings);
-
-            Assert.Throws<ArgumentNullException>(() =>
-                new LayerInputSourceAggregator(registry, null, blendShapeCount: 4));
+                new LayerInputSourceAggregator(null, blendShapeCount: 4));
         }
 
         [Test]
@@ -557,10 +458,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var profile = BuildProfile(layerCount: 1);
             var bindings = new List<(int, int, IInputSource)>();
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount: 0, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(1, 1);
 
             Assert.Throws<ArgumentOutOfRangeException>(() =>
-                new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount: -1));
+                new LayerInputSourceAggregator(registry, blendShapeCount: -1));
         }
 
         // ----- 2 段パイプライン: Aggregator → LayerBlender.Blend 接続 -----
@@ -581,13 +481,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-            weightBuffer.SetWeight(1, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[2];
 
             ReadOnlySpan<int> priorities = new int[] { 42, 7 };
@@ -602,26 +496,18 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void Aggregate_SourceWeightAndLayerWeight_AreAppliedIndependently()
+        public void Aggregate_WithLayerWeight_DoesNotMultiplyLayerWeightIntoPerLayerValues()
         {
-            // source weight は intra-layer の加重和だけに効き、inter-layer weight とは乗算されない。
-            // Aggregator の per-layer 出力は source weight だけで決まり、inter-layer weight は
-            // LayerInput.Weight にそのまま載るだけであること。
+            // per-layer 出力は入力源の値の和だけで決まり、inter-layer weight は
+            // LayerInput.Weight にそのまま載るだけであること（per-layer 値に乗算しない）。
             const int blendShapeCount = 2;
             var profile = BuildProfile(layerCount: 1);
 
-            var src = new FixedValueSource("s0", blendShapeCount, value: 1f);
+            var src = new FixedValueSource("s0", blendShapeCount, value: 0.4f);
             var bindings = new List<(int, int, IInputSource)> { (0, 0, src) };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            // source weight = 0.4。inter-layer weight = 0.5。
-            // 独立適用なので per-layer 出力は 0.4、LayerInput.Weight は 0.5 でなければならない。
-            weightBuffer.SetWeight(0, 0, 0.4f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
             ReadOnlySpan<int> priorities = new int[] { 0 };
             ReadOnlySpan<float> layerWeights = new float[] { 0.5f };
@@ -631,26 +517,25 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var layerValues = outputPerLayer[0].BlendShapeValues.Span;
             for (int k = 0; k < layerValues.Length; k++)
             {
-                // per-layer バッファは source weight のみ適用 (0.4)。inter-layer weight は乗算しない。
+                // per-layer バッファは入力源の値そのもの (0.4)。inter-layer weight は乗算しない。
                 Assert.AreEqual(0.4f, layerValues[k], 1e-6f,
-                    $"source weight のみが per-layer 出力に適用されること (k={k})");
+                    $"per-layer 出力に inter-layer weight が乗算されないこと (k={k})");
             }
             Assert.AreEqual(0.5f, outputPerLayer[0].Weight, 1e-6f,
                 "inter-layer weight は LayerInput.Weight に独立に載ること");
         }
 
         [Test]
-        public void AggregateAndBlend_TwoLayersIndependentWeights_MatchesReferenceLayerBlender()
+        public void AggregateAndBlend_TwoLayersWithLayerWeights_MatchesReferenceLayerBlender()
         {
-            // 観測完了条件: per-layer 集約値が inter-layer blend を経由して最終出力に届くこと。
+            // per-layer 集約値が inter-layer blend を経由して最終出力に届くこと。
             // 既存 LayerBlender の挙動を壊さないこと (参照実装との一致)。
             const int blendShapeCount = 2;
             var profile = BuildProfile(layerCount: 2);
 
-            // layer 0: source weight 1.0 × value 1.0 = 1.0
-            // layer 1: source weight 0.5 × value 1.0 = 0.5
+            // layer 0: value 1.0、layer 1: value 0.5
             var l0s0 = new FixedValueSource("l0s0", blendShapeCount, value: 1f);
-            var l1s0 = new FixedValueSource("l1s0", blendShapeCount, value: 1f);
+            var l1s0 = new FixedValueSource("l1s0", blendShapeCount, value: 0.5f);
             var bindings = new List<(int, int, IInputSource)>
             {
                 (0, 0, l0s0),
@@ -658,13 +543,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-            weightBuffer.SetWeight(1, 0, 0.5f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
 
             // inter-layer: layer 0 が低優先 (基底)、layer 1 が高優先 (上書き)。
             // layer1.Weight=0.5 で lerp(1.0, 0.5, 0.5) = 0.75 を期待。
@@ -695,40 +574,32 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void AggregateAndBlend_SourceWeightDoesNotMultiplyIntoLayerWeight()
+        public void AggregateAndBlend_SingleLayer_AppliesLayerWeightOnlyOnce()
         {
-            // source weight と LayerInput.Weight が乗算されない独立適用を最終出力レベルで検証。
-            // レイヤー 1 本構成なら LayerBlender.Blend は basis として values*weight を clamp01 する
-            // (LayerBlender.cs:85 "output[i] = Clamp01(firstValues[i] * firstWeight)")。
-            //   final = clamp01(perLayer * layerWeight)
-            //         = clamp01((source * sourceWeight) * layerWeight)
-            // もし「source weight が layer weight と乗算」されていれば perLayer に layerWeight が
-            // 既に入ってしまい、最終出力は source * sourceWeight * layerWeight^2 になって過小になる。
+            // レイヤー 1 本構成なら LayerBlender.Blend は basis として values*weight を clamp01 する。
+            //   final = clamp01(perLayer * layerWeight) = clamp01(source * layerWeight)
+            // もし Aggregator 側でも layerWeight を per-layer 値に掛けていれば、
+            // 最終出力は source * layerWeight^2 になって過小になる。
             const int blendShapeCount = 1;
             var profile = BuildProfile(layerCount: 1);
 
-            var src = new FixedValueSource("s0", blendShapeCount, value: 1f);
+            var src = new FixedValueSource("s0", blendShapeCount, value: 0.4f);
             var bindings = new List<(int, int, IInputSource)> { (0, 0, src) };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
 
-            const float sourceWeight = 0.4f;
             const float layerWeight = 0.5f;
-            weightBuffer.SetWeight(0, 0, sourceWeight);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             ReadOnlySpan<int> priorities = new int[] { 0 };
             ReadOnlySpan<float> layerWeights = new float[] { layerWeight };
 
             Span<float> finalOutput = stackalloc float[blendShapeCount];
             aggregator.AggregateAndBlend(deltaTime: 0f, priorities, layerWeights, finalOutput);
 
-            // 期待値: clamp01(1.0 * 0.4) * 0.5 = 0.4 * 0.5 = 0.20
-            // もし乗算されていれば: clamp01(0.4 * 0.5) * 0.5 = 0.2 * 0.5 = 0.10 → 不一致で失敗
+            // 期待値: 0.4 * 0.5 = 0.20
+            // もし二重に掛かっていれば: 0.4 * 0.5 * 0.5 = 0.10 → 不一致で失敗
             Assert.AreEqual(0.20f, finalOutput[0], 1e-6f,
-                "source weight と layer weight は独立適用される (乗算されない)");
+                "layer weight は LayerBlender で 1 回だけ適用される");
         }
 
         [Test]
@@ -748,13 +619,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-            weightBuffer.SetWeight(1, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             ReadOnlySpan<int> priorities = new int[] { 0, 1 };
             ReadOnlySpan<float> layerWeights = new float[] { 1f, 1f };
 
@@ -779,9 +644,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)>();
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, Math.Max(1, registry.MaxSourcesPerLayer));
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
 
             var priorities = new int[] { 0 };           // 長さ 1 < LayerCount=2
             var layerWeights = new float[] { 1f, 1f };
@@ -804,9 +667,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)>();
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, Math.Max(1, registry.MaxSourcesPerLayer));
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
 
             var priorities = new int[] { 0, 1 };
             var layerWeights = new float[] { 1f };      // 長さ 1 < LayerCount=2
@@ -819,527 +680,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
                     new ReadOnlySpan<float>(layerWeights),
                     new Span<LayerBlender.LayerInput>(output));
             });
-        }
-
-        // ----- 診断スナップショット API (TryWriteSnapshot / GetSnapshot) -----
-
-        [Test]
-        public void TryWriteSnapshot_AfterAggregate_ReflectsCurrentWeightsAndValidity()
-        {
-            // 観測完了条件: 直近 Aggregate で反映された weight / isValid が snapshot に現れる。
-            const int blendShapeCount = 2;
-            var profile = BuildProfile(layerCount: 1);
-
-            var valid = new FixedValueSource("osc", blendShapeCount, value: 0.5f);
-            var invalid = new FixedValueSource("lipsync", blendShapeCount, value: 1f, isValid: false);
-
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, valid),
-                (0, 1, invalid),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.4f);
-            weightBuffer.SetWeight(0, 1, 0.3f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            Span<LayerSourceWeightEntry> snapshot = new LayerSourceWeightEntry[8];
-            Assert.IsTrue(
-                aggregator.TryWriteSnapshot(snapshot, out int written),
-                "十分な buffer 長なら TryWriteSnapshot は true を返す");
-            Assert.AreEqual(2, written, "登録されている 2 source 分のエントリが書込まれる");
-
-            Assert.AreEqual(0, snapshot[0].LayerIdx);
-            Assert.AreEqual(InputSourceId.Parse("osc"), snapshot[0].SourceId);
-            Assert.AreEqual(0.4f, snapshot[0].Weight, 1e-6f);
-            Assert.IsTrue(snapshot[0].IsValid, "valid source は IsValid=true を報告する");
-            Assert.IsFalse(snapshot[0].Saturated, "Σw=0.4+0.3=0.7 <= 1 なので Saturated=false");
-
-            Assert.AreEqual(0, snapshot[1].LayerIdx);
-            Assert.AreEqual(InputSourceId.Parse("lipsync"), snapshot[1].SourceId);
-            Assert.AreEqual(0.3f, snapshot[1].Weight, 1e-6f);
-            Assert.IsFalse(snapshot[1].IsValid, "invalid source は IsValid=false を報告する");
-            Assert.IsFalse(snapshot[1].Saturated, "Σw は invalid source を除外した 0.4 < 1 なので Saturated=false");
-        }
-
-        [Test]
-        public void TryWriteSnapshot_ReflectsWeightChangesAcrossFrames()
-        {
-            // 観測完了条件: SetWeight 後の次 Aggregate で snapshot が更新されること。
-            const int blendShapeCount = 1;
-            var profile = BuildProfile(layerCount: 1);
-
-            var src = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)> { (0, 0, src) };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.25f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            Span<LayerSourceWeightEntry> snapshot = new LayerSourceWeightEntry[4];
-            Assert.IsTrue(aggregator.TryWriteSnapshot(snapshot, out int written1));
-            Assert.AreEqual(1, written1);
-            Assert.AreEqual(0.25f, snapshot[0].Weight, 1e-6f);
-
-            // 次フレームで weight を変更し、再 Aggregate 後に snapshot が更新されていること。
-            weightBuffer.SetWeight(0, 0, 0.75f);
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-            Assert.IsTrue(aggregator.TryWriteSnapshot(snapshot, out int written2));
-            Assert.AreEqual(1, written2);
-            Assert.AreEqual(0.75f, snapshot[0].Weight, 1e-6f,
-                "SetWeight → 次 Aggregate の順で snapshot が更新されること");
-        }
-
-        [Test]
-        public void TryWriteSnapshot_WeightSumExceedsOne_MarksAllEntriesSaturated()
-        {
-            // 観測完了条件: Σw > 1 のレイヤーでは、当該レイヤーの全エントリの Saturated=true。
-            const int blendShapeCount = 1;
-            var profile = BuildProfile(layerCount: 2);
-
-            var l0s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var l0s1 = new FixedValueSource("lipsync", blendShapeCount, value: 1f);
-            var l0s2 = new FixedValueSource("input", blendShapeCount, value: 1f);
-            var l1s0 = new FixedValueSource("analog-blendshape", blendShapeCount, value: 1f);
-
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, l0s0),
-                (0, 1, l0s1),
-                (0, 2, l0s2),
-                (1, 0, l1s0),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            // layer 0: Σw = 0.5 + 0.5 + 0.5 = 1.5 → Saturated
-            weightBuffer.SetWeight(0, 0, 0.5f);
-            weightBuffer.SetWeight(0, 1, 0.5f);
-            weightBuffer.SetWeight(0, 2, 0.5f);
-            // layer 1: Σw = 0.5 → not saturated
-            weightBuffer.SetWeight(1, 0, 0.5f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[2];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            Span<LayerSourceWeightEntry> snapshot = new LayerSourceWeightEntry[8];
-            Assert.IsTrue(aggregator.TryWriteSnapshot(snapshot, out int written));
-            Assert.AreEqual(4, written);
-
-            for (int i = 0; i < written; i++)
-            {
-                if (snapshot[i].LayerIdx == 0)
-                {
-                    Assert.IsTrue(snapshot[i].Saturated,
-                        $"layer 0 (Σw=1.5) の全エントリは Saturated=true (i={i})");
-                }
-                else
-                {
-                    Assert.IsFalse(snapshot[i].Saturated,
-                        $"layer 1 (Σw=0.5) のエントリは Saturated=false (i={i})");
-                }
-            }
-        }
-
-        [Test]
-        public void TryWriteSnapshot_BufferTooShort_ReturnsFalseAndWrittenZero()
-        {
-            const int blendShapeCount = 1;
-            var profile = BuildProfile(layerCount: 1);
-
-            var s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var s1 = new FixedValueSource("lipsync", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, s0),
-                (0, 1, s1),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.5f);
-            weightBuffer.SetWeight(0, 1, 0.5f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            // buffer 長 1 < 書込予定 2 なので false + written=0。
-            Span<LayerSourceWeightEntry> tooShort = new LayerSourceWeightEntry[1];
-            bool result = aggregator.TryWriteSnapshot(tooShort, out int written);
-            Assert.IsFalse(result);
-            Assert.AreEqual(0, written);
-        }
-
-        [Test]
-        public void GetSnapshot_ReturnsListMatchingTryWriteSnapshot()
-        {
-            // 観測完了条件: GetSnapshot の内容が TryWriteSnapshot と一致すること。
-            const int blendShapeCount = 1;
-            var profile = BuildProfile(layerCount: 2);
-
-            var l0s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var l0s1 = new FixedValueSource("lipsync", blendShapeCount, value: 0.5f);
-            var l1s0 = new FixedValueSource("analog-blendshape", blendShapeCount, value: 0.25f);
-
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, l0s0),
-                (0, 1, l0s1),
-                (1, 0, l1s0),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.6f);
-            weightBuffer.SetWeight(0, 1, 0.5f);    // Σ = 1.1 → layer 0 Saturated
-            weightBuffer.SetWeight(1, 0, 0.2f);    // layer 1 not saturated
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[2];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            var listSnapshot = aggregator.GetSnapshot();
-            Assert.IsInstanceOf<IReadOnlyList<LayerSourceWeightEntry>>(listSnapshot);
-            Assert.AreEqual(3, listSnapshot.Count, "登録 source 分のエントリ数");
-
-            Span<LayerSourceWeightEntry> spanSnapshot = new LayerSourceWeightEntry[4];
-            Assert.IsTrue(aggregator.TryWriteSnapshot(spanSnapshot, out int written));
-            Assert.AreEqual(3, written);
-
-            for (int i = 0; i < written; i++)
-            {
-                Assert.AreEqual(spanSnapshot[i], listSnapshot[i],
-                    $"TryWriteSnapshot と GetSnapshot の内容が一致すること (i={i})");
-            }
-
-            // layer 0 のエントリは Saturated=true, layer 1 のエントリは false
-            Assert.IsTrue(listSnapshot[0].Saturated);
-            Assert.IsTrue(listSnapshot[1].Saturated);
-            Assert.IsFalse(listSnapshot[2].Saturated);
-        }
-
-        [Test]
-        public void TryWriteSnapshot_SteadyStateCalls_DoNotAllocate()
-        {
-            // 観測完了条件: TryWriteSnapshot が pre-allocated バッファコピーで 0-alloc。
-            const int blendShapeCount = 8;
-            var profile = BuildProfile(layerCount: 2);
-
-            var l0s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var l0s1 = new FixedValueSource("lipsync", blendShapeCount, value: 0.5f);
-            var l1s0 = new FixedValueSource("analog-blendshape", blendShapeCount, value: 0.25f);
-
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, l0s0),
-                (0, 1, l0s1),
-                (1, 0, l1s0),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0.5f);
-            weightBuffer.SetWeight(0, 1, 0.5f);
-            weightBuffer.SetWeight(1, 0, 0.5f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[2];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            var snapshotBuffer = new LayerSourceWeightEntry[8];
-
-            // ウォームアップ (JIT / 初回 Id キャッシュ構築等を排除)
-            for (int i = 0; i < 10; i++)
-            {
-                aggregator.TryWriteSnapshot(snapshotBuffer, out _);
-            }
-
-            // 計測: 多数回呼出しで GC アロケーションが発生しないこと。
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            long before = GC.GetTotalMemory(false);
-
-            for (int i = 0; i < 1000; i++)
-            {
-                aggregator.TryWriteSnapshot(snapshotBuffer, out _);
-            }
-
-            long after = GC.GetTotalMemory(false);
-            long allocated = after - before;
-
-            // GC.GetTotalMemory は厳密ではないが、1000 回呼出しで顕著な増加があれば検出可能。
-            Assert.LessOrEqual(allocated, 0,
-                $"TryWriteSnapshot は 0-alloc であること (差分: {allocated} bytes)");
-        }
-
-        // ----- verbose logging の per-layer per-second レートリミッタ -----
-
-        /// <summary>
-        /// <see cref="LayerInputSourceAggregator.SetVerboseLogging(bool)"/> を true にしたうえで
-        /// 1.0 秒のウィンドウ内に 100 回 <c>Aggregate</c> を回しても、同一レイヤーのログは
-        /// 1 回だけ出力されること。
-        /// 1.0 秒経過後にもう 1 回出力できること。
-        /// </summary>
-        [Test]
-        public void Aggregate_VerboseLogging_RateLimitsTo_OncePerSecondPerLayer()
-        {
-            const int blendShapeCount = 1;
-            var profile = BuildProfile(layerCount: 1);
-
-            var s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)> { (0, 0, s0) };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 0.5f);
-
-            var time = new ManualTimeProvider { UnscaledTimeSeconds = 0.0 };
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount, time);
-
-            // 時刻 0.0 で verbose ON。次回ログ可能時刻は 0.0 にリセットされる。
-            aggregator.SetVerboseLogging(true);
-
-            // 1 回目: 時刻 0.0 でログ 1 回 (layer 0 について)。照合はクラスタグとレイヤー番号のみ。
-            LogAssert.Expect(LogType.Log,
-                new Regex(@"\[LayerInputSourceAggregator\] layer 0"));
-
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-
-            // 1.0 秒以内に 100 回 Aggregate を回す。ログは最初の 1 回だけ。
-            // (時刻は固定 0.0 → 0.99 の範囲で段階的に進め、1.0 を越えないようにする)
-            for (int i = 0; i < 100; i++)
-            {
-                time.UnscaledTimeSeconds = 0.99 * i / 99.0; // 0.0 → 0.99
-                aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-            }
-
-            // 2 回目のログは 1.0 秒後に許可される。
-            LogAssert.Expect(LogType.Log,
-                new Regex(@"\[LayerInputSourceAggregator\] layer 0"));
-
-            time.UnscaledTimeSeconds = 1.0;
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            // さらに直後 (1.0 秒未満) の連続 Aggregate では追加ログは出ない。
-            for (int i = 0; i < 10; i++)
-            {
-                time.UnscaledTimeSeconds = 1.0 + 0.09 * i / 9.0; // 1.0 → 1.09
-                aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-            }
-        }
-
-        /// <summary>
-        /// 複数レイヤー構成で各レイヤーが独立にレート制限されること。
-        /// 1 秒ウィンドウ内は layer 0 / layer 1 がそれぞれ 1 回ずつしかログを出さない。
-        /// </summary>
-        [Test]
-        public void Aggregate_VerboseLogging_RateLimitsIndependentlyPerLayer()
-        {
-            const int blendShapeCount = 1;
-            var profile = BuildProfile(layerCount: 2);
-
-            var l0s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var l1s0 = new FixedValueSource("lipsync", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, l0s0),
-                (1, 0, l1s0),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 0.25f);
-            weightBuffer.SetWeight(1, 0, 0.75f);
-
-            var time = new ManualTimeProvider { UnscaledTimeSeconds = 5.0 };
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount, time);
-            aggregator.SetVerboseLogging(true);
-
-            LogAssert.Expect(LogType.Log,
-                new Regex(@"\[LayerInputSourceAggregator\] layer 0"));
-            LogAssert.Expect(LogType.Log,
-                new Regex(@"\[LayerInputSourceAggregator\] layer 1"));
-
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[2];
-
-            // 1 秒以内の多数回 Aggregate。各レイヤーのログはそれぞれ 1 回のみ。
-            for (int i = 0; i < 50; i++)
-            {
-                time.UnscaledTimeSeconds = 5.0 + 0.99 * i / 49.0;
-                aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-            }
-        }
-
-        /// <summary>
-        /// verbose OFF の間は <c>Aggregate</c> を何度呼んでも診断ログは出ないこと。
-        /// 再度 ON にすると、ON 時刻を起点にレート制限がリセットされ、次回 <c>Aggregate</c> でログが出せる。
-        /// </summary>
-        [Test]
-        public void Aggregate_VerboseLogging_WhenDisabled_DoesNotLog()
-        {
-            const int blendShapeCount = 1;
-            var profile = BuildProfile(layerCount: 1);
-            var s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)> { (0, 0, s0) };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 1f);
-
-            var time = new ManualTimeProvider { UnscaledTimeSeconds = 0.0 };
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount, time);
-
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-
-            // verbose OFF 状態での Aggregate はログ禁止。LogAssert.Expect を記述せず、想定外ログを検知する。
-            for (int i = 0; i < 20; i++)
-            {
-                time.UnscaledTimeSeconds = 0.05 * i;
-                aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-            }
-
-            // ON 後、次の Aggregate でログが出る。
-            time.UnscaledTimeSeconds = 10.0;
-            aggregator.SetVerboseLogging(true);
-            LogAssert.Expect(LogType.Log,
-                new Regex(@"\[LayerInputSourceAggregator\] layer 0"));
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            // OFF に戻すと以降ログは出ない。
-            aggregator.SetVerboseLogging(false);
-            for (int i = 0; i < 20; i++)
-            {
-                time.UnscaledTimeSeconds = 10.0 + 10.0 * i; // 長時間経過させてもログは出ない
-                aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-            }
-        }
-
-        // ----- 診断ログ rate-limiter の長時間安定性 -----
-
-        /// <summary>
-        /// verbose ログを 10 分間 ON にした状態で、想定レート
-        /// (per-layer per-second) 以上のログが出ないことを検証する補助テスト
-        /// (長時間安定性カバレッジ)。
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// <see cref="ManualTimeProvider"/> を 0〜600 秒まで 0.01 秒刻みで前進させ、
-        /// <see cref="LayerInputSourceAggregator.Aggregate(float, System.Span{LayerBlender.LayerInput})"/>
-        /// を 60,001 回呼び出したうえで、per-layer の verbose ログ件数がレートリミッタ契約
-        /// (1 秒 1 回) から長時間でもドリフトしていないことを
-        /// <see cref="UnityEngine.Application.logMessageReceived"/> でカウントして検証する。
-        /// </para>
-        /// <para>
-        /// 想定ログ件数: 秒境界 t = 0, 1, 2, ..., 600 の 601 回分が各レイヤーで出力される。
-        /// それ以上出ていれば「窓が崩れてドリフトしている」、それ未満であれば
-        /// 「ログが抜けている / 時刻比較がずれている」と判定し Fail させる。
-        /// </para>
-        /// <para>
-        /// 時刻は <c>i / stepsPerSecond</c> (double) で算出し、秒境界 i = 0, 100, 200, ...
-        /// でちょうど整数秒になるように整数演算ベースで前進させる。
-        /// </para>
-        /// </remarks>
-        [Test]
-        public void Aggregate_VerboseLogging_10MinuteStability_RespectsRateLimitWithoutDrift()
-        {
-            const int blendShapeCount = 1;
-            const int layerCount = 2;
-            const int stepsPerSecond = 100;
-            const int totalSeconds = 600; // 10 分
-            const int expectedLogsPerLayer = totalSeconds + 1; // t=0,1,...,600 の 601 件
-            long totalSteps = (long)stepsPerSecond * totalSeconds;
-
-            var profile = BuildProfile(layerCount);
-            var l0s0 = new FixedValueSource("osc", blendShapeCount, value: 1f);
-            var l1s0 = new FixedValueSource("lipsync", blendShapeCount, value: 1f);
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, l0s0),
-                (1, 0, l1s0),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 0.5f);
-            weightBuffer.SetWeight(1, 0, 0.5f);
-
-            var time = new ManualTimeProvider { UnscaledTimeSeconds = 0.0 };
-            var aggregator = new LayerInputSourceAggregator(
-                registry, weightBuffer, blendShapeCount, time);
-
-            var layerLogCounts = new int[layerCount];
-            var logPattern = new Regex(@"\[LayerInputSourceAggregator\] layer (\d+): weights=");
-
-            UnityEngine.Application.LogCallback handler = (condition, stackTrace, type) =>
-            {
-                if (type != LogType.Log)
-                {
-                    return;
-                }
-                var match = logPattern.Match(condition);
-                if (!match.Success)
-                {
-                    return;
-                }
-                int idx = int.Parse(match.Groups[1].Value);
-                if ((uint)idx < (uint)layerLogCounts.Length)
-                {
-                    layerLogCounts[idx]++;
-                }
-            };
-
-            UnityEngine.Application.logMessageReceived += handler;
-            try
-            {
-                aggregator.SetVerboseLogging(true);
-                var outputPerLayer = new LayerBlender.LayerInput[layerCount];
-
-                float deltaTime = 1f / stepsPerSecond;
-                for (long i = 0; i <= totalSteps; i++)
-                {
-                    time.UnscaledTimeSeconds = (double)i / stepsPerSecond;
-                    aggregator.Aggregate(deltaTime, outputPerLayer);
-                }
-            }
-            finally
-            {
-                UnityEngine.Application.logMessageReceived -= handler;
-            }
-
-            for (int l = 0; l < layerCount; l++)
-            {
-                Assert.AreEqual(expectedLogsPerLayer, layerLogCounts[l],
-                    $"layer {l}: 10 分間 (60,001 回 Aggregate) の verbose ログ件数が " +
-                    $"想定レートからドリフトした (想定 {expectedLogsPerLayer} 件、実測 {layerLogCounts[l]} 件)");
-            }
         }
 
         // ----- layer ContributeMask の OR 集約 -----
@@ -1396,16 +736,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         {
             var profile = BuildProfile(layerCount: 1);
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount,
-                Math.Max(1, registry.MaxSourcesPerLayer));
-
-            for (int sourceIdx = 0; sourceIdx < registry.GetSourceCountForLayer(0); sourceIdx++)
-            {
-                weightBuffer.SetWeight(0, sourceIdx, 1f);
-            }
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             var outputPerLayer = new LayerBlender.LayerInput[registry.LayerCount];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
             return outputPerLayer;
@@ -1503,7 +834,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             }
         }
 
-        // ----- ILayerSourceValueObserver への pre-weight 値通知 -----
+        // ----- ILayerSourceValueObserver への値通知 -----
 
         /// <summary>観測された source 値をそのまま記録する <see cref="ILayerSourceValueObserver"/>。</summary>
         private sealed class RecordingObserver : ILayerSourceValueObserver
@@ -1582,7 +913,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void Aggregate_WithObserver_ReportsPreWeightValuesPerSource()
+        public void Aggregate_WithObserver_ReportsRawValuesPerSource()
         {
             const int blendShapeCount = 3;
             var profile = BuildProfile(layerCount: 1);
@@ -1596,11 +927,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 0.25f);
-            weightBuffer.SetWeight(0, 1, 0.75f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             var observer = new RecordingObserver();
             aggregator.SetSourceValueObserver(observer);
 
@@ -1636,10 +963,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             var observer = new RecordingObserver();
             aggregator.SetSourceValueObserver(observer);
 
@@ -1666,15 +990,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 0.5f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
 
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 
-            Assert.That(outputPerLayer[0].BlendShapeValues.Span.ToArray(), Is.EqualTo(new[] { 0.25f, 0.5f }));
+            // 入力源 1 本なので値がそのまま出る
+            Assert.That(outputPerLayer[0].BlendShapeValues.Span.ToArray(), Is.EqualTo(new[] { 0.5f, 1f }));
         }
     }
 }

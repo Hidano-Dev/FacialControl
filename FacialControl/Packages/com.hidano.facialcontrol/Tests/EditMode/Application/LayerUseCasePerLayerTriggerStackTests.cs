@@ -76,9 +76,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
 
         private static LayerUseCase CreateUseCase(FacialProfile profile, IInputSource emotionSlot, IInputSource eyeSlot)
         {
-            var additional = new List<(int layerIdx, IInputSource source, float weight)>();
-            if (emotionSlot != null) additional.Add((0, emotionSlot, 1f));
-            if (eyeSlot != null) additional.Add((1, eyeSlot, 1f));
+            var additional = new List<(int layerIdx, IInputSource source)>();
+            if (emotionSlot != null) additional.Add((0, emotionSlot));
+            if (eyeSlot != null) additional.Add((1, eyeSlot));
             return new LayerUseCase(profile, new ExpressionUseCase(profile), BlendShapeNames, additional);
         }
 
@@ -285,7 +285,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             var profile = BuildProfile();
             var source = new TriggerSource(profile);
             using var useCase = CreateUseCase(profile, source, null);
-            useCase.BindLateInputSource(1, "input", source, 1f);
+            useCase.BindLateInputSource(1, "input", source);
 
             source.TriggerOn("eyeclose");
             CollectionAssert.AreEqual(new[] { "eyeclose" }, source.GetActiveExpressionIds(Eye));
@@ -307,12 +307,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             var profile = BuildProfile(smileDuration: 1f);
             var source = new TriggerSource(profile);
             using var useCase = CreateUseCase(profile, null, null);
-            useCase.BindLateInputSource(0, "input", source, 1f);
+            useCase.BindLateInputSource(0, "input", source);
             source.TriggerOn("smile");
             useCase.UpdateWeights(0.5f);
 
             // registry の再登録通知などで同じ入力源が同じスロットへ再バインドされても、遷移は途中から続く。
-            useCase.BindLateInputSource(0, "input", source, 1f);
+            useCase.BindLateInputSource(0, "input", source);
             useCase.UpdateWeights(0.25f);
 
             Assert.AreEqual(0.75f, useCase.GetBlendedOutput()[MouthSmile], 1e-3f);
@@ -444,7 +444,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             var expressionUseCase = new ExpressionUseCase(profile);
             var source = new TriggerSource(profile);
             using var useCase = new LayerUseCase(profile, expressionUseCase, BlendShapeNames,
-                new List<(int layerIdx, IInputSource source, float weight)> { (1, source, 1f) });
+                new List<(int layerIdx, IInputSource source)> { (1, source) });
 
             expressionUseCase.Activate(profile.FindExpressionById("smile").Value);
             useCase.UpdateWeights(0.016f);

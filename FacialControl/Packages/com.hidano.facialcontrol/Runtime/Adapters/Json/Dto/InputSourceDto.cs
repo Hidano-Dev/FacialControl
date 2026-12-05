@@ -16,9 +16,6 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
         /// <summary>入力源 ID（予約 ID または <c>x-</c> プレフィックスの拡張 ID）。</summary>
         public string id;
 
-        /// <summary>ソースウェイト。既定値 1.0。JSON 上で省略されても書込側はこの値を採用する。</summary>
-        public float weight = 1.0f;
-
         /// <summary>
         /// <c>options</c> フィールドの生 JSON サブ文字列。
         /// null / 空のときは対応 DTO のデフォルト値インスタンスを用いる。

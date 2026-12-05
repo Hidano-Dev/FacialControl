@@ -11,7 +11,8 @@ using UnityEngine.UIElements;
 namespace Hidano.FacialControl.RoutingEditor.Graph
 {
     /// <summary>
-    /// レイヤーノード。名前の編集と、接続された入力源ごとのウェイト編集を担う。
+    /// レイヤーノード。名前の編集と、接続された入力源の一覧表示を担う。
+    /// 入力源は常に 1 で足し合わせるため、入力源ごとの重みは持たない。
     /// レイヤー間のふるまい（priority / exclusion / mask）の編集は Composite Output 側へ移設した。
     /// </summary>
     public sealed class LayerNodeView : Node
@@ -19,11 +20,11 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
         public const string NameFieldName = "routing-layer-name";
         public const string InputsHeaderName = "routing-layer-inputs-header";
         public const string InputsHeaderText = "Inputs";
+        public const string InputRowNamePrefix = "routing-layer-input-";
         public const string AutoDeclaredSuffix = "(自動)";
         public const string AutoDeclaredTooltip =
             "binding の対象レイヤー指定により、起動時に自動で宣言される入力源。"
-            + "このレイヤーへ手動で配線すると weight を編集できる。";
-        public const string WeightFieldClassName = "routing-layer-input-weight";
+            + "Profile アセットには宣言が無いため、削除・繋ぎ替えはできない。";
         public const string TypeBadgeName = "routing-layer-type-badge";
         public const string TypeBadgeText = "Layer";
         private static readonly UnityEngine.Color TitleBarColor = new UnityEngine.Color(0.16f, 0.21f, 0.33f, 1f);
@@ -98,7 +99,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
             NameField.RegisterValueChangedCallback(evt => ApplyLayerName(evt.newValue));
             extensionContainer.Add(NameField);
 
-            BuildInputWeightRows();
+            BuildInputRows();
 
             RefreshExpandedState();
             RefreshPorts();
@@ -114,7 +115,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
 
         public Label TypeBadge { get; }
 
-        private void BuildInputWeightRows()
+        private void BuildInputRows()
         {
             IReadOnlyList<LayerInputData> inputs = LayerNodeData.Inputs;
             if (inputs == null || inputs.Count == 0)
@@ -129,44 +130,23 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
 
             for (int i = 0; i < inputs.Count; i++)
             {
-                extensionContainer.Add(CreateInputWeightRow(inputs[i]));
+                extensionContainer.Add(CreateInputRow(inputs[i]));
             }
         }
 
-        private VisualElement CreateInputWeightRow(LayerInputData input)
+        private VisualElement CreateInputRow(LayerInputData input)
         {
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-
-            var label = new Label(input.IsAutoDeclared ? $"{input.Label} {AutoDeclaredSuffix}" : input.Label);
-            label.style.flexGrow = 1f;
-            label.style.marginRight = 6f;
-            row.Add(label);
-
-            var weightField = new FloatField
+            var label = new Label(input.IsAutoDeclared ? $"{input.Label} {AutoDeclaredSuffix}" : input.Label)
             {
-                name = $"routing-layer-weight-{input.CanonicalId}",
-                value = input.Weight,
-                isDelayed = true,
+                name = $"{InputRowNamePrefix}{input.CanonicalId}",
                 userData = input.CanonicalId,
             };
-            weightField.AddToClassList(WeightFieldClassName);
-            weightField.style.width = 60f;
             if (input.IsAutoDeclared)
             {
-                // Profile アセットに宣言が無いので weight は書き込めない。手動で配線すると編集できる。
-                row.tooltip = AutoDeclaredTooltip;
-                weightField.SetEnabled(false);
-            }
-            else
-            {
-                weightField.RegisterValueChangedCallback(evt => ApplyInputWeight(input.CanonicalId, evt.newValue));
+                label.tooltip = AutoDeclaredTooltip;
             }
 
-            row.Add(weightField);
-
-            return row;
+            return label;
         }
 
         private void ApplyLayerName(string layerName)
@@ -184,15 +164,6 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
                 _overrideMask);
 
             title = GetNodeTitle(_layerName, LayerNodeData.LayerIndex);
-        }
-
-        private void ApplyInputWeight(string canonicalId, float weight)
-        {
-            _wiringSerializedMapper.SetWeight(
-                _serializedObject,
-                LayerNodeData.LayerIndex,
-                canonicalId,
-                UnityEngine.Mathf.Clamp01(weight));
         }
 
         private static string GetNodeTitle(string layerName, int layerIndex)

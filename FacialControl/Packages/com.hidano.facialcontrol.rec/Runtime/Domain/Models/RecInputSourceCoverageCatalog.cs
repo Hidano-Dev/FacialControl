@@ -193,16 +193,8 @@ namespace Hidano.FacialControl.Rec.Domain
             {
                 Gated("Hidano.FacialControl.Adapters.Playable.FacialController", "SetLayerWeight", "Hidano.FacialControl.Adapters", "遮断済み LayerUseCase のレイヤー weight 書込 facade。スクリプトと overlay の入口。"),
                 Gated("Hidano.FacialControl.Application.UseCases.LayerUseCase", "SetLayerWeight", "Hidano.FacialControl.Application", "ライブのレイヤー weight 書込入口。遮断中は no-op で、集約後に観測される。"),
-                Gated("Hidano.FacialControl.Adapters.Playable.FacialController", "SetInputSourceWeight", "Hidano.FacialControl.Adapters", "遮断済み LayerUseCase の入力源 weight 書込 facade。"),
-                Gated("Hidano.FacialControl.Application.UseCases.LayerUseCase", "SetInputSourceWeight", "Hidano.FacialControl.Application", "LayerInputSourceWeightBuffer.SetWeight への facade。ライブ書込ゲートで保護される。"),
-                Gated("Hidano.FacialControl.Domain.Services.LayerInputSourceWeightBuffer", "SetWeight", "Hidano.FacialControl.Domain", "入力源 weight のライブ書込入口。in-flight fence で遮断される。"),
-                Gated("Hidano.FacialControl.Adapters.Playable.FacialController", "BeginInputSourceWeightBatch", "Hidano.FacialControl.Adapters", "入力源 weight 一括書込の遮断済み facade。"),
-                Gated("Hidano.FacialControl.Application.UseCases.LayerUseCase", "BeginInputSourceWeightBatch", "Hidano.FacialControl.Application", "LayerInputSourceWeightBuffer.BeginBulk への facade。"),
-                Gated("Hidano.FacialControl.Domain.Services.LayerInputSourceWeightBuffer+BulkScope", "SetWeight", "Hidano.FacialControl.Domain", "保留値を蓄積し、Dispose/CommitBulk でライブゲートを適用する。"),
-                ExcludedWeight("Hidano.FacialControl.Domain.Services.LayerInputSourceWeightBuffer", "SetWeightBypassingLiveGate", "Hidano.FacialControl.Domain", RecWeightWritePathExclusionReason.InjectionPath, "REC 基準値・注入・構造書込の bypass。ライブ呼出しではない。"),
-                ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "TryInjectLayerWeight / TryInjectInputSourceWeight / TrySetBaselineLayerWeight / TrySetBaselineInputSourceWeight / ResetWeightsToDeclared", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.InjectionPath, "IWeightInjectionGate の注入・基準値 surface。注入値は次の消費点で観測される。"),
-                ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "BindLateInputSource", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.StructuralWrite, "宣言由来の構造値。ライブ書込の遮断中に既存 slot を書き換えない。"),
-                ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "UnbindLateInputSource", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.StructuralWrite, "残存 slot の weight を詰める構造書込。新しいライブ値は作らず、後で layer を観測する。"),
+                // 入力源ごとの weight は HID-535 で概念ごと廃止した（入力源は常に 1 で足し合わせる）。書込経路はレイヤー weight のみ。
+                ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "TryInjectLayerWeight / TrySetBaselineLayerWeight / ResetWeightsToDeclared", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.InjectionPath, "IWeightInjectionGate の注入・基準値 surface。注入値は次の消費点で観測される。"),
                 ExcludedWeight("Hidano.FacialControl.Application.UseCases.LayerUseCase", "BuildAggregatorPipeline", "Hidano.FacialControl.Application", RecWeightWritePathExclusionReason.Initialization, "Profile 構築と SetProfile 初期化値。記録セッション外である。")
             }.AsReadOnly();
 

@@ -17,7 +17,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
         private readonly Func<IWeightInjectionGate> _resolveGate;
         // warn-once の照合 key は連結文字列を作らない（未知対象への注入が毎フレーム続いても確保しない）
         private readonly HashSet<string> _warnedLayers = new HashSet<string>(StringComparer.Ordinal);
-        private readonly HashSet<(string Layer, string Slot)> _warnedSlots = new HashSet<(string Layer, string Slot)>();
         private IWeightInjectionGate _gate;
 
         public RecWeightInjector(Func<IWeightInjectionGate> resolveGate)
@@ -48,7 +47,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
         {
             EndInjection();
             _warnedLayers.Clear();
-            _warnedSlots.Clear();
 
             IWeightInjectionGate gate = _resolveGate();
             if (gate == null || !gate.LayerNamesAreUnique || !gate.SuspendLiveWeights())
@@ -69,15 +67,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
                 }
             }
 
-            for (int i = 0; i < state.InputSourceWeightEntries.Count; i++)
-            {
-                InputSourceWeightEntry entry = state.InputSourceWeightEntries[i];
-                if (!gate.TrySetBaselineInputSourceWeight(entry.LayerName, entry.SlotId, entry.Weight))
-                {
-                    WarnUnknownSlot(entry.LayerName, entry.SlotId, isBaseline: true);
-                }
-            }
-
             return true;
         }
 
@@ -86,14 +75,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
             if (layerName == null) throw new ArgumentNullException(nameof(layerName));
             if (_gate == null || _gate.TryInjectLayerWeight(layerName, weight)) return;
             WarnUnknownLayer(layerName, isBaseline: false);
-        }
-
-        public void InjectInputSourceWeight(string layerName, string slotId, float weight)
-        {
-            if (layerName == null) throw new ArgumentNullException(nameof(layerName));
-            if (slotId == null) throw new ArgumentNullException(nameof(slotId));
-            if (_gate == null || _gate.TryInjectInputSourceWeight(layerName, slotId, weight)) return;
-            WarnUnknownSlot(layerName, slotId, isBaseline: false);
         }
 
         public void EndInjection()
@@ -116,18 +97,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
             Debug.LogWarning(isBaseline
                 ? $"Playback skipped weight baseline for '{layerName}' because the target does not exist in the current profile."
                 : $"Playback skipped weight injection for layer '{layerName}' because the layer was not found.");
-        }
-
-        private void WarnUnknownSlot(string layerName, string slotId, bool isBaseline)
-        {
-            if (!_warnedSlots.Add((layerName, slotId)))
-            {
-                return;
-            }
-
-            Debug.LogWarning(isBaseline
-                ? $"Playback skipped weight baseline for '{layerName}/{slotId}' because the target does not exist in the current profile."
-                : $"Playback skipped weight injection for slot '{slotId}' in layer '{layerName}' because the slot was not found.");
         }
     }
 }

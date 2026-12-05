@@ -18,7 +18,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
     /// </summary>
     /// <remarks>
     /// 観測完了条件: 平均フレーム時間が 16.6ms 以内、スパイクが許容範囲に収まること。
-    /// 1 体あたり 1 組の (Registry, WeightBuffer, Aggregator) が
+    /// 1 体あたり 1 組の (Registry, Aggregator) が
     /// <see cref="Adapters.Playable.FacialController"/> 1 インスタンスに対応する
     /// (8.2 で組み立てられるパイプラインと同じ構成)。本テストは
     /// SkinnedMeshRenderer / PlayableGraph などの周辺コストを除き、
@@ -39,7 +39,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         private const double SpikeBudgetMs = FrameBudgetMs * 2.0;
 
         /// <summary>
-        /// 加重和ホットパスを通すための固定値を書込む値提供型フェイク。
+        /// 集約ホットパスを通すための固定値を書込む値提供型フェイク。
         /// GC ゼロかつ計算負荷が ≒ <see cref="BlendShapeCount"/> ループ 1 回分なので、
         /// Aggregator の実コードパスを正しく走らせつつ計測ノイズを最小化できる。
         /// </summary>
@@ -81,7 +81,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         private sealed class CharacterPipeline : IDisposable
         {
             public LayerInputSourceRegistry Registry { get; }
-            public LayerInputSourceWeightBuffer WeightBuffer { get; }
             public LayerInputSourceAggregator Aggregator { get; }
             public int[] Priorities { get; }
             public float[] LayerWeights { get; }
@@ -94,7 +93,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                 {
                     for (int s = 0; s < SourcesPerLayer; s++)
                     {
-                        // ソースごとに少し異なる値を返し、加重和の結果がレイヤー間で
+                        // ソースごとに少し異なる値を返し、合算の結果がレイヤー間で
                         // 同一にならないようにする (CPU 側の分岐予測ノイズも均す)。
                         float value = ((l * SourcesPerLayer + s) % 7) / 6f;
                         bindings.Add((l, s, new FixedValueSource($"src_{l}_{s}", BlendShapeCount, value)));
@@ -102,19 +101,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                 }
 
                 Registry = new LayerInputSourceRegistry(profile, BlendShapeCount, bindings);
-                WeightBuffer = new LayerInputSourceWeightBuffer(
-                    Registry.LayerCount, Registry.MaxSourcesPerLayer);
-
-                // 全 (layer, source) に既定 weight=0.25 を入れて 4 source の加重和を成立させる。
-                for (int l = 0; l < LayerCount; l++)
-                {
-                    for (int s = 0; s < SourcesPerLayer; s++)
-                    {
-                        WeightBuffer.SetWeight(l, s, 0.25f);
-                    }
-                }
-
-                Aggregator = new LayerInputSourceAggregator(Registry, WeightBuffer, BlendShapeCount);
+                Aggregator = new LayerInputSourceAggregator(Registry, BlendShapeCount);
 
                 Priorities = new int[LayerCount];
                 LayerWeights = new float[LayerCount];
@@ -129,7 +116,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             public void Dispose()
             {
                 Registry?.Dispose();
-                WeightBuffer?.Dispose();
             }
         }
 
@@ -155,20 +141,13 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                     pipelines[c] = new CharacterPipeline(profile);
                 }
 
-                // ウォームアップ: JIT / 初回 SwapIfDirty / pending dict プールの初期化を済ませる。
+                // ウォームアップ: JIT 等の初回コストを済ませる。
                 // 計測本体と同じコードパスを通すことが目的なので 3 frame 分回す。
                 for (int frame = 0; frame < 3; frame++)
                 {
                     for (int c = 0; c < pipelines.Length; c++)
                     {
                         var p = pipelines[c];
-                        for (int l = 0; l < LayerCount; l++)
-                        {
-                            for (int s = 0; s < SourcesPerLayer; s++)
-                            {
-                                p.WeightBuffer.SetWeight(l, s, 0.25f);
-                            }
-                        }
                         p.Aggregator.Aggregate(
                             deltaTime: 0.016f,
                             new ReadOnlySpan<int>(p.Priorities),
@@ -193,18 +172,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                     for (int c = 0; c < pipelines.Length; c++)
                     {
                         var p = pipelines[c];
-
-                        // 毎フレーム異なる値を書込んで SwapIfDirty の copy-forward 経路を必ず通す。
-                        // 1 体あたり 12 set / フレーム → 10 体で 120 set / フレーム。
-                        for (int l = 0; l < LayerCount; l++)
-                        {
-                            for (int s = 0; s < SourcesPerLayer; s++)
-                            {
-                                float value = (((frame + l + s) % 5) + 1) * 0.1f; // 0.1〜0.5
-                                p.WeightBuffer.SetWeight(l, s, value);
-                            }
-                        }
-
                         p.Aggregator.Aggregate(
                             deltaTime: 0.016f,
                             new ReadOnlySpan<int>(p.Priorities),

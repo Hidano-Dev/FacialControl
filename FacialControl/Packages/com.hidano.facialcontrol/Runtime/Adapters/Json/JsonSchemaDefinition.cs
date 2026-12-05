@@ -87,7 +87,7 @@ namespace Hidano.FacialControl.Adapters.Json
                 public const string ExclusionMode = "exclusionMode";
 
                 /// <summary>
-                /// 入力源ウェイトエントリの配列（必須フィールド）。
+                /// 入力源宣言の配列（必須フィールド）。
                 /// </summary>
                 public const string InputSources = "inputSources";
             }
@@ -99,9 +99,6 @@ namespace Hidano.FacialControl.Adapters.Json
             {
                 /// <summary>入力源 ID（予約 ID または <c>x-</c> プレフィックス）</summary>
                 public const string Id = "id";
-
-                /// <summary>ソースウェイト（0〜1、省略時 1.0）</summary>
-                public const string Weight = "weight";
 
                 /// <summary>アダプタ固有 options（任意）</summary>
                 public const string Options = "options";
@@ -306,14 +303,14 @@ namespace Hidano.FacialControl.Adapters.Json
     ""rendererPaths"": [""Armature/Body"", ""Face""],
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""input"", ""weight"": 0.5},
-            {""id"": ""osc"", ""weight"": 0.5, ""options"": {""stalenessSeconds"": 1.0}}
+            {""id"": ""input""},
+            {""id"": ""osc"", ""options"": {""stalenessSeconds"": 1.0}}
         ]},
         {""name"": ""lipsync"", ""priority"": 1, ""exclusionMode"": ""blend"", ""inputSources"": [
-            {""id"": ""lipsync"", ""weight"": 1.0}
+            {""id"": ""lipsync""}
         ]},
         {""name"": ""eye"", ""priority"": 2, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""input"", ""weight"": 1.0}
+            {""id"": ""input""}
         ]}
     ],
     ""expressions"": [

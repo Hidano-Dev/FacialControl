@@ -15,8 +15,6 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
     /// </summary>
     public sealed class RoutingGraphView : GraphView
     {
-        private const float DefaultDeclarationWeight = 1f;
-
         // 左上固定の MiniMap (16,16,200,140 → 下端 156) とノード/ダングリングバッジが
         // 重ならないよう、ノード行の開始 Y を MiniMap 下端より下に置く。
         private const float ContentTopMargin = 176f;
@@ -517,19 +515,17 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
 
             // 2. 削除処理。
             //    アダプター配線の繋ぎ替えは「旧エッジ削除＋新エッジ作成」として同一 GraphViewChange で
-            //    報告されるため、削除された配線の weight を canonical id で控え、同一 id の新規エッジへ引き継ぐ。
+            //    報告される。宣言は id だけを持つので、削除してから同一 id を新規に宣言すれば繋ぎ替えになる。
             //    合成エッジ（レイヤー出力 → Composite Output）は削除不可のため、ここには現れない。
-            Dictionary<string, float> removedWeights = null;
             if (graphViewChange.elementsToRemove != null && graphViewChange.elementsToRemove.Count > 0)
             {
-                removedWeights = CaptureRemovedWeights(graphViewChange.elementsToRemove);
                 RemoveDeletedDeclarations(graphViewChange.elementsToRemove);
             }
 
             // 3. 生成処理（アダプター通常ポート＋All ポート展開。合成エッジは除外し再描画へ委ねる）。
             if (graphViewChange.edgesToCreate != null && graphViewChange.edgesToCreate.Count > 0)
             {
-                graphViewChange.edgesToCreate = ConvertCreatedEdges(graphViewChange.edgesToCreate, removedWeights);
+                graphViewChange.edgesToCreate = ConvertCreatedEdges(graphViewChange.edgesToCreate);
             }
 
             // 4. 合成エッジが関与した変更は、ドラッグで生じた一時エッジを破棄しビューと整合させる。
@@ -542,24 +538,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
             return graphViewChange;
         }
 
-        private static Dictionary<string, float> CaptureRemovedWeights(IEnumerable<GraphElement> elementsToRemove)
-        {
-            var map = new Dictionary<string, float>(StringComparer.Ordinal);
-            foreach (GraphElement element in elementsToRemove)
-            {
-                if (element is RoutingEdge routingEdge
-                    && !string.IsNullOrEmpty(routingEdge.EdgeData.CanonicalId))
-                {
-                    map[routingEdge.EdgeData.CanonicalId] = routingEdge.EdgeData.Weight;
-                }
-            }
-
-            return map;
-        }
-
-        private List<Edge> ConvertCreatedEdges(
-            IEnumerable<Edge> edgesToCreate,
-            Dictionary<string, float> removedWeights)
+        private List<Edge> ConvertCreatedEdges(IEnumerable<Edge> edgesToCreate)
         {
             var replacementEdges = new List<Edge>();
 
@@ -574,7 +553,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
                 // All ポートからの配線は、当該アダプターの全出力を一括で宣言へ展開する。
                 if (IsAllPort(edge.output))
                 {
-                    ExpandAllPortDeclarations(edge, removedWeights);
+                    ExpandAllPortDeclarations(edge);
                     continue;
                 }
 
@@ -583,22 +562,15 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
                     continue;
                 }
 
-                float weight = DefaultDeclarationWeight;
-                if (removedWeights != null && removedWeights.TryGetValue(canonicalId, out float carriedWeight))
-                {
-                    weight = carriedWeight;
-                }
-
                 _wiringSerializedMapper.AddDeclaration(
                     _serializedObject,
                     layerNode.LayerNodeData.LayerIndex,
-                    canonicalId,
-                    weight);
+                    canonicalId);
 
                 replacementEdges.Add(new RoutingEdge(
                     edge.output,
                     edge.input,
-                    new WiringEdgeData(layerNode.LayerNodeData.LayerIndex, canonicalId, weight)));
+                    new WiringEdgeData(layerNode.LayerNodeData.LayerIndex, canonicalId)));
             }
 
             return replacementEdges;
@@ -608,7 +580,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
         /// All ポートからレイヤーへの 1 本の配線を、当該アダプターの全出力（canonical id）の宣言追加へ展開する。
         /// 線そのものは残さず、各 canonical id の通常配線として rebuild で描画される。
         /// </summary>
-        private void ExpandAllPortDeclarations(Edge edge, Dictionary<string, float> removedWeights)
+        private void ExpandAllPortDeclarations(Edge edge)
         {
             if (edge.output?.node is not AdapterNodeView adapterNode
                 || edge.input?.node is not LayerNodeView layerNode)
@@ -626,13 +598,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
                     continue;
                 }
 
-                float weight = DefaultDeclarationWeight;
-                if (removedWeights != null && removedWeights.TryGetValue(canonicalId, out float carriedWeight))
-                {
-                    weight = carriedWeight;
-                }
-
-                _wiringSerializedMapper.AddDeclaration(_serializedObject, layerIndex, canonicalId, weight);
+                _wiringSerializedMapper.AddDeclaration(_serializedObject, layerIndex, canonicalId);
             }
         }
 

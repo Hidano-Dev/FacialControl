@@ -108,7 +108,6 @@ namespace Hidano.FacialControl.Timeline.Editor
                 }
             }
 
-            int skippedWeightEvents = 0;
             int skippedExpressionEvents = 0;
             for (int i = 0; i < timeline.Events.Count; i++)
             {
@@ -129,18 +128,10 @@ namespace Hidano.FacialControl.Timeline.Editor
                     continue;
                 }
 
-                if (kind == RecEventKind.InputSourceWeightSample)
-                {
-                    // 入力源 weight は Timeline に表現するトラックが無いため Export 対象外（rec-weight-coverage Req 7.7）。
-                    // 無言で捨てないよう件数だけ数え、Export 時に RecToTimelineExporter が 1 回だけ警告する。
-                    skippedWeightEvents++;
-                    continue;
-                }
-
                 if (kind == RecEventKind.ExpressionActivate || kind == RecEventKind.ExpressionDeactivate)
                 {
                     // 系1（ExpressionUseCase / FacialController.Activate 経由の操作）は Timeline に表現するトラックが無いため Export 対象外。
-                    // weight と同じく件数だけ数え、Export 時に 1 回だけ警告する。
+                    // 無言で捨てないよう件数だけ数え、Export 時に 1 回だけ警告する。
                     skippedExpressionEvents++;
                     continue;
                 }
@@ -182,7 +173,6 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             _events = events.ToArray();
             LayerWeightSamples = layerWeights.ToArray();
-            SkippedWeightEventCount = skippedWeightEvents;
             SkippedExpressionEventCount = skippedExpressionEvents;
         }
 
@@ -208,12 +198,6 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// レイヤー weight の記録（基準を t=0 として先頭に置き、続けて <see cref="RecEventKind.LayerWeightSample"/> を記録順に並べる）。
         /// </summary>
         public IReadOnlyList<RecordedLayerWeightSample> LayerWeightSamples { get; }
-
-        /// <summary>
-        /// Export 対象外として読み捨てた時刻付き入力源 weight レコード（<see cref="RecEventKind.InputSourceWeightSample"/>）の件数。
-        /// 入力源 weight の基準エントリはイベント列に含まれないため数えない。
-        /// </summary>
-        public int SkippedWeightEventCount { get; }
 
         /// <summary>
         /// Export 対象外として読み捨てた系1 の時刻付きレコード（<see cref="RecEventKind.ExpressionActivate"/> /

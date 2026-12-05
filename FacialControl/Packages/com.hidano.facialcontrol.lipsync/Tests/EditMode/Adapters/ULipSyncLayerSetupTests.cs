@@ -81,8 +81,8 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
                 },
                 layerInputSources: new[]
                 {
-                    new[] { new InputSourceDeclaration(CaptureSlug, 1f, null) },
-                    new[] { new InputSourceDeclaration("lipsync-overlay:a", 1f, null) },
+                    new[] { new InputSourceDeclaration(CaptureSlug, null) },
+                    new[] { new InputSourceDeclaration("lipsync-overlay:a", null) },
                 });
 
             ULipSyncLayerSetup.Layer[] layers = ULipSyncLayerSetup.FromProfile(profile);

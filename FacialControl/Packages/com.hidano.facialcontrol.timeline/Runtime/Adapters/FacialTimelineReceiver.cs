@@ -565,7 +565,7 @@ namespace Hidano.FacialControl.Timeline.Adapters
         /// </summary>
         public void ReleaseAll()
         {
-            // live の weight を先に戻す（停止中の入力源スロット解放は宣言 weight 側にしか反映されないため）。
+            // live のレイヤー weight を先に戻してから、乗っ取りとレイヤー接続を解放する。
             _layerWeightOverride.End();
             _takeover?.Release();
             _connector?.Disconnect();

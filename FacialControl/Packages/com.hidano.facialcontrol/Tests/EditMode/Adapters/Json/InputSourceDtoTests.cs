@@ -22,23 +22,26 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         // ================================================================
 
         [Test]
-        public void InputSourceDto_DefaultWeight_IsOne()
+        public void InputSourceDto_FromJson_PopulatesId()
         {
-            var dto = new InputSourceDto();
+            var json = "{\"id\":\"osc\"}";
 
-            Assert.AreEqual(1.0f, dto.weight);
+            var dto = JsonUtility.FromJson<InputSourceDto>(json);
+
+            Assert.IsNotNull(dto);
+            Assert.AreEqual("osc", dto.id);
         }
 
         [Test]
-        public void InputSourceDto_FromJson_PopulatesIdAndWeight()
+        public void InputSourceDto_FromLegacyJsonWithWeight_IgnoresWeightAndPopulatesId()
         {
+            // 旧形式（HID-535 以前）の weight フィールドは未知フィールドとして読み飛ばされる。
             var json = "{\"id\":\"osc\",\"weight\":0.5}";
 
             var dto = JsonUtility.FromJson<InputSourceDto>(json);
 
             Assert.IsNotNull(dto);
             Assert.AreEqual("osc", dto.id);
-            Assert.AreEqual(0.5f, dto.weight);
         }
 
         [Test]
@@ -47,7 +50,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             var src = new InputSourceDto
             {
                 id = "input",
-                weight = 0.75f,
                 optionsJson = "{\"stalenessSeconds\":2.5}"
             };
 
@@ -55,8 +57,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             var dst = JsonUtility.FromJson<InputSourceDto>(json);
 
             Assert.AreEqual(src.id, dst.id);
-            Assert.AreEqual(src.weight, dst.weight);
             Assert.AreEqual(src.optionsJson, dst.optionsJson);
+            StringAssert.DoesNotContain("weight", json, "weight フィールドは出力しない");
         }
 
 #if FACIALCONTROL_HAS_OSC_MODULE

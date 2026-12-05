@@ -78,13 +78,13 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
             var ports = new List<SourcePort>();
             var seenCanonicalIds = new HashSet<string>(StringComparer.Ordinal);
 
-            IEnumerable<(string id, float weight)> sources = multipleInputs.GetDefaultLayerInputSources(layerName);
+            IEnumerable<string> sources = multipleInputs.GetDefaultLayerInputSources(layerName);
             if (sources == null)
             {
                 return ports;
             }
 
-            foreach ((string id, _) in sources)
+            foreach (string id in sources)
             {
                 TryAddPort(binding.Slug, id, seenCanonicalIds, ports);
             }
@@ -113,14 +113,14 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                         BuildEvaluationLayerNames(defaultLayer.DefaultLayerName, allLayerNames);
                     for (int i = 0; i < evaluationLayerNames.Count; i++)
                     {
-                        IEnumerable<(string id, float weight)> sources =
+                        IEnumerable<string> sources =
                             multipleInputs.GetDefaultLayerInputSources(evaluationLayerNames[i]);
                         if (sources == null)
                         {
                             continue;
                         }
 
-                        foreach ((string id, _) in sources)
+                        foreach (string id in sources)
                         {
                             TryAddPort(binding.Slug, id, seenCanonicalIds, ports);
                         }

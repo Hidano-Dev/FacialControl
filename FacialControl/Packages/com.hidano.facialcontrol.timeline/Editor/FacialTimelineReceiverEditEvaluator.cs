@@ -97,7 +97,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         private const string LegacyStateDetailFormat =
             "Layer.inputSources から '{0}' を削除してください。Receiver Inspector の『旧 timeline 宣言を削除』で除去できます。";
         private const string DeclaredValueSinkDetail =
-            "Layer.inputSources の宣言（値 sink）で接続されるため、宣言の weight が優先されます。";
+            "Layer.inputSources の宣言（値 sink）で接続されるため、自動接続は行いません。";
         private const string UnsavedTimelineDetail =
             "TimelineAsset が保存されていないため自動ベイクの対象外です。TimelineAsset を保存すると自動ベイクが有効になります。";
 

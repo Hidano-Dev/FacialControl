@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- 入力源ごとの weight を概念ごと廃止したのに合わせ（入力源は常に 1 で足し合わせる）、入力源 weight の記録・再生をやめた。record kind 13 / 15 は書かず、`RecEventKind` は `LegacyInputSourceWeightSample` / `LegacyBaselineInputSourceWeight` に改名して読み飛ばし専用にした（値 13 / 15 は再利用しない）。kind 13 / 15 を含む既存の `.fcrec` はエラーにせず、そのレコードだけ読み飛ばして読める。formatVersion は 1 のまま。`RecBaselineState` の `InputSourceWeightEntries` / `TryGetInputSourceWeight` と入力源 weight 引数のコンストラクタ、`RecEvent.CreateInputSourceWeightSample` / `CreateBaselineInputSourceWeight`、`IWeightInjectionPort.InjectInputSourceWeight`、`IRecEventVisitor.VisitInputSourceWeightSample`、`RecordingUseCase.OnInputSourceWeightSample` を削除した。レイヤー weight（kind 12 / 14）の記録・再生は変わらない（HID-535）
+
 ### Added
 
 - 録画開始時に、目線ボーン（目線メニューのジョイント名 → Avatar の目線ボーンの順で解決したもの）の Animator のルートからの相対パスを IdDefine（id 種別 `GazeEyeBonePath` = 5、id index 0 = 左目 / 1 = 右目）として記録するようにした。`RecBaselineState.LeftEyeBonePath` / `RightEyeBonePath` で読める（`WithGazeEyeBonePaths` / 9 引数コンストラクタ。`WithBlendShapeNames` はパスを保つ）。timeline の REC Export はこのパスで目線ボーンを解決し、Body が Generic の書き出し環境でも目線を再現できる。formatVersion は 1 のまま。パスを持たない既存の `.fcrec` もそのまま読める（パスは null）。パスを記録した `.fcrec` は、id 種別 5 を知らない以前の REC では読めない（HID-192）

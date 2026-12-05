@@ -16,7 +16,7 @@ namespace Hidano.FacialControl.Domain.Services
     /// <item>入力源 id がいずれかのレイヤーに宣言済みなら何もしない（手動宣言を優先し、同じ id を 2 回合成しない）</item>
     /// <item>対象レイヤー名が未指定（null / 空白）ならプロファイルの先頭レイヤーへ補う</item>
     /// <item>対象レイヤー名がプロファイルに無い、またはレイヤーが 1 つも無い場合は補わず警告を返す</item>
-    /// <item>補う宣言の weight は <see cref="AutoDeclarationWeight"/>、options は未指定</item>
+    /// <item>補う宣言の options は未指定</item>
     /// </list>
     /// </para>
     /// <para>
@@ -25,9 +25,6 @@ namespace Hidano.FacialControl.Domain.Services
     /// </remarks>
     public static class TargetLayerInputSourceResolver
     {
-        /// <summary>自動で補う宣言の weight。</summary>
-        public const float AutoDeclarationWeight = 1f;
-
         /// <summary>
         /// プロファイルのレイヤー宣言に、binding の入力源を補った宣言配列を返す。
         /// </summary>
@@ -80,7 +77,7 @@ namespace Hidano.FacialControl.Domain.Services
                 TargetLayerInputAssignment assignment = assignments[i];
                 result[assignment.LayerIndex] = Append(
                     result[assignment.LayerIndex],
-                    new InputSourceDeclaration(assignment.InputSourceId, AutoDeclarationWeight, null));
+                    new InputSourceDeclaration(assignment.InputSourceId, null));
             }
 
             return result;

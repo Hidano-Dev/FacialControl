@@ -71,7 +71,6 @@ namespace Hidano.FacialControl.RoutingEditor
         {
             Undo.undoRedoPerformed -= HandleUndoRedoPerformed;
             EditorApplication.update -= HandleEditorUpdate;
-            _wiringSerializedMapper.EndContinuousWeight();
         }
 
         public void CreateGUI()

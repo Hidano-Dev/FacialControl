@@ -73,11 +73,9 @@ namespace Hidano.FacialControl.Timeline.Editor
             };
 
             using var registry = new LayerInputSourceRegistry(_profile, _blendShapeNames.Length, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(registry.LayerCount, registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(layerIndex, 0, 1f);
 
             var observer = new RecordingObserver(_blendShapeNames.Length);
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, _blendShapeNames.Length);
+            var aggregator = new LayerInputSourceAggregator(registry, _blendShapeNames.Length);
             aggregator.SetSourceValueObserver(observer);
 
             var layerScratchArray = new LayerBlender.LayerInput[Math.Max(1, registry.LayerCount)];

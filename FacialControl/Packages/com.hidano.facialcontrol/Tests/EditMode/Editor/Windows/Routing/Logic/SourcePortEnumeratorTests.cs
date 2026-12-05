@@ -23,16 +23,16 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
 
         public ExclusionMode DefaultLayerExclusionMode => ExclusionMode.Blend;
 
-        public IEnumerable<(string id, float weight)> GetDefaultLayerInputSources(string layerName)
+        public IEnumerable<string> GetDefaultLayerInputSources(string layerName)
         {
             if (string.Equals(layerName, "overlay", StringComparison.Ordinal))
             {
                 return new[]
                 {
-                    ("overlay:a", 1f),
-                    ("overlay:a", 0.5f),
-                    ("overlay:i", 1f),
-                    ("invalid id", 1f),
+                    "overlay:a",
+                    "overlay:a",
+                    "overlay:i",
+                    "invalid id",
                 };
             }
 
@@ -40,11 +40,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             {
                 return new[]
                 {
-                    ("fx:blink", 1f),
+                    "fx:blink",
                 };
             }
 
-            return Array.Empty<(string id, float weight)>();
+            return Array.Empty<string>();
         }
     }
 
@@ -60,17 +60,17 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
 
         public ExclusionMode DefaultLayerExclusionMode => ExclusionMode.LastWins;
 
-        public IEnumerable<(string id, float weight)> GetDefaultLayerInputSources(string layerName)
+        public IEnumerable<string> GetDefaultLayerInputSources(string layerName)
         {
             if (string.Equals(layerName, "fx", StringComparison.Ordinal))
             {
                 return new[]
                 {
-                    ("fx:smile", 1f),
+                    "fx:smile",
                 };
             }
 
-            return Array.Empty<(string id, float weight)>();
+            return Array.Empty<string>();
         }
     }
 
@@ -184,7 +184,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         }
 
         [Test]
-        public void Enumerate_LegacySingleSourceBinding_ReturnsSingleWeightOnePort()
+        public void Enumerate_LegacySingleSourceBinding_ReturnsSinglePort()
         {
             var enumerator = new SourcePortEnumerator();
             var binding = new LegacyOnlyBindingStub { Slug = "legacy-binding" };

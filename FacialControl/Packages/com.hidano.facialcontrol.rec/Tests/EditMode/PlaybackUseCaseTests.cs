@@ -464,7 +464,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
                 profile,
                 new ExpressionUseCase(profile),
                 new[] { "face", "cheek" },
-                new[] { (0, (IInputSource)triggerSource, 1f) });
+                new[] { (0, (IInputSource)triggerSource) });
         }
 
         private static TestTriggerSource CreateTriggerSource(string sourceId)
@@ -639,7 +639,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             }
 
             public void OnLayerWeightSample(string layerName, float weight) { CurrentObserver?.OnLayerWeightSample(layerName, weight); }
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight) { CurrentObserver?.OnInputSourceWeightSample(layerName, slotId, weight); }
 
             public void PublishTriggerOn(string sourceId, string expressionId)
             {

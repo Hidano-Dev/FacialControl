@@ -31,7 +31,7 @@ REC は次の 5 系統を、入力源の消費点で記録します。
 | アナログ・gaze | 入力源 id と軸ごとの float 値。gaze の Vector2 を含む |
 | 値提供型 | `TryWriteValues` が提供した値、`ContributeMask`、有効状態。BlendShape 等の疎な値は mask の立っている index 順で記録 |
 | 系1 | `ExpressionUseCase` / `FacialController.Activate` 経由の Expression 操作 |
-| weight | レイヤー weight と入力源 weight の変更（kind 12〜15 の基準・時刻付き値） |
+| weight | レイヤー weight の変更（kind 12 / 14 の基準・時刻付き値）。入力源ごとの weight は存在しない（入力源は常に 1 で足し合わせる） |
 
 明示的除外は、入力源分類カタログと同じ次の 8 型です。これらは観測対象のレコードとして扱いません。
 
@@ -52,6 +52,8 @@ REC は次の 5 系統を、入力源の消費点で記録します。
 
 本変更以前の構造で書かれたファイルには読込互換・移行を提供しません。`flags` bit0 がないため拒否され、再収録が必要です。kind 7〜15 の追加やヘッダ flags の変更があっても formatVersion は 1 です。weight 系統のヘッダ `flags` bit1（`WeightBaseline`）も必須です。
 
+kind 13 / 15 は、入力源ごとの weight を廃止する前（HID-535 より前）の形式で書かれていた入力源 weight のレコードです。writer はもう書きません。reader はこれらを含むファイルもエラーにせず、レコードサイズ分（kind 13 は 17 バイト、kind 15 は 9 バイト）読み飛ばし、イベントにも基準にも入れません。値 13 / 15 は他の種別に再利用しません。
+
 | kind | 名称 | 内容 |
 |---:|---|---|
 | 1 | `IdDefine` | source / Expression / レイヤー id と、録画時のホストの BlendShape 名・目線ボーンのパスの定義 |
@@ -63,9 +65,9 @@ REC は次の 5 系統を、入力源の消費点で記録します。
 | 9 / 10 | `ExpressionActivate` / `ExpressionDeactivate` | 系1 の時刻付き操作 |
 | 11 | `BaselineExpression` | 系1 の開始時スナップショット |
 | 12 | `LayerWeightSample` | レイヤー weight の時刻付き値 |
-| 13 | `InputSourceWeightSample` | 入力源 weight の時刻付き値 |
+| 13 | `LegacyInputSourceWeightSample` | 旧形式の入力源 weight の時刻付き値。書かない。読込時は読み飛ばす |
 | 14 | `BaselineLayerWeight` | レイヤー weight の開始時基準 |
-| 15 | `BaselineInputSourceWeight` | 入力源 weight の開始時基準 |
+| 15 | `LegacyBaselineInputSourceWeight` | 旧形式の入力源 weight の開始時基準。書かない。読込時は読み飛ばす |
 | 255 | `Footer` | duration と record count |
 
 値提供型の record は、全 BlendShape の dense 配列ではなく、mask の立った index の値だけを保存する。mask は byte 列の LSB-first の疎な表現で、mask 外の非ゼロ値は記録・再現しません。
@@ -86,7 +88,7 @@ REC は次の 5 系統を、入力源の消費点で記録します。
 
 ## 既知制限
 
-1. 開始時スナップショット方式のため、再生開始後に新規登録された入力源（値提供型・系1・weight のスロットを含む）は遮断対象外です。
+1. 開始時スナップショット方式のため、再生開始後に新規登録された入力源（値提供型・系1を含む）は遮断対象外です。
 2. プロファイル内のレイヤー名は一意であることが前提です。
 3. 値提供型の `ContributeMask` 外に書かれた非ゼロ値は記録・再現されません。
 4. 値提供型の基準捕捉は `StartRecording` の Update 時点の読取です。同一フレームの LateUpdate までに届いた値は t≈0 のイベントになります。
@@ -94,7 +96,7 @@ REC は次の 5 系統を、入力源の消費点で記録します。
 
 ## 構成
 
-`Runtime/` に Domain / Application / Adapters、`Editor/` に Inspector、`Tests/` に EditMode / PlayMode テスト、`Documentation~/` に詳細ドキュメントを配置しています。Timeline への書き出しは `com.hidano.facialcontrol.timeline` の **Tools → FacialControl → Timeline → REC Export** を使用します。トリガー（kind 2 / 3）・アナログ / gaze（kind 4）に加え、値提供型（kind 7 と基準の kind 8。iFacialMocap の BlendShape や UDP LipSync など）も入力源 id ごとの Value トラックとして書き出され、Timeline の再生で REC 再生と同じ値が再現されます。値提供型の BlendShape は、Profile の参照モデルの名前が記録と矛盾しなければ名前で、そうでなければ記録時の index で保存されます。系1（kind 9 / 10）と weight（kind 12〜15）は Timeline に表現するトラックが無いため Export 対象外として読み捨て、時刻付きのレコードがあれば Export 時に種類ごとに 1 回、件数付きの Warning を出します。録画中の系1・weight の変化まで再現したい場合は REC の再生を使ってください。
+`Runtime/` に Domain / Application / Adapters、`Editor/` に Inspector、`Tests/` に EditMode / PlayMode テスト、`Documentation~/` に詳細ドキュメントを配置しています。Timeline への書き出しは `com.hidano.facialcontrol.timeline` の **Tools → FacialControl → Timeline → REC Export** を使用します。トリガー（kind 2 / 3）・アナログ / gaze（kind 4）に加え、値提供型（kind 7 と基準の kind 8。iFacialMocap の BlendShape や UDP LipSync など）も入力源 id ごとの Value トラックとして書き出され、Timeline の再生で REC 再生と同じ値が再現されます。値提供型の BlendShape は、Profile の参照モデルの名前が記録と矛盾しなければ名前で、そうでなければ記録時の index で保存されます。系1（kind 9 / 10）とレイヤー weight（kind 12 / 14）は Timeline に表現するトラックが無いため Export 対象外として読み捨て、時刻付きのレコードがあれば Export 時に種類ごとに 1 回、件数付きの Warning を出します。録画中の系1・weight の変化まで再現したい場合は REC の再生を使ってください。
 
 ## ライセンス
 

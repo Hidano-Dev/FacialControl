@@ -548,7 +548,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
                 {
                     new[]
                     {
-                        new InputSourceDeclaration(Slug, 1f, null)
+                        new InputSourceDeclaration(Slug, null)
                     }
                 });
         }

@@ -24,6 +24,8 @@ namespace Hidano.FacialControl.Tests.PlayMode.Domain
     [MediumTest]
     public class MultiSourceBlendThreeBindingsTests : SizedTestFixture
     {
+        private static readonly float[] LipSyncValues = { 0.1f, 0.2f, 0.3f, 0.6f };
+
         private GameObject _hostGameObject;
 
         [TearDown]
@@ -37,7 +39,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Domain
         }
 
         [Test]
-        public void Aggregate_ThreeAdapterBindingsResolvedBySlug_OutputsWeightedClamp()
+        public void Aggregate_ThreeAdapterBindingsResolvedBySlug_OutputsClampedSum()
         {
             string[] blendShapeNames = { "Blink", "Smile", "A", "I" };
             var profile = CreateProfile();
@@ -51,12 +53,12 @@ namespace Hidano.FacialControl.Tests.PlayMode.Domain
                 new FacialOutputBus(),
                 new ManualTimeProvider(),
                 _hostGameObject,
-                new FakeLipSyncProvider(new[] { 0.4f, 0.8f, 1.0f, 0.6f }));
+                new FakeLipSyncProvider(LipSyncValues));
 
             var bindings = new AdapterBindingBase[]
             {
-                new MockTriggerAdapterBinding(new[] { 0.8f, 0.1f, 0.0f, 1.0f }) { Slug = "mock-trigger" },
-                new MockAnalogAdapterBinding(new[] { 0.2f, 0.4f, 0.6f, 0.8f }) { Slug = "mock-analog" },
+                new MockTriggerAdapterBinding(new[] { 0.3f, 0.1f, 0.0f, 0.5f }) { Slug = "mock-trigger" },
+                new MockAnalogAdapterBinding(new[] { 0.2f, 0.4f, 0.3f, 0.4f }) { Slug = "mock-analog" },
                 new MockLipSyncAdapterBinding { Slug = "lip-sync" },
             };
 
@@ -75,31 +77,22 @@ namespace Hidano.FacialControl.Tests.PlayMode.Domain
                 profile,
                 blendShapeNames.Length,
                 sourceBindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                layerRegistry.LayerCount,
-                layerRegistry.MaxSourcesPerLayer);
-
-            var declarations = profile.LayerInputSources.Span[0];
-            for (int sourceIdx = 0; sourceIdx < declarations.Length; sourceIdx++)
-            {
-                weightBuffer.SetWeight(0, sourceIdx, declarations[sourceIdx].Weight);
-            }
-
             var aggregator = new LayerInputSourceAggregator(
                 layerRegistry,
-                weightBuffer,
                 blendShapeNames.Length);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
 
             aggregator.Aggregate(deltaTime: 0.016f, outputPerLayer);
 
+            // 入力源は常に 1 で足し合わせ、[0,1] にクランプする。
+            // trigger [0.3, 0.1, 0.0, 0.5] + analog [0.2, 0.4, 0.3, 0.4] + lip-sync [0.1, 0.2, 0.3, 0.6]
             var values = outputPerLayer[0].BlendShapeValues.Span;
             Assert.That(values.Length, Is.EqualTo(blendShapeNames.Length));
-            Assert.That(values[0], Is.EqualTo(0.75f).Within(1e-6f));
-            Assert.That(values[1], Is.EqualTo(0.75f).Within(1e-6f));
-            Assert.That(values[2], Is.EqualTo(0.9f).Within(1e-6f));
-            Assert.That(values[3], Is.EqualTo(1.0f).Within(1e-6f),
-                "0.5*1.0 + 0.25*0.8 + 0.75*0.6 = 1.15 must be clamped to 1.0.");
+            Assert.That(values[0], Is.EqualTo(0.6f).Within(1e-5f));
+            Assert.That(values[1], Is.EqualTo(0.7f).Within(1e-5f));
+            Assert.That(values[2], Is.EqualTo(0.6f).Within(1e-5f));
+            Assert.That(values[3], Is.EqualTo(1.0f).Within(1e-5f),
+                "0.5 + 0.4 + 0.6 = 1.5 must be clamped to 1.0.");
 
             Assert.That(sourceBindings[0].source.Type, Is.EqualTo(InputSourceType.ExpressionTrigger));
             Assert.That(sourceBindings[1].source.Type, Is.EqualTo(InputSourceType.ValueProvider));
@@ -116,9 +109,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Domain
             {
                 new[]
                 {
-                    new InputSourceDeclaration("mock-trigger", 0.5f, null),
-                    new InputSourceDeclaration("mock-analog", 0.25f, null),
-                    new InputSourceDeclaration("lip-sync", 0.75f, null),
+                    new InputSourceDeclaration("mock-trigger", null),
+                    new InputSourceDeclaration("mock-analog", null),
+                    new InputSourceDeclaration("lip-sync", null),
                 }
             };
             return new FacialProfile(
@@ -196,7 +189,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Domain
                 var slug = AdapterSlug.Parse(Slug);
                 ctx.InputSourceRegistry.Register(
                     slug,
-                    new FixedValuesInputSource(Slug, InputSourceType.ValueProvider, new[] { 0.4f, 0.8f, 1.0f, 0.6f }));
+                    new FixedValuesInputSource(Slug, InputSourceType.ValueProvider, LipSyncValues));
             }
         }
 

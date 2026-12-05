@@ -419,12 +419,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
                 {
                     (0, 0, source)
                 });
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount,
-                registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 1f);
 
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, meshBlendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, meshBlendShapeCount);
             var outputPerLayer = new LayerBlender.LayerInput[registry.LayerCount];
 
             Assert.DoesNotThrow(() => aggregator.Aggregate(0f, outputPerLayer));

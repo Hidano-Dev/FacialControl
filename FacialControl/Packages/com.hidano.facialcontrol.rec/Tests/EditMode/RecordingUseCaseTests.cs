@@ -142,26 +142,22 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
                 Array.Empty<RecBaselineState.AnalogEntry>(),
                 Array.Empty<RecBaselineState.ValueProviderEntry>(),
                 Array.Empty<string>(),
-                new[] { new LayerWeightEntry("face", 0.5f) },
-                new[] { new InputSourceWeightEntry("face", "input", 0.75f) });
+                new[] { new LayerWeightEntry("face", 0.5f) });
             using var useCase = new RecordingUseCase(bus, clock, sink);
             useCase.StartRecording(baseline);
 
             useCase.OnLayerWeightSample("runtime", 0.25f);
-            useCase.OnInputSourceWeightSample("face", "runtime-input", 0.4f);
+            useCase.OnLayerWeightSample("face", 0.4f);
 
-            Assert.That(sink.AppendedEvents.Count, Is.EqualTo(4));
+            Assert.That(sink.AppendedEvents.Count, Is.EqualTo(3));
             Assert.That(sink.AppendedEvents[0].evt.DefinedIdKind, Is.EqualTo(RecEvent.IdDefinitionKind.Layer));
             Assert.That(sink.AppendedEvents[0].idValue, Is.EqualTo("runtime"));
             Assert.That(sink.AppendedEvents[1].evt.Kind, Is.EqualTo(RecEventKind.LayerWeightSample));
             Assert.That(sink.AppendedEvents[1].evt.LayerIdIndex, Is.EqualTo(1));
             Assert.That(sink.AppendedEvents[1].payload, Is.EqualTo(new[] { 0.25f }));
-            Assert.That(sink.AppendedEvents[2].evt.DefinedIdKind, Is.EqualTo(RecEvent.IdDefinitionKind.Source));
-            Assert.That(sink.AppendedEvents[2].idValue, Is.EqualTo("runtime-input"));
-            Assert.That(sink.AppendedEvents[3].evt.Kind, Is.EqualTo(RecEventKind.InputSourceWeightSample));
-            Assert.That(sink.AppendedEvents[3].evt.LayerIdIndex, Is.EqualTo(0));
-            Assert.That(sink.AppendedEvents[3].evt.SourceIdIndex, Is.EqualTo(2));
-            Assert.That(sink.AppendedEvents[3].payload, Is.EqualTo(new[] { 0.4f }));
+            Assert.That(sink.AppendedEvents[2].evt.Kind, Is.EqualTo(RecEventKind.LayerWeightSample));
+            Assert.That(sink.AppendedEvents[2].evt.LayerIdIndex, Is.EqualTo(0));
+            Assert.That(sink.AppendedEvents[2].payload, Is.EqualTo(new[] { 0.4f }));
         }
 
         [Test]
@@ -501,7 +497,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             }
 
             public void OnLayerWeightSample(string layerName, float weight) { CurrentObserver?.OnLayerWeightSample(layerName, weight); }
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight) { CurrentObserver?.OnInputSourceWeightSample(layerName, slotId, weight); }
 
             public void PublishTriggerOn(string sourceId, string expressionId)
             {

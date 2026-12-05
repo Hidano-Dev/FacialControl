@@ -11,14 +11,13 @@ using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Tests.EditMode.Domain
 {
     /// <summary>
-    // 契約テスト:
-    /// 1 source が weight=1 でその他 source が weight=0 のとき、レイヤー出力が
-    /// その source の値と浮動小数点誤差範囲 (<c>Mathf.Approximately</c> 相当) で一致する。
+    /// 契約テスト:
+    /// 入力源が 1 本だけのレイヤーでは、レイヤー出力がその入力源の値と
+    /// 浮動小数点誤差範囲 (<c>Mathf.Approximately</c> 相当) で一致する。
     /// </summary>
     /// <remarks>
-    //: "When a layer has a mixture of input sources with one source at weight 1
-    /// and all others at weight 0, the Layer Input Source Blending Service shall output
-    /// exactly that source's values (within floating-point tolerance) for that layer."
+    /// 入力源は常に weight 1 で足し合わされる（HID-535 で入力源ごとの weight を廃止）ため、
+    /// 単独の入力源の値が加工されずにそのまま出ることを保証する。
     /// </remarks>
     [TestFixture]
     [SmallTest]
@@ -74,10 +73,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void Aggregate_SingleSourceWeightOne_OutputMatchesSourceValuesExactly(
+        public void Aggregate_SingleSource_OutputMatchesSourceValuesExactly(
             [Values(0f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1.0f)] float representativeValue)
         {
-            // 観測完了条件: 代表値について単一 source weight=1 時に出力が source 値と一致する。
+            // 観測完了条件: 代表値について単一 source の出力が source 値と一致する。
             const int blendShapeCount = 4;
             var profile = BuildSingleLayerProfile();
 
@@ -90,12 +89,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)> { (0, 0, src) };
 
             using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 
@@ -104,13 +98,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             for (int k = 0; k < values.Length; k++)
             {
                 Assert.AreEqual(representativeValue, values[k], Tolerance,
-                    $"weight=1 の単独 source の値がそのまま出力されること " +
+                    $"単独 source の値がそのまま出力されること " +
                     $"(value={representativeValue}, k={k})");
             }
         }
 
         [Test]
-        public void Aggregate_SingleSourceWeightOne_NonUniformValues_MatchPerIndex()
+        public void Aggregate_SingleSource_NonUniformValues_MatchPerIndex()
         {
             // BlendShape ごとに異なる値を持つ source (index パターン) → 出力は index ごとに完全一致。
             // per-index の順序や off-by-one を含む誤りを検出するための代表パターン。
@@ -121,12 +115,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)> { (0, 0, src) };
 
             using var registry = new LayerInputSourceRegistry(profile, pattern.Length, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, pattern.Length);
+            var aggregator = new LayerInputSourceAggregator(registry, pattern.Length);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 
@@ -139,139 +128,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void Aggregate_MultipleSourcesOnlyFirstHasWeightOne_OutputMatchesFirstSource()
+        public void Aggregate_SingleSource_EdgeBoundaryValues_MatchExactly()
         {
-            // 3 source 構成: source 0 weight=1, 他は weight=0 → 出力は source 0 の値と完全一致。
-            // 寄与ゼロである source 1 / source 2 の値が混入しないことを検証する。
-            float[] selectedPattern = { 0.2f, 0.5f, 0.8f };
-            const int blendShapeCount = 3;
-
-            var profile = BuildSingleLayerProfile();
-
-            var selected = new PatternValueSource("osc", selectedPattern);
-            var other1 = new PatternValueSource("lipsync",
-                new[] { 1f, 1f, 1f });                      // 混入すれば 1.0 になってしまう
-            var other2 = new PatternValueSource("analog-blendshape",
-                new[] { 0.9f, 0.9f, 0.9f });                // 混入すれば 0.9 程度に寄与する
-
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, selected),
-                (0, 1, other1),
-                (0, 2, other2),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-            weightBuffer.SetWeight(0, 1, 0f);
-            weightBuffer.SetWeight(0, 2, 0f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            var values = outputPerLayer[0].BlendShapeValues.Span;
-            for (int k = 0; k < blendShapeCount; k++)
-            {
-                Assert.AreEqual(selectedPattern[k], values[k], Tolerance,
-                    $"weight=1 の source の値のみが出力され、weight=0 の他 source は混入しない (k={k})");
-            }
-        }
-
-        [Test]
-        public void Aggregate_MultipleSourcesOnlyMiddleHasWeightOne_OutputMatchesMiddleSource()
-        {
-            // 選択される source が中間 (index 1) のケース。先頭バイアスで「たまたま source 0
-            // が返っているだけ」という誤実装を弾くため、別 index の source 選択でも同じ契約が
-            // 成立することを確認する。
-            float[] selectedPattern = { 0.15f, 0.35f };
-            const int blendShapeCount = 2;
-
-            var profile = BuildSingleLayerProfile();
-
-            var other1 = new PatternValueSource("osc",
-                new[] { 0.77f, 0.77f });
-            var selected = new PatternValueSource("lipsync", selectedPattern);
-            var other2 = new PatternValueSource("analog-blendshape",
-                new[] { 0.88f, 0.88f });
-
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, other1),
-                (0, 1, selected),
-                (0, 2, other2),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0f);
-            weightBuffer.SetWeight(0, 1, 1f);
-            weightBuffer.SetWeight(0, 2, 0f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            var values = outputPerLayer[0].BlendShapeValues.Span;
-            for (int k = 0; k < blendShapeCount; k++)
-            {
-                Assert.AreEqual(selectedPattern[k], values[k], Tolerance,
-                    $"中間 source (index 1) のみ weight=1 → その値と完全一致 (k={k})");
-            }
-        }
-
-        [Test]
-        public void Aggregate_MultipleSourcesOnlyLastHasWeightOne_OutputMatchesLastSource()
-        {
-            // 末尾 source が選択されるケース。ループ終了境界の誤りを検出する。
-            float[] selectedPattern = { 0.123f, 0.456f, 0.789f, 1.0f, 0f };
-            const int blendShapeCount = 5;
-
-            var profile = BuildSingleLayerProfile();
-
-            var other1 = new PatternValueSource("osc",
-                new[] { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f });
-            var other2 = new PatternValueSource("lipsync",
-                new[] { 0.9f, 0.9f, 0.9f, 0.9f, 0.9f });
-            var selected = new PatternValueSource("analog-blendshape", selectedPattern);
-
-            var bindings = new List<(int, int, IInputSource)>
-            {
-                (0, 0, other1),
-                (0, 1, other2),
-                (0, 2, selected),
-            };
-
-            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 0f);
-            weightBuffer.SetWeight(0, 1, 0f);
-            weightBuffer.SetWeight(0, 2, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, blendShapeCount);
-            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
-            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
-
-            var values = outputPerLayer[0].BlendShapeValues.Span;
-            for (int k = 0; k < blendShapeCount; k++)
-            {
-                Assert.AreEqual(selectedPattern[k], values[k], Tolerance,
-                    $"末尾 source (index 2) のみ weight=1 → その値と完全一致 (k={k})");
-            }
-        }
-
-        [Test]
-        public void Aggregate_SingleSourceWeightOne_EdgeBoundaryValues_MatchExactly()
-        {
-            // 境界値 0.0 と 1.0 を含む代表値セット。加重和 = 1.0 * v = v のあと
-            // clamp01 が適用されるが、v は [0, 1] に収まっているため clamp で変化してはならない。
+            // 境界値 0.0 と 1.0 を含む代表値セット。和 = v のあと clamp01 が適用されるが、
+            // v は [0, 1] に収まっているため clamp で変化してはならない。
             float[] pattern = { 0.0f, 1.0f, 0.0f, 1.0f };
             var profile = BuildSingleLayerProfile();
 
@@ -279,12 +139,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             var bindings = new List<(int, int, IInputSource)> { (0, 0, src) };
 
             using var registry = new LayerInputSourceRegistry(profile, pattern.Length, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            weightBuffer.SetWeight(0, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, pattern.Length);
+            var aggregator = new LayerInputSourceAggregator(registry, pattern.Length);
             Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
             aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
 

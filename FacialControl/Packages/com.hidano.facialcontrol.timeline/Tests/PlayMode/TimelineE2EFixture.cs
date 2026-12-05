@@ -149,7 +149,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     exclusionMode = ExclusionMode.LastWins,
                     inputSources = new List<InputSourceDeclarationSerializable>
                     {
-                        new InputSourceDeclarationSerializable { id = RecFixtureWriter.ValueProviderSourceId, weight = 1f },
+                        new InputSourceDeclarationSerializable { id = RecFixtureWriter.ValueProviderSourceId },
                     },
                 });
             }
@@ -283,7 +283,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
                     // InputSystem の analog expression と同じ宣言（Timeline の宣言は書かない）。
-                    new InputSourceDeclarationSerializable { id = "osc:analog-expression", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = "osc:analog-expression" },
                 },
             });
             profileAsset.Layers.Add(new LayerDefinitionSerializable

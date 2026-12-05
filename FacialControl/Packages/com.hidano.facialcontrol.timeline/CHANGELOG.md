@@ -18,6 +18,11 @@ Timeline 再生の手順を「REC → Export → Director にセット → Recei
 - Analog 消費者（core の `AnalogExpressionInputSource` / `AnalogBlendShapeInputSource`）が registry の差し替えに追従するようになった（`IRegistryAttachableAnalogConsumer`）。InputSystem の analog expression 経路は registry へ接続済みになり、Timeline / REC の `Replace` が届く
 - core の AutoExport（`FacialCharacterProfileAutoExporter`）は、内容が同じなら profile.json を書き直さない。Play のたびに `LastWriteTimeUtc` が更新されることはなくなった（タイムスタンプで変更検知している外部ツールのみ影響）
 - Value トラックの `ChannelSubId` を REC の入力源 id（`slug:sub`）そのものとして扱い、その registry エントリを再生中だけ乗っ取るようにした。Timeline 独自の `timeline:{sub}` / `timeline:gaze-{n}` 入力源は登録しない
+- core の入力源ごとの weight 廃止（HID-535）に合わせ、Profile 内容ハッシュ（`FacialTimelineHashCalculator.ComputeProfileContentHash`）から Layer.inputSources の weight を外した。ハッシュ値が変わるため、既存の Bake は一度 `ProfileMismatch` / `BakeStale`（Warning）になり、Edit で自動再ベイクされる。値 sink の自動接続と Edit プレビューは weight を指定せずに接続する
+
+### Removed
+
+- REC Export の入力源 weight（kind 13）の扱いを撤去した（HID-535）。`RecEventSequenceAdapter.SkippedWeightEventCount` と、件数付きの Warning（`... input source weight record(s) ...`）を出す `RecToTimelineExporter.WarnSkippedWeightRecords` を削除した。旧形式の `.fcrec` に残る kind 13 / 15 は REC の読込時に読み飛ばされる
 
 ### Added
 

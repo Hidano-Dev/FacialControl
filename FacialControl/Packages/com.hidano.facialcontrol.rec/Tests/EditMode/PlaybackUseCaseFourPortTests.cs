@@ -55,7 +55,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
-        public void VisitWeightSamples_FivePorts_InjectsBothWeightKinds()
+        public void VisitLayerWeightSample_FivePorts_InjectsLayerWeight()
         {
             var order = new List<string>();
             var weight = new FakeWeightPort(order, "weight", true);
@@ -64,9 +64,8 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
                 new FakePort(order, "valueProvider", true));
 
             useCase.VisitLayerWeightSample("emotion", 0.25f);
-            useCase.VisitInputSourceWeightSample("emotion", "input:osc", 0.75f);
 
-            Assert.That(order, Is.EqualTo(new[] { "weight.layer:emotion:0.25", "weight.source:emotion:input:osc:0.75" }));
+            Assert.That(order, Is.EqualTo(new[] { "weight.layer:emotion:0.25" }));
         }
 
         [Test]
@@ -121,7 +120,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
 
             Assert.That(useCase.StartPlayback(), Is.True);
             useCase.VisitLayerWeightSample("emotion", 0.25f);
-            useCase.VisitInputSourceWeightSample("emotion", "input:osc", 0.75f);
             useCase.StopPlayback();
 
             Assert.That(order, Is.EqualTo(new[]
@@ -353,7 +351,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             public bool TryBeginInjection(RecBaselineState baseline) { _order.Add(_name + ".begin"); return true; }
             public void EndInjection() { _order.Add(_name + ".end"); }
             public void InjectLayerWeight(string layerName, float weight) => _order.Add($"weight.layer:{layerName}:{weight}");
-            public void InjectInputSourceWeight(string layerName, string slotId, float weight) => _order.Add($"weight.source:{layerName}:{slotId}:{weight}");
         }
     }
 }

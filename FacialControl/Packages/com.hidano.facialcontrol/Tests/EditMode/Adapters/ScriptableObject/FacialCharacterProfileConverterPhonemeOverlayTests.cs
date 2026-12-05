@@ -131,7 +131,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                     name = "emotion",
                     priority = 0,
                     exclusionMode = ExclusionMode.LastWins,
-                    inputSources = { new InputSourceDeclarationSerializable { id = "input", weight = 1f } },
+                    inputSources = { new InputSourceDeclarationSerializable { id = "input" } },
                 });
                 so.RendererPaths.Add("Face");
                 AddPhonemeSlots(so);
@@ -210,7 +210,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
             };
             var layerInputSources = new[]
             {
-                new[] { new InputSourceDeclaration("input", 1f, null) },
+                new[] { new InputSourceDeclaration("input", null) },
             };
             var expression = new Expression(
                 "smile",

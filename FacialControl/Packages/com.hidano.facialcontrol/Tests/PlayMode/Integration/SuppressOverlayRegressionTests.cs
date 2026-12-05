@@ -56,9 +56,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
 
             var expressionUseCase = new ExpressionUseCase(profile);
             var triggerSource = new FakeTriggerSource(profile, blendShapeNames);
-            var additional = new List<(int layerIdx, IInputSource source, float weight)>
+            var additional = new List<(int layerIdx, IInputSource source)>
             {
-                (0, triggerSource, 1f),
+                (0, triggerSource),
             };
             using var layerUseCase = new LayerUseCase(profile, expressionUseCase, blendShapeNames, additional);
             expressionUseCase.Activate(profile.FindExpressionById("smile").Value);
@@ -109,9 +109,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
                 expressionUseCase,
                 EmotionLayer);
 
-            var additional = new List<(int layerIdx, IInputSource source, float weight)>
+            var additional = new List<(int layerIdx, IInputSource source)>
             {
-                (1, overlayInputSource, 1f),
+                (1, overlayInputSource),
             };
 
             var layerUseCase = new LayerUseCase(profile, expressionUseCase, blendShapeNames, additional);
@@ -175,8 +175,8 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
                 rendererPaths: null,
                 layerInputSources: new[]
                 {
-                    new[] { new InputSourceDeclaration("input", 1f, null) },
-                    new[] { new InputSourceDeclaration("input:overlay:blink", 1f, null) },
+                    new[] { new InputSourceDeclaration("input", null) },
+                    new[] { new InputSourceDeclaration("input:overlay:blink", null) },
                 },
                 defaultOverlays: new[]
                 {
