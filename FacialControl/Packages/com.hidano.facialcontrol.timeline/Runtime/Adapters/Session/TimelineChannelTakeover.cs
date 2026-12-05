@@ -52,19 +52,19 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
     {
         private const string AttachedAnalogDetail = "registry 購読型の消費者に Timeline の値を反映します。";
         private const string AttachedGazeDetail = "目線の入力を Timeline の値で置き換えます。";
-        private const string AttachedValueProviderDetail = "この入力源の BlendShape 値を Timeline の値で置き換えます。";
+        private const string AttachedValueProviderDetail = "このソースの BlendShape 値を Timeline の値で置き換えます。";
         private const string NotFoundDetail =
-            "この id の入力源が登録されていないため、このチャネルは再生されません。REC したときと同じ AdapterBinding が Profile にあるか確認してください。";
+            "この id のソースが登録されていないため、このチャネルは再生されません。REC したときと同じ AdapterBinding が Profile にあるか確認してください。";
         private const string OccupiedDetail =
-            "他の注入者（REC 再生など）がこの入力源を使用中のため、このチャネルは再生されません。";
+            "他の注入者（REC 再生など）がこのソースを使用中のため、このチャネルは再生されません。";
         private const string AxisCountInvalidDetail = "軸数が 0 のため、このチャネルは再生されません。再 Export してください。";
-        private const string InvalidIdDetail = "ChannelSubId を入力源 id として解釈できないため、このチャネルは再生されません。";
+        private const string InvalidIdDetail = "ChannelSubId をソース id として解釈できないため、このチャネルは再生されません。";
         private const string BlendShapeMismatchDetailFormat =
             "Clip の BlendShape {0} 個のうち {1} 個がこのモデルの BlendShape に対応しないため、その分は再生されません" +
             "（BlendShape 数 {2}）。録画時と同じモデルか確認してください。BlendShape 名を記録した REC から Export し直すと名前で対応付けます。";
 
         private const string NotDeclaredDetail =
-            "この入力源 id は Profile のどのレイヤー（Layer.inputSources）にも宣言されていないため、Timeline の値は合成されません。" +
+            "このソース id は Profile のどのレイヤー（Layer.inputSources）にも宣言されていないため、Timeline の値は合成されません。" +
             "乗っ取りはレイヤーの宣言スロットにだけ届き、実行時に後付け接続されたスロットは置き換わりません（REC 再生も同じ）。" +
             "録画時に値を受けていたレイヤーの inputSources にこの id を宣言してください。";
 
@@ -98,7 +98,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
         /// </summary>
         /// <param name="hostBlendShapeNames">ホストの BlendShape 名列（値提供型 sink の大きさと名前の対応付けに使う）。</param>
         /// <param name="declaredLayerSourceIds">
-        /// Profile の Layer.inputSources に宣言された入力源 id の集合。渡されたとき、宣言の無い値提供型チャネルに
+        /// Profile の Layer.inputSources に宣言されたソース id の集合。渡されたとき、宣言の無い値提供型チャネルに
         /// <see cref="TimelineDiagnosticCode.ValueProviderNotDeclared"/> を出す（null なら判定しない）。
         /// </param>
         public void Attach(

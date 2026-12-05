@@ -107,6 +107,22 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             Assert.That(details.Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionRowSuppressedFieldName), Is.Not.Null);
         }
 
+        [Test]
+        public void CreateInspectorGUI_LayerSourceNotOfferedByAnyBinding_ShowsSourcesDropdownWithWarning()
+        {
+            // HID-536: レイヤーのソース欄は候補から選ぶだけ。候補にない既存値は警告で知らせる。
+            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so.Layers[0].inputSources.Add(new InputSourceDeclarationSerializable { id = "ghost" });
+
+            VisualElement root = BuildInspectorRoot();
+
+            Assert.That(root.Q<DropdownField>(FacialCharacterProfileSOInspector.LayerSourcesFieldNamePrefix + 0), Is.Not.Null);
+            var warning = root.Q<HelpBox>(FacialCharacterProfileSOInspector.LayerSourcesWarningNamePrefix + 0);
+            Assert.That(warning, Is.Not.Null);
+            StringAssert.Contains("ghost", warning.text);
+            Assert.That(warning.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+        }
+
         // ルーティングエディタ本体は com.hidano.facialcontrol.routing-editor にあり、
         // core は RoutingEditorLauncher への登録有無でボタンの表示を切り替える。
         [Test]

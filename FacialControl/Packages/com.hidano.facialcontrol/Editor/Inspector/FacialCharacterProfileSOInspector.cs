@@ -106,6 +106,12 @@ namespace Hidano.FacialControl.Editor.Inspector
         public const string ExpressionRowValidationHelpName = "expression-row-validation-help";
         public const string ExpressionRowTransitionDurationFieldName = "expression-row-transition-duration-field";
         public const string ExpressionRowSuppressedFieldName = "expression-row-suppressed-field";
+
+        /// <summary>レイヤーのソース欄の name 接頭辞（末尾にレイヤー index）。</summary>
+        public const string LayerSourcesFieldNamePrefix = "layer-sources-";
+
+        /// <summary>レイヤーのソース欄の警告の name 接頭辞（末尾にレイヤー index）。</summary>
+        public const string LayerSourcesWarningNamePrefix = "layer-sources-warning-";
         public const string ExpressionRowFoldoutName = "expression-row-foldout";
         public const string ExpressionRowDetailsFoldoutName = "expression-row-details-foldout";
         public const string ExpressionRowRemoveButtonName = "expression-row-remove-button";
@@ -653,7 +659,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             // タブ直下に 1 つしかないセクションのため折りたたみは設けず、内容を直接並べる。
             var section = new VisualElement { name = AdapterBindingsFoldoutName };
             section.Add(MakeHelpBox(
-                "入力源（OSC / Input System / ARKit など）の Adapter Binding を登録します。"
+                "レイヤーに値を出すソース（OSC / Input System / ARKit など）の Adapter Binding を登録します。"
                 + "Add ボタンから利用可能な binding を追加し、各 binding は SO 内に直接保存されます。"));
 
             var listView = new AdapterBindingsListView(_adapterBindingsProperty);
@@ -1703,9 +1709,7 @@ namespace Hidano.FacialControl.Editor.Inspector
 
             if (inputSourcesProp != null)
             {
-                var inputSourcesField = new PropertyField(inputSourcesProp, "入力源");
-                inputSourcesField.Bind(serializedObject);
-                card.Add(inputSourcesField);
+                card.Add(BuildLayerSourcesField(layerIndex));
             }
 
             // レイヤー削除
@@ -1718,6 +1722,216 @@ namespace Hidano.FacialControl.Editor.Inspector
             card.Add(removeLayerButton);
 
             return card;
+        }
+
+        /// <summary>
+        /// レイヤーのソース欄 (HID-536)。id を打たせず、Adapter Binding が公開するソースから LayerMask と同じ見せ方の
+        /// メニューで選ぶ（<see cref="LayerSourceCandidates"/>）。候補に無い既存の値は残し、警告を出す。
+        /// </summary>
+        private VisualElement BuildLayerSourcesField(int layerIndex)
+        {
+            var container = new VisualElement();
+            var field = new DropdownField("ソース")
+            {
+                name = LayerSourcesFieldNamePrefix + layerIndex,
+                tooltip = "このレイヤーに値を出すソース（Input System・OSC 受信・リップシンクなど）を、Adapter Binding が公開するものから選びます。"
+                    + " Input System の Overlay 行のように起動時に自動でつながるソースは選ぶ必要がありません。",
+            };
+            var warning = MakeHelpBox(string.Empty, HelpBoxMessageType.Warning);
+            warning.name = LayerSourcesWarningNamePrefix + layerIndex;
+            container.Add(field);
+            container.Add(warning);
+            RefreshLayerSourcesField(field, warning, layerIndex);
+
+            // 既定のドロップダウン (単一選択) は開かず、チェック付きのメニューを開く。
+            field.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button != 0) return;
+                evt.StopImmediatePropagation();
+                ShowLayerSourcesMenu(field, warning, layerIndex);
+            }, TrickleDown.TrickleDown);
+            field.RegisterCallback<NavigationSubmitEvent>(evt =>
+            {
+                evt.StopImmediatePropagation();
+                ShowLayerSourcesMenu(field, warning, layerIndex);
+            }, TrickleDown.TrickleDown);
+
+            // binding の追加・slug 変更・行の編集で候補が変わるので、表示と警告を追従させる。
+            if (_adapterBindingsProperty != null)
+            {
+                container.TrackPropertyValue(_adapterBindingsProperty, _ => RefreshLayerSourcesField(field, warning, layerIndex));
+            }
+            if (_slotsProperty != null)
+            {
+                container.TrackPropertyValue(_slotsProperty, _ => RefreshLayerSourcesField(field, warning, layerIndex));
+            }
+
+            return container;
+        }
+
+        /// <summary>レイヤーのソース欄の候補（<see cref="LayerSourceCandidates.Build"/>）を Profile の現在値から求める。</summary>
+        private IReadOnlyList<string> CollectLayerSourceCandidates()
+        {
+            var profile = target as FacialCharacterProfileSO;
+            return LayerSourceCandidates.Build(
+                profile != null ? profile.AdapterBindings : null,
+                _layerNameChoices,
+                profile != null ? profile.Slots : null);
+        }
+
+        private SerializedProperty GetLayerInputSourcesProperty(int layerIndex)
+        {
+            if (_layersProperty == null || layerIndex < 0 || layerIndex >= _layersProperty.arraySize) return null;
+            return _layersProperty.GetArrayElementAtIndex(layerIndex).FindPropertyRelative("inputSources");
+        }
+
+        private static List<string> ReadDeclaredSourceIds(SerializedProperty inputSourcesProp)
+        {
+            var ids = new List<string>();
+            if (inputSourcesProp == null) return ids;
+            for (int i = 0; i < inputSourcesProp.arraySize; i++)
+            {
+                string id = inputSourcesProp.GetArrayElementAtIndex(i).FindPropertyRelative("id")?.stringValue;
+                if (!string.IsNullOrEmpty(id)) ids.Add(id);
+            }
+            return ids;
+        }
+
+        private void RefreshLayerSourcesField(DropdownField field, HelpBox warning, int layerIndex)
+        {
+            if (field == null || warning == null) return;
+            serializedObject.Update();
+            var inputSourcesProp = GetLayerInputSourcesProperty(layerIndex);
+            if (inputSourcesProp == null) return;
+
+            IReadOnlyList<string> candidates = CollectLayerSourceCandidates();
+            List<string> declared = ReadDeclaredSourceIds(inputSourcesProp);
+            int selectedCandidates = 0;
+            for (int i = 0; i < declared.Count; i++)
+            {
+                if (ContainsOrdinal(candidates, declared[i])) selectedCandidates++;
+            }
+
+            // 候補に無い既存値も選ばれているものとして並べる（Everything は候補を全部選んだときだけ）。
+            field.SetValueWithoutNotify(
+                selectedCandidates == declared.Count
+                    ? FormatMaskSummary(declared, candidates.Count)
+                    : string.Join(", ", declared));
+
+            string message = BuildLayerSourcesWarning(declared, candidates);
+            warning.text = message;
+            warning.style.display = string.IsNullOrEmpty(message) ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        private string BuildLayerSourcesWarning(List<string> declared, IReadOnlyList<string> candidates)
+        {
+            var profile = target as FacialCharacterProfileSO;
+            IReadOnlyList<AdapterBindingBase> bindings = profile != null ? profile.AdapterBindings : null;
+            var lines = new List<string>();
+            for (int i = 0; i < declared.Count; i++)
+            {
+                string id = declared[i];
+                if (ContainsOrdinal(candidates, id)) continue;
+                lines.Add(LayerSourceCandidates.IsAutoDeclared(bindings, id)
+                    ? $"ソース '{id}' は起動時に自動でつながるので、ここで選ぶ必要はありません。"
+                    : $"ソース '{id}' を出す Adapter Binding がありません（slug を変えた場合は選び直してください）。");
+            }
+            return string.Join("\n", lines);
+        }
+
+        private void ShowLayerSourcesMenu(DropdownField field, HelpBox warning, int layerIndex)
+        {
+            serializedObject.Update();
+            var inputSourcesProp = GetLayerInputSourcesProperty(layerIndex);
+            if (inputSourcesProp == null) return;
+
+            IReadOnlyList<string> candidates = CollectLayerSourceCandidates();
+            List<string> declared = ReadDeclaredSourceIds(inputSourcesProp);
+            int onCount = 0;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (declared.Contains(candidates[i])) onCount++;
+            }
+
+            var menu = new GenericMenu();
+            menu.AddItem(new GUIContent("Nothing"), declared.Count == 0,
+                () => ApplyLayerSourcesSelection(field, warning, layerIndex, null));
+            menu.AddItem(new GUIContent("Everything"), candidates.Count > 0 && onCount == candidates.Count,
+                () => ApplyLayerSourcesSelection(field, warning, layerIndex, candidates));
+            if (candidates.Count > 0) menu.AddSeparator(string.Empty);
+            if (candidates.Count == 0)
+            {
+                menu.AddDisabledItem(new GUIContent("選べるソースがありません（Adapter Binding を追加してください）"));
+            }
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string id = candidates[i];
+                bool isOn = declared.Contains(id);
+                // '/' はメニューの階層区切りになるので見た目の近い文字に置き換える。
+                menu.AddItem(new GUIContent(id.Replace('/', '∕')), isOn, () =>
+                {
+                    serializedObject.Update();
+                    var p = GetLayerInputSourcesProperty(layerIndex);
+                    if (p == null) return;
+                    SetLayerSourcePresence(p, id, !isOn);
+                    serializedObject.ApplyModifiedProperties();
+                    RefreshLayerSourcesField(field, warning, layerIndex);
+                });
+            }
+
+            var input = field.Q(className: "unity-base-popup-field__input") ?? field;
+            menu.DropDown(input.worldBound);
+        }
+
+        /// <summary>
+        /// Nothing（<paramref name="ids"/> = null）なら全部外し、Everything なら候補を全部入れる。候補に無い既存値は Everything では残す。
+        /// </summary>
+        private void ApplyLayerSourcesSelection(DropdownField field, HelpBox warning, int layerIndex, IReadOnlyList<string> ids)
+        {
+            serializedObject.Update();
+            var p = GetLayerInputSourcesProperty(layerIndex);
+            if (p == null) return;
+            if (ids == null)
+            {
+                p.ClearArray();
+            }
+            else
+            {
+                for (int i = 0; i < ids.Count; i++) SetLayerSourcePresence(p, ids[i], true);
+            }
+            serializedObject.ApplyModifiedProperties();
+            RefreshLayerSourcesField(field, warning, layerIndex);
+        }
+
+        // inputSources に id の宣言を入れる（present=true、末尾に options 無しで追加）／取り除く（false）。重複は作らない。
+        private static void SetLayerSourcePresence(SerializedProperty inputSourcesProp, string id, bool present)
+        {
+            for (int i = inputSourcesProp.arraySize - 1; i >= 0; i--)
+            {
+                var element = inputSourcesProp.GetArrayElementAtIndex(i);
+                if (!string.Equals(element.FindPropertyRelative("id")?.stringValue, id, StringComparison.Ordinal)) continue;
+                if (present) return;
+                inputSourcesProp.DeleteArrayElementAtIndex(i);
+            }
+
+            if (!present) return;
+            int index = inputSourcesProp.arraySize;
+            inputSourcesProp.InsertArrayElementAtIndex(index);
+            var added = inputSourcesProp.GetArrayElementAtIndex(index);
+            var idProp = added.FindPropertyRelative("id");
+            if (idProp != null) idProp.stringValue = id;
+            var optionsProp = added.FindPropertyRelative("optionsJson");
+            if (optionsProp != null) optionsProp.stringValue = string.Empty;
+        }
+
+        private static bool ContainsOrdinal(IReadOnlyList<string> list, string value)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (string.Equals(list[i], value, StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         private static string GetExclusionModeDescription(ExclusionMode mode)

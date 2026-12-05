@@ -198,7 +198,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
             bool wrote = overlaySource.TryWriteValues(output);
 
             Assert.That(wrote, Is.False,
-                "予約音素 slot の OverlayInputSource は静的出力してはならない（差し替えは lipsync-overlay 側が行う）。");
+                "予約音素 slot の OverlayInputSource は静的出力してはならない（差し替えは uLipSync の音素ソース側が行う）。");
         }
 
         private Harness CreateHarness(FacialProfile profile)
@@ -221,7 +221,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
                 EmotionLayer);
 
             var lipSyncSource = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}"),
+                InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, SlotA)),
                 PhonemeA,
                 provider,
                 BlendShapeNames.Length,
@@ -265,7 +265,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
                     new[]
                     {
                         new InputSourceDeclaration($"{OverlayInputSource.ReservedIdPrefix}:{SlotA}", null),
-                        new InputSourceDeclaration($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}", null),
+                        new InputSourceDeclaration(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, SlotA), null),
                     },
                 },
                 defaultOverlays: defaultOverlays,

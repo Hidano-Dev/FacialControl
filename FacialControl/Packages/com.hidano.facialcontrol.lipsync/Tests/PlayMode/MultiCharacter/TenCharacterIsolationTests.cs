@@ -32,8 +32,8 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.MultiCharacter
         // （過去の赤: 0.4 期待に対し 0.32 / 0.2846）。captureDeltaTime で 60 FPS 相当に固定し決定的にする。
         private const float FixedDeltaTimeSeconds = 1f / 60f;
         private const double FrameBudgetMs = 16.6;
-        private const string Slug = "ulipsync";
-        private const string OverlayASlug = "lipsync-overlay:a";
+        private const string Slug = ULipSyncAdapterBinding.DefaultSlug;
+        private const string OverlayASlug = Slug + ":a";
         private const string BlendShapeName = "Mouth_A";
         private const string PhonemeId = "A";
 

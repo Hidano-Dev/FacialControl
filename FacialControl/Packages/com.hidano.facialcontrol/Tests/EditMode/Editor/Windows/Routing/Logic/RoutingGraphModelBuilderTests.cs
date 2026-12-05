@@ -48,8 +48,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 exclusionMode = ExclusionMode.Blend,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "lipsync-overlay:a" },
-                    new InputSourceDeclarationSerializable { id = "lipsync-overlay:i" },
+                    new InputSourceDeclarationSerializable { id = "lipsync:a" },
+                    new InputSourceDeclarationSerializable { id = "lipsync:i" },
                 },
                 layerOverrideMask = new List<string> { "emotion" },
             });
@@ -60,7 +60,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 exclusionMode = ExclusionMode.LastWins,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "ulipsync" },
+                    new InputSourceDeclarationSerializable { id = "lipsync" },
                     new InputSourceDeclarationSerializable { id = "unknown:ghost" },
                 },
             });
@@ -87,12 +87,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "lipsync-overlay:a",
-                    "lipsync-overlay:i",
-                    "lipsync-overlay:u",
-                    "lipsync-overlay:e",
-                    "lipsync-overlay:o",
-                    "ulipsync",
+                    "lipsync:a",
+                    "lipsync:i",
+                    "lipsync:u",
+                    "lipsync:e",
+                    "lipsync:o",
+                    "lipsync",
                 },
                 first.AdapterNodes.SelectMany(node => node.Outputs).Select(output => output.CanonicalId).ToArray());
             CollectionAssert.AreEqual(
@@ -101,16 +101,16 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
 
             // 1 binding = 1 アダプターノードへグルーピングされる。
             Assert.That(first.AdapterNodes.Count, Is.EqualTo(1));
-            Assert.That(first.AdapterNodes[0].BindingSlug, Is.EqualTo("ulipsync"));
-            Assert.That(first.AdapterNodes[0].DisplayName, Is.EqualTo("ulipsync"));
+            Assert.That(first.AdapterNodes[0].BindingSlug, Is.EqualTo("lipsync"));
+            Assert.That(first.AdapterNodes[0].DisplayName, Is.EqualTo("lipsync"));
             Assert.That(first.AdapterNodes[0].SupportsAutoWire, Is.True);
 
             // レイヤーの接続入力源（ポート一覧用）が宣言順で詰まる。
             CollectionAssert.AreEqual(
-                new[] { "lipsync-overlay:a", "lipsync-overlay:i" },
+                new[] { "lipsync:a", "lipsync:i" },
                 first.LayerNodes[0].Inputs.Select(input => input.CanonicalId).ToArray());
             CollectionAssert.AreEqual(
-                new[] { "ulipsync" },
+                new[] { "lipsync" },
                 first.LayerNodes[1].Inputs.Select(input => input.CanonicalId).ToArray());
 
             // OutputNode の各行に ExclusionMode が転記される（priority 昇順: emotion=0, overlay=2）。
@@ -130,8 +130,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 exclusionMode = ExclusionMode.Blend,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
+                    new InputSourceDeclarationSerializable { id = "lipsync:a" },
                     new InputSourceDeclarationSerializable { id = "lipsync-overlay:a" },
-                    new InputSourceDeclarationSerializable { id = "ulipsync:a" },
                 },
             });
             _profile.Layers.Add(new LayerDefinitionSerializable
@@ -141,7 +141,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 exclusionMode = ExclusionMode.Blend,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "ulipsync" },
+                    new InputSourceDeclarationSerializable { id = "lipsync" },
                     new InputSourceDeclarationSerializable { id = "unknown:ghost" },
                 },
                 layerOverrideMask = new List<string> { "overlay" },
@@ -167,14 +167,14 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "0:lipsync-overlay:a",
-                    "1:ulipsync",
+                    "0:lipsync:a",
+                    "1:lipsync",
                 },
                 model.Edges.Select(edge => $"{edge.LayerIndex}:{edge.CanonicalId}").ToArray());
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "0:1:ulipsync:a",
+                    "0:1:lipsync-overlay:a",
                     "1:1:unknown:ghost",
                 },
                 model.InvalidEdges.Select(edge => $"{edge.LayerIndex}:{edge.DeclarationIndex}:{edge.Id}").ToArray());

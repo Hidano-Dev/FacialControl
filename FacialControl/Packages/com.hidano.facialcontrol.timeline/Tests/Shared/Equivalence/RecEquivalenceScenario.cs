@@ -189,7 +189,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         }
 
         /// <summary>
-        /// 1 軸の Analog 入力（<c>osc:lt</c>）。実際の記録と同じく、その値を読む消費者（<c>osc:analog-expression</c>。値提供型）の
+        /// 1 軸の Analog 入力（<c>osc:lt</c>）。実際の記録と同じく、その値を読む消費者（<c>osc:analog</c>。値提供型）の
         /// 出力も値提供型のレコードとして同時刻に載せる。
         /// </summary>
         /// <remarks>

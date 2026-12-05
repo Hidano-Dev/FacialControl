@@ -7,7 +7,8 @@
             "exclusionMode": "lastWins",
             "inputSources": [
                 {
-                    "id": "input-system"
+                    "id": "input-system",
+                    "options":{"maxStackDepth":4}
                 },
                 {
                     "id": "input-system:analog-expression"
@@ -20,7 +21,7 @@
             "exclusionMode": "lastWins",
             "inputSources": [
                 {
-                    "id": "input-system:overlay:overlay"
+                    "id": "input-system:overlay:blink"
                 }
             ]
         }
@@ -168,9 +169,7 @@
             "layerOverrideMask": [
                 "emotion"
             ],
-            "suppressedExpressions": [
-                "blink"
-            ],
+            "suppressedExpressions": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -208,29 +207,6 @@
                         }
                     }
                 ]
-            }
-        },
-        {
-            "id": "blink",
-            "name": "Blink",
-            "layer": "overlay",
-            "layerOverrideMask": [],
-            "suppressedExpressions": [],
-            "snapshot": {
-                "transitionDuration": 0.05000000074505806,
-                "transitionCurvePreset": "Linear",
-                "blendShapes": [
-                    {
-                        "rendererPath": "Body",
-                        "name": "まばたき",
-                        "value": 1.0
-                    }
-                ],
-                "bones": [],
-                "rendererPaths": [
-                    "Body"
-                ],
-                "overlays": []
             }
         }
     ],

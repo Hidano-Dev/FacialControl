@@ -2,7 +2,7 @@
     "name": "com.hidano.facialcontrol.lipsync",
     "version": "1.0.0",
     "displayName": "FacialControl uLipSync Adapter",
-    "description": "FacialControl の uLipSync 連携アダプタ。Windows 環境で com.hidano.facialcontrol と com.hidano.ulipsync-asio を橋渡しし、uLipSync の音素解析結果を FacialControl の phoneme overlay (lipsync-overlay:a/i/u/e/o) 入力源へ変換する。",
+    "description": "FacialControl の uLipSync 連携アダプタ。Windows 環境で com.hidano.facialcontrol と com.hidano.ulipsync-asio を橋渡しし、uLipSync の音素解析結果を FacialControl の phoneme overlay ソース（<binding の slug>:a/i/u/e/o。既定は lipsync:a〜o）へ変換する。",
     "unity": "6000.3",
     "license": "MIT",
     "author": {
@@ -36,7 +36,7 @@
     "samples": [
         {
             "displayName": "MicLipSyncDemo",
-            "description": "uLipSync のマイク入力を FacialControl の lipsync 入力ソースへ接続するデモ。Character GameObject には uLipSync 系コンポーネントを事前付与しない構成を示します。",
+            "description": "uLipSync のマイク入力を FacialControl の lipsync ソースへ接続するデモ。Character GameObject には uLipSync 系コンポーネントを事前付与しない構成を示します。",
             "path": "Samples~/MicLipSyncDemo"
         },
         {

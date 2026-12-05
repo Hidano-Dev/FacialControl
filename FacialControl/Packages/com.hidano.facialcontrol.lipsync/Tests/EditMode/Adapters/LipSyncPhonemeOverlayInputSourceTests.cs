@@ -23,7 +23,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
         {
             Assert.That(
                 () => new LipSyncPhonemeOverlayInputSource(
-                    InputSourceId.Parse("lipsync-overlay:a"),
+                    InputSourceId.Parse("lipsync:a"),
                     "A",
                     null,
                     BlendShapeCount),
@@ -36,7 +36,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
             using var provider = CreateProvider(new FakePhonemeWeightSource(), Snapshot("A", 1f, 0f, 0f));
             LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("'Unknown'"));
             var source = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse("lipsync-overlay:unknown"),
+                InputSourceId.Parse("lipsync:unknown"),
                 "Unknown",
                 provider,
                 BlendShapeCount);
@@ -54,7 +54,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
             var weightSource = new FakePhonemeWeightSource();
             using var provider = CreateProvider(weightSource, Snapshot("A", 0.5f, 0.25f, 0f));
             var source = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse("lipsync-overlay:a"),
+                InputSourceId.Parse("lipsync:a"),
                 "A",
                 provider,
                 BlendShapeCount);
@@ -74,7 +74,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
             var weightSource = new FakePhonemeWeightSource();
             using var provider = CreateProvider(weightSource, Snapshot("A", 1f, 0.5f, 0.25f));
             var source = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse("lipsync-overlay:a"),
+                InputSourceId.Parse("lipsync:a"),
                 "A",
                 provider,
                 BlendShapeCount);
@@ -96,7 +96,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
                 Snapshot("A", 1f, 0f, 0.25f),
                 Snapshot("I", 0f, 0.5f, 0f));
             var source = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse("lipsync-overlay:a"),
+                InputSourceId.Parse("lipsync:a"),
                 "A",
                 provider,
                 BlendShapeCount);
@@ -202,7 +202,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
         private static LipSyncPhonemeOverlayInputSource CreateSource(ULipSyncProvider provider)
         {
             return new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse("lipsync-overlay:a"),
+                InputSourceId.Parse("lipsync:a"),
                 "A",
                 provider,
                 BlendShapeCount);

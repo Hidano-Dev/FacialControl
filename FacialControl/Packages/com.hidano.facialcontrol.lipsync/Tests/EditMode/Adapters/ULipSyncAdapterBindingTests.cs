@@ -16,14 +16,14 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
 {
     /// <summary>
     /// <see cref="ULipSyncAdapterBinding"/> の EditMode 単体テスト。
-    /// PlayMode を必要としない振る舞い、すなわち素の slug で登録された入力源と
+    /// PlayMode を必要としない振る舞い、すなわち素の slug で登録されたソースと
     /// phoneme overlay slot の二重書き込み警告検出を検証する。
     /// </summary>
     [TestFixture]
     [SmallTest]
     public sealed class ULipSyncAdapterBindingTests : SizedTestFixture
     {
-        private const string Slug = "ulipsync";
+        private const string Slug = ULipSyncAdapterBinding.DefaultSlug;
         private const string BlendShapeName = "Mouth_A";
 
         private InputSourceRegistry _registry;
@@ -56,7 +56,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
 
             LogAssert.Expect(
                 LogType.Warning,
-                new Regex("ULipSyncAdapterBinding.*ulipsync"));
+                new Regex("ULipSyncAdapterBinding.*'lipsync'"));
 
             bool warned = ULipSyncAdapterBinding.WarnIfLegacyLipSyncSourceAlsoRegistered(
                 in ctx,

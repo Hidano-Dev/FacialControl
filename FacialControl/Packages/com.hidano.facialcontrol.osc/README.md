@@ -13,9 +13,9 @@
 
 | displayName | 既定 slug | 役割 |
 |---|---|---|
-| **OSC Receiver** (`OscReceiverAdapterBinding`) | `osc-receiver` | UDP で受信した BlendShape / Gaze を入力源として登録する |
+| **OSC Receiver** (`OscReceiverAdapterBinding`) | `osc-receiver` | UDP で受信した BlendShape / Gaze をソースとして登録する |
 | **OSC Sender** (`OscSenderAdapterBinding`) | `osc-sender` | 合成後の BlendShape と Gaze を購読し、OSC bundle として複数 endpoint へ送信する |
-| **ARKit / PerfectSync** (`ArKitOscAdapterBinding`) | `arkit-perfectsync` | `/ARKit/{name}` を購読するアナログ入力源（実験的。入力源の登録経路は未接続） |
+| **ARKit / PerfectSync** (`ArKitOscAdapterBinding`) | `arkit-perfectsync` | `/ARKit/{name}` を購読するアナログソース（実験的。ソースの登録経路は未接続） |
 
 一番よく変える受信ポート・送信先は binding 本体に持つ。対応表の更新間隔や staleness など滅多に変えない項目は、任意で割り当てる上級設定アセット（Receiver: **`OscReceiverRuntimeSettingsSO`** / Sender: **`OscSenderRuntimeSettingsSO`**。どちらも `AdapterRuntimeSettingsCollectionSO` の sub-asset）に置く。未割り当てなら既定値で動く。
 
@@ -24,8 +24,8 @@
 1. `FacialCharacterProfileSO` の **Adapter Bindings** で **OSC Receiver** / **OSC Sender** を Add する
 2. Receiver は **受信ポート**（既定 9001。受信は常に全インターフェース）、Sender は **送信先**（既定 `127.0.0.1:9000` の 1 件。複数指定可、宛先ごとに有効 / 無効を選べる）を設定する
    - 上級設定を変えたい場合だけ、**Create → FacialControl → Adapter Runtime Settings Collection** に **Add → OscReceiverRuntimeSettingsSO** / **OscSenderRuntimeSettingsSO** で sub-asset を追加し、binding の **上級設定** に割り当てる
-3. Receiver の **対象レイヤー** で、受信値を足す既存レイヤーを選ぶ（未指定ならプロファイルの先頭レイヤー）。レイヤーの入力源を手で編集する必要はない（起動時の補い方は「受信の動作」）
-4. Gaze は設定不要。gaze の入力源は対応表の gaze チャネルから自動で作られ、受信側 Profile の目線タブの可動範囲（とジョイント名）で目ボーンを動かす（既定値のままでも動く）
+3. Receiver の **対象レイヤー** で、受信値を足す既存レイヤーを選ぶ（未指定ならプロファイルの先頭レイヤー）。レイヤーのソースを手で編集する必要はない（起動時の補い方は「受信の動作」）
+4. Gaze は設定不要。gaze のソースは対応表の gaze チャネルから自動で作られ、受信側 Profile の目線タブの可動範囲（とジョイント名）で目ボーンを動かす（既定値のままでも動く）
 5. Play。**Import Sample** から `OscOutputDemo` / `OscReceiverDemo` を取り込むと、送信側・受信側それぞれの最小 Scene を確認できる
 
 ## アドレス形式
@@ -51,10 +51,10 @@ OSC Receiver / OSC Sender は次の制御アドレスだけを使う。BlendShap
 - **ポート使用中の警告**: listen ポートが使用中なら警告を出す。別のポートへの自動繰り上げはしない（送信側が知らないポートで待ち受ける事故を防ぐため）。占有しているものを止めるか、送信側と受信側のポートを変える
 - 受信スレッドは Unity API を呼ばず、メインスレッドの `Update` でパースと反映を行う
 
-登録する入力源 id: BlendShape は `<slug>`、Gaze は `<slug>:<channelId>`（左右共通）。
+登録するソース id: BlendShape は `<slug>`、Gaze は `<slug>:<channelId>`（左右共通）。
 
-- **レイヤーへの自動宣言**: 起動時に、対象レイヤーの入力源宣言へ `<slug>`（weight 1.0）を補う。補うのはランタイムの解決結果だけで、Profile アセットは書き換えない
-  - `<slug>` がいずれかのレイヤーに手で宣言済みなら何もしない（従来の手動宣言はそのまま動き、同じ入力源を 2 回合成しない）
+- **レイヤーへの自動宣言**: 起動時に、対象レイヤーのソース宣言へ `<slug>`（weight 1.0）を補う。補うのはランタイムの解決結果だけで、Profile アセットは書き換えない
+  - `<slug>` がいずれかのレイヤーに手で宣言済みなら何もしない（従来の手動宣言はそのまま動き、同じソースを 2 回合成しない）
   - 対象レイヤーが未指定ならプロファイルの先頭レイヤーに補う。指定したレイヤーがプロファイルに無い場合は補わず、初期化のたびに警告を出す。受信が起動しなかった（ポート不正等）場合は補わない
   - ルーティングエディタでは、自動で補う配線を半透明の読み取り専用エッジで表示する（ポート不正等で起動しない設定でも表示される）。そのレイヤーへ手で配線すると手動の宣言になり、weight を編集できる
 

@@ -22,8 +22,8 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.HotSwap
     [MediumTest]
     public class DeviceHotSwapTests : SizedTestFixture
     {
-        private const string Slug = "ulipsync";
-        private const string OverlayASlug = "lipsync-overlay:a";
+        private const string Slug = ULipSyncAdapterBinding.DefaultSlug;
+        private const string OverlayASlug = Slug + ":a";
         private const string MicDeviceName = "Unit Test Mic";
         private const string MissingDeviceName = "Missing Mic";
         private const string BlendShapeName = "Mouth_A";

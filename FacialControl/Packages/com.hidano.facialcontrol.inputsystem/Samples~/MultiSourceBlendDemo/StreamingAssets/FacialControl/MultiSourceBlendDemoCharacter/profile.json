@@ -10,7 +10,7 @@
                     "id": "input-system"
                 },
                 {
-                    "id": "input-system:analog-expression"
+                    "id": "input-system:analog"
                 }
             ]
         },
@@ -18,11 +18,7 @@
             "name": "overlay",
             "priority": 1,
             "exclusionMode": "lastWins",
-            "inputSources": [
-                {
-                    "id": "input-system:overlay:overlay"
-                }
-            ]
+            "inputSources": []
         }
     ],
     "slots": [

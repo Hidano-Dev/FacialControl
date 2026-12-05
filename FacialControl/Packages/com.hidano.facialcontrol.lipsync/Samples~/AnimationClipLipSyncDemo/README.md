@@ -13,6 +13,6 @@
 
 ## 構成
 
-- slot `a / i / u / e / o` を宣言し、`overlay` レイヤーに `overlay:{slot}` と `lipsync-overlay:{slot}` を並べた Profile
+- slot `a / i / u / e / o` を宣言し、`overlay` レイヤーに `overlay:{slot}` と `lipsync:{slot}`（uLipSync binding の slug `lipsync` に続く音素ソース）を並べた Profile
 - A / E は BlendShape 形式、I / U / O は AnimationClip 形式。AnimationClip 形式は Clip の終端時刻（`length` が 0 なら先頭）の BlendShape 値だけを初期化時にサンプリングし、時間軸は再生しない
 - Analyzer Profile は同梱しない。未指定のまま再生すると、パッケージ同梱の既定 Profile が `Resources.Load` で使われる

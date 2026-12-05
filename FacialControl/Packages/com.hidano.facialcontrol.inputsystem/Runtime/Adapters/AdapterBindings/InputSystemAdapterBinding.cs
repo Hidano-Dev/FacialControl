@@ -32,7 +32,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
     /// </remarks>
     [Serializable]
     [FacialAdapterBinding(displayName: "Input System")]
-    public sealed class InputSystemAdapterBinding : AdapterBindingBase, IAdapterBindingDeclaredInputs, IGazeChannelConsumer, IGazeSourceProvider, IAnalogExpressionBindingDeclaration
+    public sealed class InputSystemAdapterBinding : AdapterBindingBase, IAdapterBindingDeclaredInputs, IAdapterBindingTargetLayerInputs, IGazeChannelConsumer, IGazeSourceProvider, IAnalogExpressionBindingDeclaration
     {
         [Tooltip("キーアサインを定義する InputActionAsset。Project ウィンドウで作成した .inputactions をここに割り当てる。")]
         [SerializeField]
@@ -59,7 +59,13 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
         // Overlay 経路 (HID-531): 重ね先レイヤーごとの AnalogExpressionInputSource。
         [NonSerialized] private List<AnalogExpressionInputSource> _overlaySinks;
 
-        /// <summary>Overlay モードの入力源 id の接頭辞。<c>&lt;slug&gt;:overlay:&lt;重ね先レイヤー名&gt;</c> で登録する。</summary>
+        // 実際に登録した Overlay ソースと重ね先レイヤー。起動時に重ね先レイヤーへ自動で宣言する (HID-536)。
+        [NonSerialized] private List<TargetLayerInput> _registeredOverlayInputs;
+
+        /// <summary>
+        /// Overlay モードのソース id の接頭辞。<c>&lt;slug&gt;:overlay.&lt;重ね先レイヤー名&gt;</c> で登録し、
+        /// 重ね先レイヤーへ起動時に自動で宣言する（Profile に書かなくてよい）。
+        /// </summary>
         public const string OverlayIdPrefix = "overlay";
 
         /// <summary><see cref="ExpressionBindingEntry.overlayTargetLayer"/> が空のときの重ね先レイヤー名。</summary>
@@ -131,8 +137,8 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
         /// </summary>
         /// <remarks>
         /// trigger sink は常に <c>&lt;slug&gt;</c> primary id で登録される。Analog エントリが 1 件でもあれば
-        /// <c>&lt;slug&gt;:analog-expression</c>、Overlay エントリは重ね先レイヤーごとに
-        /// <c>&lt;slug&gt;:overlay:&lt;重ね先レイヤー名&gt;</c> を公開する。
+        /// <c>&lt;slug&gt;:analog</c>、Overlay エントリは重ね先レイヤーごとに
+        /// <c>&lt;slug&gt;:overlay.&lt;重ね先レイヤー名&gt;</c> を公開する（Overlay は起動時に重ね先レイヤーへ自動で宣言される）。
         /// </remarks>
         public IEnumerable<string> GetDeclaredInputSourceIds()
         {
@@ -152,8 +158,6 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             }
 
             bool hasAnalog = false;
-            var overlayLayers = new List<string>();
-            var seenLayers = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < _expressionBindings.Count; i++)
             {
                 var entry = _expressionBindings[i];
@@ -179,15 +183,6 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                         ids.Add(slug + ":" + GazeSourceIdConvention.ComposeSub(entry.expressionId, GazeSide.Shared));
                     }
                 }
-                else if (entry.bindingMode == BindingMode.Overlay
-                    && !string.IsNullOrWhiteSpace(entry.expressionId))
-                {
-                    string layer = ResolveOverlayTargetLayer(entry);
-                    if (seenLayers.Add(layer))
-                    {
-                        overlayLayers.Add(layer);
-                    }
-                }
             }
 
             if (hasAnalog)
@@ -195,12 +190,71 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                 ids.Add($"{slug}:{AnalogExpressionInputSource.ReservedId}");
             }
 
+            List<string> overlayLayers = CollectOverlayTargetLayers();
             for (int i = 0; i < overlayLayers.Count; i++)
             {
                 ids.Add($"{slug}:{ComposeOverlaySubId(overlayLayers[i])}");
             }
 
             return ids;
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// Overlay 行のソース（<c>&lt;slug&gt;:overlay.&lt;重ね先レイヤー名&gt;</c>）を重ね先レイヤーへ補う。
+        /// ランタイム経路（<paramref name="configured"/> = false）は <see cref="OnStart"/> で実際に登録したものだけを返す。
+        /// </remarks>
+        public IReadOnlyList<TargetLayerInput> GetTargetLayerInputs(bool configured)
+        {
+            if (!configured)
+            {
+                return _registeredOverlayInputs != null
+                    ? _registeredOverlayInputs
+                    : (IReadOnlyList<TargetLayerInput>)Array.Empty<TargetLayerInput>();
+            }
+
+            var inputs = new List<TargetLayerInput>();
+            string slug = Slug;
+            if (string.IsNullOrEmpty(slug))
+            {
+                return inputs;
+            }
+
+            List<string> overlayLayers = CollectOverlayTargetLayers();
+            for (int i = 0; i < overlayLayers.Count; i++)
+            {
+                inputs.Add(new TargetLayerInput(overlayLayers[i], $"{slug}:{ComposeOverlaySubId(overlayLayers[i])}"));
+            }
+
+            return inputs;
+        }
+
+        /// <summary>Expression が選ばれた Overlay 行の重ね先レイヤー名を、重複を除いて行の順に返す。</summary>
+        private List<string> CollectOverlayTargetLayers()
+        {
+            var layers = new List<string>();
+            if (_expressionBindings == null)
+            {
+                return layers;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < _expressionBindings.Count; i++)
+            {
+                var entry = _expressionBindings[i];
+                if (entry != null
+                    && entry.bindingMode == BindingMode.Overlay
+                    && !string.IsNullOrWhiteSpace(entry.expressionId))
+                {
+                    string layer = ResolveOverlayTargetLayer(entry);
+                    if (seen.Add(layer))
+                    {
+                        layers.Add(layer);
+                    }
+                }
+            }
+
+            return layers;
         }
 
         /// <summary>Overlay エントリの重ね先レイヤー名。空なら <see cref="DefaultOverlayTargetLayer"/>。</summary>
@@ -211,10 +265,10 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                 : entry.overlayTargetLayer;
         }
 
-        /// <summary>重ね先レイヤー名から入力源の sub id（<c>overlay:&lt;レイヤー名&gt;</c>）を作る。</summary>
+        /// <summary>重ね先レイヤー名からソースの sub id（<c>overlay.&lt;レイヤー名&gt;</c>）を作る。</summary>
         internal static string ComposeOverlaySubId(string targetLayer)
         {
-            return OverlayIdPrefix + ":" + targetLayer;
+            return OverlayIdPrefix + "." + targetLayer;
         }
 
         /// <inheritdoc />
@@ -331,6 +385,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             _analogExpressionSink = null;
             _triggerSink = null;
             _overlaySinks = null;
+            _registeredOverlayInputs = null;
 
             if (_runtimeActionMap != null)
             {
@@ -591,7 +646,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             }
 
             // 予約 id を slug の sub に組み合わせて registry に登録する。
-            // (例: slug='input', sub='analog-expression' → 'input:analog-expression')
+            // (例: slug='input', sub='analog' → 'input:analog')
             // 対応する SO の _layers[].inputSources[].id は同じキー文字列で宣言されている必要がある。
             if (!InputSourceId.TryParse(AnalogExpressionInputSource.ReservedId, out var sinkId))
             {
@@ -617,7 +672,8 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
 
         // bindingMode == Overlay のエントリで、重ね先レイヤーごとに AnalogExpressionInputSource を 1 個作る (HID-531)。
         // 選んだ Expression に Action の値（応答カーブ適用後）を掛けて出力し、レイヤー weight には触れない。
-        // 入力源は <slug>:overlay:<重ね先レイヤー名> で登録するので、そのレイヤーの inputSources に宣言して配線する。
+        // ソースは <slug>:overlay.<重ね先レイヤー名> で登録し、FacialController が起動時に重ね先レイヤーへ自動で宣言する
+        // (IAdapterBindingTargetLayerInputs。HID-536)。Profile の inputSources に書かなくてよい。
         // 同じレイヤーに複数のエントリを重ねられる（値は足し合わされる）。
         private void BuildOverlaySinks(
             in AdapterBuildContext ctx,
@@ -626,6 +682,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             IReadOnlyList<string> blendShapeNames)
         {
             _overlaySinks = new List<AnalogExpressionInputSource>();
+            _registeredOverlayInputs = new List<TargetLayerInput>();
             if (_expressionBindings == null || _expressionBindings.Count == 0)
             {
                 return;
@@ -693,7 +750,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                 if (!InputSourceId.TryParse(subId, out var sinkId))
                 {
                     Debug.LogWarning(
-                        $"[InputSystemAdapterBinding] Overlay の重ね先レイヤー名 '{layer}' から入力源 id を作れません。skip します。");
+                        $"[InputSystemAdapterBinding] Overlay の重ね先レイヤー名 '{layer}' からソース id を作れません。skip します。");
                     continue;
                 }
 
@@ -708,6 +765,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                 ctx.InputSourceRegistry.Register(slug, subId, sink);
                 sink.AttachRegistry(ctx.InputSourceRegistry, slug);
                 _overlaySinks.Add(sink);
+                _registeredOverlayInputs.Add(new TargetLayerInput(layer, slug.Value + ":" + subId));
             }
         }
 

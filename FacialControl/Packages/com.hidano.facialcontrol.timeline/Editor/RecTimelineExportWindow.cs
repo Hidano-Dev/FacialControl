@@ -285,7 +285,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
         }
 
-        /// <summary>対応表の行の状態表示。入力源は、対応先を宣言している Profile のレイヤーも示す。</summary>
+        /// <summary>対応表の行の状態表示。ソースは、対応先を宣言している Profile のレイヤーも示す。</summary>
         internal static string StatusLabel(RecRemapStatus status, string targetSourceId, FacialProfile profile)
         {
             switch (status)
@@ -309,7 +309,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 case RecRemapStatus.InvalidId:
                     return "id の形式が不正";
                 case RecRemapStatus.MergedTriggers:
-                    return "OK（表情トリガーがほかの入力源とまとまる）";
+                    return "OK（表情トリガーがほかのソースとまとまる）";
                 default:
                     return status.ToString();
             }

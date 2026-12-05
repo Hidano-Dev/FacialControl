@@ -21,31 +21,31 @@ MonoBehaviour:
     - id: overlay:a
       weight: 1
       optionsJson: 
-    - id: lipsync-overlay:a
+    - id: lipsync:a
       weight: 1
       optionsJson: 
     - id: overlay:i
       weight: 1
       optionsJson: 
-    - id: lipsync-overlay:i
+    - id: lipsync:i
       weight: 1
       optionsJson: 
     - id: overlay:u
       weight: 1
       optionsJson: 
-    - id: lipsync-overlay:u
+    - id: lipsync:u
       weight: 1
       optionsJson: 
     - id: overlay:e
       weight: 1
       optionsJson: 
-    - id: lipsync-overlay:e
+    - id: lipsync:e
       weight: 1
       optionsJson: 
     - id: overlay:o
       weight: 1
       optionsJson: 
-    - id: lipsync-overlay:o
+    - id: lipsync:o
       weight: 1
       optionsJson: 
     layerOverrideMask:
@@ -111,7 +111,7 @@ MonoBehaviour:
     - rid: 4448593420807569408
       type: {class: ULipSyncAdapterBinding, ns: Hidano.FacialControl.LipSync.Adapters, asm: Hidano.FacialControl.LipSync}
       data:
-        Slug: ulipsync
+        Slug: lipsync
         _analyzerProfile: {fileID: 0}
         _phonemeEntries:
         - rid: 4448593420807569409

@@ -6,7 +6,7 @@ using Hidano.FacialControl.Domain.Models;
 namespace Hidano.FacialControl.Domain.Services
 {
     /// <summary>
-    /// <see cref="IAdapterBindingTargetLayerInput"/> を実装する binding の入力源を、
+    /// <see cref="IAdapterBindingTargetLayerInput"/> / <see cref="IAdapterBindingTargetLayerInputs"/> を実装する binding のソースを、
     /// プロファイルのレイヤー宣言へ起動時に補った結果を求める静的サービス。
     /// </summary>
     /// <remarks>
@@ -128,44 +128,70 @@ namespace Hidano.FacialControl.Domain.Services
             List<string> warnings)
         {
             var assignments = new List<TargetLayerInputAssignment>();
-            int layerCount = layerNames.Count;
 
             for (int b = 0; b < bindings.Count; b++)
             {
                 AdapterBindingBase binding = bindings[b];
-                if (binding == null || binding.Disabled || !(binding is IAdapterBindingTargetLayerInput target))
+                if (binding == null || binding.Disabled)
                 {
                     continue;
                 }
 
-                string id = useConfiguredId ? target.ConfiguredTargetLayerInputSourceId : target.TargetLayerInputSourceId;
-                if (string.IsNullOrWhiteSpace(id) || declaredIds.Contains(id))
+                if (binding is IAdapterBindingTargetLayerInput target)
                 {
-                    continue;
+                    string id = useConfiguredId ? target.ConfiguredTargetLayerInputSourceId : target.TargetLayerInputSourceId;
+                    TryAssign(layerNames, declaredIds, target.TargetLayerName, id, assignments, warnings);
                 }
 
-                if (layerCount == 0)
+                if (binding is IAdapterBindingTargetLayerInputs multiTarget)
                 {
-                    warnings?.Add(
-                        $"入力源 '{id}' を足すレイヤーがプロファイルに 1 つもないため、自動で宣言しません。");
-                    continue;
-                }
+                    IReadOnlyList<TargetLayerInput> inputs = multiTarget.GetTargetLayerInputs(useConfiguredId);
+                    if (inputs == null)
+                    {
+                        continue;
+                    }
 
-                string layerName = target.TargetLayerName;
-                int layerIndex = string.IsNullOrWhiteSpace(layerName) ? 0 : IndexOfLayer(layerNames, layerName);
-                if (layerIndex < 0)
-                {
-                    warnings?.Add(
-                        $"入力源 '{id}' の対象レイヤー '{layerName}' がプロファイルにないため、自動で宣言しません。"
-                        + " binding の対象レイヤーを既存のレイヤーから選び直してください。");
-                    continue;
+                    for (int i = 0; i < inputs.Count; i++)
+                    {
+                        TryAssign(layerNames, declaredIds, inputs[i].LayerName, inputs[i].InputSourceId, assignments, warnings);
+                    }
                 }
-
-                declaredIds.Add(id);
-                assignments.Add(new TargetLayerInputAssignment(layerIndex, id));
             }
 
             return assignments;
+        }
+
+        private static void TryAssign(
+            IReadOnlyList<string> layerNames,
+            HashSet<string> declaredIds,
+            string layerName,
+            string id,
+            List<TargetLayerInputAssignment> assignments,
+            List<string> warnings)
+        {
+            if (string.IsNullOrWhiteSpace(id) || declaredIds.Contains(id))
+            {
+                return;
+            }
+
+            if (layerNames.Count == 0)
+            {
+                warnings?.Add(
+                    $"ソース '{id}' を足すレイヤーがプロファイルに 1 つもないため、自動で宣言しません。");
+                return;
+            }
+
+            int layerIndex = string.IsNullOrWhiteSpace(layerName) ? 0 : IndexOfLayer(layerNames, layerName);
+            if (layerIndex < 0)
+            {
+                warnings?.Add(
+                    $"ソース '{id}' の対象レイヤー '{layerName}' がプロファイルにないため、自動で宣言しません。"
+                    + " binding の対象レイヤーを既存のレイヤーから選び直してください。");
+                return;
+            }
+
+            declaredIds.Add(id);
+            assignments.Add(new TargetLayerInputAssignment(layerIndex, id));
         }
 
         private static bool HasTargetLayerBinding(IReadOnlyList<AdapterBindingBase> bindings)
@@ -177,7 +203,9 @@ namespace Hidano.FacialControl.Domain.Services
 
             for (int b = 0; b < bindings.Count; b++)
             {
-                if (bindings[b] is IAdapterBindingTargetLayerInput && !bindings[b].Disabled)
+                AdapterBindingBase binding = bindings[b];
+                if (binding != null && !binding.Disabled
+                    && (binding is IAdapterBindingTargetLayerInput || binding is IAdapterBindingTargetLayerInputs))
                 {
                     return true;
                 }

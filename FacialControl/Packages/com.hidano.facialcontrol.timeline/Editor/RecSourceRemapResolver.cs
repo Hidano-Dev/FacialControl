@@ -16,7 +16,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             LayerNames = layerNames;
         }
 
-        /// <summary>REC の入力源（id 昇順）。</summary>
+        /// <summary>REC のソース（id 昇順）。</summary>
         public IReadOnlyList<RecRecordedSource> Sources { get; }
 
         /// <summary>REC がレイヤー weight を記録しているレイヤー名（名前昇順）。</summary>
@@ -38,7 +38,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             ExpressionIdSet = expressionIds;
         }
 
-        /// <summary>Profile のいずれかのレイヤーの <c>inputSources</c> に宣言された入力源 id（宣言順、重複なし）。</summary>
+        /// <summary>Profile のいずれかのレイヤーの <c>inputSources</c> に宣言されたソース id（宣言順、重複なし）。</summary>
         public IReadOnlyList<string> SourceIds { get; }
 
         /// <summary>Profile のレイヤー名（Profile の並び順）。</summary>
@@ -52,7 +52,7 @@ namespace Hidano.FacialControl.Timeline.Editor
     }
 
     /// <summary>
-    /// REC（<see cref="RecTimeline"/>）と対象 Profile から、入力源・レイヤーの対応表の判定材料を集めて
+    /// REC（<see cref="RecTimeline"/>）と対象 Profile から、ソース・レイヤーの対応表の判定材料を集めて
     /// <see cref="RecSourceRemapPlanner"/> に渡す（HID-412）。
     /// </summary>
     /// <remarks>
@@ -63,7 +63,7 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// </remarks>
     public static class RecSourceRemapResolver
     {
-        /// <summary>REC の入力源（記録の種類・表情トリガーの件数と表情 id）と、レイヤー weight を記録したレイヤーを集める。</summary>
+        /// <summary>REC のソース（記録の種類・表情トリガーの件数と表情 id）と、レイヤー weight を記録したレイヤーを集める。</summary>
         public static RecRemapRecording CollectRecording(RecTimeline timeline)
         {
             if (timeline == null)
@@ -145,7 +145,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             return new RecRemapRecording(sources, new List<string>(layerNames));
         }
 
-        /// <summary>対象 Profile の入力源 id（レイヤーの <c>inputSources</c> 宣言）・レイヤー名・表情 id を集める。</summary>
+        /// <summary>対象 Profile のソース id（レイヤーの <c>inputSources</c> 宣言）・レイヤー名・表情 id を集める。</summary>
         public static RecRemapTarget CollectTarget(FacialProfile profile)
         {
             var sourceIds = new List<string>();
@@ -189,7 +189,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             return new RecRemapTarget(sourceIds, layerNames, expressionIds);
         }
 
-        /// <summary>入力源 id を宣言している Profile のレイヤー名（表示用。宣言が無ければ空）。</summary>
+        /// <summary>ソース id を宣言している Profile のレイヤー名（表示用。宣言が無ければ空）。</summary>
         public static IReadOnlyList<string> FindDeclaringLayers(FacialProfile profile, string sourceId)
         {
             var names = new List<string>();
@@ -260,19 +260,19 @@ namespace Hidano.FacialControl.Timeline.Editor
                 switch (entry.Status)
                 {
                     case RecRemapStatus.NotInTarget:
-                        lines.Add($"入力源 '{entry.RecordedId}' → '{entry.TargetId}' は対象 Profile のどのレイヤーの inputSources にも無いため再生されません。");
+                        lines.Add($"ソース '{entry.RecordedId}' → '{entry.TargetId}' は対象 Profile のどのレイヤーの inputSources にも無いため再生されません。");
                         break;
                     case RecRemapStatus.Collision:
-                        lines.Add($"入力源 '{entry.RecordedId}' の対応先 '{entry.TargetId}' がほかの入力源と重なっています（書き出せません）。");
+                        lines.Add($"ソース '{entry.RecordedId}' の対応先 '{entry.TargetId}' がほかのソースと重なっています（書き出せません）。");
                         break;
                     case RecRemapStatus.InvalidId:
-                        lines.Add($"入力源 '{entry.RecordedId}' の対応先 '{entry.TargetId}' は入力源 id の形式（英数字と _ . - :、64 文字以内）ではありません（書き出せません）。");
+                        lines.Add($"ソース '{entry.RecordedId}' の対応先 '{entry.TargetId}' はソース id の形式（英数字と _ . - :、64 文字以内）ではありません（書き出せません）。");
                         break;
                     case RecRemapStatus.MergedTriggers:
-                        lines.Add($"入力源 '{entry.RecordedId}' の表情トリガーは、ほかの入力源と同じ '{entry.TargetId}' にまとまります（Timeline の表情トラックはレイヤーごとに 1 つのスタックなので出力は変わりませんが、REC 再生とは結果が違うことがあります）。");
+                        lines.Add($"ソース '{entry.RecordedId}' の表情トリガーは、ほかのソースと同じ '{entry.TargetId}' にまとまります（Timeline の表情トラックはレイヤーごとに 1 つのスタックなので出力は変わりませんが、REC 再生とは結果が違うことがあります）。");
                         break;
                     case RecRemapStatus.Excluded when entry.TriggerCount > 0:
-                        lines.Add($"入力源 '{entry.RecordedId}' を除外したため、表情トリガー {entry.TriggerCount} 件の表情 Clip は書き出しません。");
+                        lines.Add($"ソース '{entry.RecordedId}' を除外したため、表情トリガー {entry.TriggerCount} 件の表情 Clip は書き出しません。");
                         break;
                 }
             }

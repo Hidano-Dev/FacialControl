@@ -96,8 +96,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             return new[]
             {
                 "input-system",
-                "input-system:analog-expression",
-                "input-system:overlay:blink",
+                "input-system:analog",
+                "input-system:overlay.blink",
             };
         }
     }
@@ -117,16 +117,16 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "lipsync-overlay:a",
-                    "lipsync-overlay:i",
-                    "lipsync-overlay:u",
-                    "lipsync-overlay:e",
-                    "lipsync-overlay:o",
-                    "ulipsync",
+                    "lipsync:a",
+                    "lipsync:i",
+                    "lipsync:u",
+                    "lipsync:e",
+                    "lipsync:o",
+                    "lipsync",
                 },
                 ports.Select(port => port.CanonicalId).ToArray());
             CollectionAssert.AreEqual(
-                new[] { "a", "i", "u", "e", "o", "ulipsync" },
+                new[] { "a", "i", "u", "e", "o", "lipsync" },
                 ports.Select(port => port.Label).ToArray());
         }
 
@@ -154,11 +154,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "lipsync-overlay:a",
-                    "lipsync-overlay:i",
-                    "lipsync-overlay:u",
-                    "lipsync-overlay:e",
-                    "lipsync-overlay:o",
+                    "lipsync:a",
+                    "lipsync:i",
+                    "lipsync:u",
+                    "lipsync:e",
+                    "lipsync:o",
                 },
                 ports.Select(port => port.CanonicalId).ToArray());
         }
@@ -209,12 +209,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 new[]
                 {
                     "input-system",
-                    "input-system:analog-expression",
-                    "input-system:overlay:blink",
+                    "input-system:analog",
+                    "input-system:overlay.blink",
                 },
                 ports.Select(port => port.CanonicalId).ToArray());
             CollectionAssert.AreEqual(
-                new[] { "input-system", "analog-expression", "blink" },
+                new[] { "input-system", "analog", "overlay.blink" },
                 ports.Select(port => port.Label).ToArray());
             Assert.That(ports.All(port => string.Equals(port.BindingSlug, "input-system", StringComparison.Ordinal)));
         }

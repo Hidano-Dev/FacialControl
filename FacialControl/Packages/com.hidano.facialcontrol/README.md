@@ -1,16 +1,16 @@
 # com.hidano.facialcontrol
 
-3D キャラクターの表情をリアルタイムに制御する Unity 向けコアパッケージ。表情の定義・レイヤー合成・遷移補間・Overlay・Gaze・Editor 拡張を提供し、入力源（コントローラ / OSC / リップシンク / フェイシャルキャプチャ / Timeline）は `com.hidano.facialcontrol.*` サブパッケージを **Adapter Binding** として追加する。
+3D キャラクターの表情をリアルタイムに制御する Unity 向けコアパッケージ。表情の定義・レイヤー合成・遷移補間・Overlay・Gaze・Editor 拡張を提供し、ソース（コントローラ / OSC / リップシンク / フェイシャルキャプチャ / Timeline）は `com.hidano.facialcontrol.*` サブパッケージを **Adapter Binding** として追加する。
 
 ## 主な機能
 
 - **1 アセット完結の設定** — `FacialCharacterProfileSO` に表情ライブラリ / レイヤー / ベース表情 / 目線 / Adapter Bindings をまとめて保存。JSON はランタイム用に自動書き出しされ、ユーザーが直接触る必要はない
-- **マルチレイヤー合成** — レイヤーごとに優先度と排他モード（`lastWins` = クロスフェード / `blend` = 加算）を設定し、レイヤー内の複数の入力源を足し合わせて合成（0〜1 にクランプ）
+- **マルチレイヤー合成** — レイヤーごとに優先度と排他モード（`lastWins` = クロスフェード / `blend` = 加算）を設定し、レイヤー内の複数のソースを足し合わせて合成（0〜1 にクランプ）
 - **表情遷移** — 遷移時間 0〜1 秒（既定 1/15 秒）、カーブは Linear / EaseIn / EaseOut / EaseInOut。遷移中の割り込みは現在値から新遷移を開始
 - **Overlay slot** — まばたきや音素の口形状など「表情の上に重ねる」要素を slot 単位で管理。表情ごとに Default / Suppress / Override の 3 状態を選べる
 - **Gaze チャネル** — Vector2 入力を目ボーンの yaw / pitch に変換。Profile の目線タブで可動範囲（と任意の目のジョイント名）を設定すると、どの binding の目線入力にも効く
-- **Adapter Binding 拡張点** — `AdapterBindingBase` 派生クラスに `[FacialAdapterBinding]` を付けるだけで Inspector の Add メニューに自動列挙。binding は `ctx.InputSourceRegistry.Register(slug, source)` で入力源を公開する
-- **Editor ツール** — UI Toolkit の Profile Inspector、新規プロファイル作成ダイアログ。BlendShape スライダーで AnimationClip を作る Expression 作成ツールは `com.hidano.facialcontrol.expression-creator`、入力源とレイヤーをノードで配線するルーティングエディタは `com.hidano.facialcontrol.routing-editor` として別パッケージで提供
+- **Adapter Binding 拡張点** — `AdapterBindingBase` 派生クラスに `[FacialAdapterBinding]` を付けるだけで Inspector の Add メニューに自動列挙。binding は `ctx.InputSourceRegistry.Register(slug, source)` でソースを公開する
+- **Editor ツール** — UI Toolkit の Profile Inspector、新規プロファイル作成ダイアログ。BlendShape スライダーで AnimationClip を作る Expression 作成ツールは `com.hidano.facialcontrol.expression-creator`、ソースとレイヤーをノードで配線するルーティングエディタは `com.hidano.facialcontrol.routing-editor` として別パッケージで提供
 - **毎フレーム GC ゼロ** — 定常状態の `LateUpdate` 全経路、10 体同時制御、Gaze 適用を PlayMode の gate テストで GC.Alloc = 0 に固定
 
 ## 動作要件
@@ -47,8 +47,8 @@ Expression 作成ツール（`com.hidano.facialcontrol.expression-creator`）と
 1. Project ウィンドウで **Create → FacialControl → Facial Character Profile** を作成
 2. Inspector 上部の **参照モデル** にキャラクターの prefab を割り当てる（BlendShape / ボーン名の候補表示、目ボーン自動解決、Expression のサムネイルに使う）
 3. **表情ライブラリ** タブで Expression を追加し、AnimationClip を割り当てる。Clip は `com.hidano.facialcontrol.expression-creator` の **Tools → FacialControl → Expression 作成** のスライダーからベイクできる。各 Expression 行には参照モデルに適用した顔のサムネイルが出る（クリックで拡大。キャッシュは `Library/FacialControl/ExpressionThumbnails/`。見た目が古いときは **サムネイルを再生成**）
-4. **レイヤー** タブでレイヤーと入力源 id を設定する（サブパッケージの binding を Add すると既定レイヤーが自動追加される）
-5. **Adapter Bindings** タブで入力源（Input System / OSC Receiver / uLipSync など）を **Add** し、slug と各設定を埋める
+4. **レイヤー** タブでレイヤーとソース id を設定する（サブパッケージの binding を Add すると既定レイヤーが自動追加される）
+5. **Adapter Bindings** タブでソース（Input System / OSC Receiver / uLipSync など）を **Add** し、slug と各設定を埋める
 6. キャラクターの GameObject に **Add Component → FacialControl → Facial Controller** を追加し、Profile を結線
 7. Play。Profile を編集するたび `StreamingAssets/FacialControl/{SO 名}/profile.json` が自動更新される
 
@@ -66,9 +66,9 @@ if (smile.HasValue)
 
 詳細は [Documentation~/quickstart.md](Documentation~/quickstart.md)、JSON の構造は [Documentation~/json-schema.md](Documentation~/json-schema.md) を参照。
 
-## 入力源 id の規約
+## ソース id の規約
 
-Adapter Binding は Inspector で Add した時点で displayName 由来の slug（例 `Input System` → `input-system`）を持ち、`<slug>` または `<slug>:<sub>` の id で入力源を登録する。レイヤーの `inputSources[].id` はこの id を参照する。slug は `^[a-zA-Z0-9_.-]{1,64}$`、同一 Profile 内で重複するとアセット保存がブロックされる。Gaze の入力源は `{slug}:{channelId}` または `.left` / `.right` 付きで宣言される（既定チャネル id は `gaze`）。
+Adapter Binding は Inspector で Add した時点で displayName 由来の slug（例 `Input System` → `input-system`）を持ち、`<slug>` または `<slug>:<sub>` の id でソースを登録する。レイヤーの `inputSources[].id` はこの id を参照する。slug は `^[a-zA-Z0-9_.-]{1,64}$`、同一 Profile 内で重複するとアセット保存がブロックされる。Gaze のソースは `{slug}:{channelId}` または `.left` / `.right` 付きで宣言される（既定チャネル id は `gaze`）。
 
 ## Overlay slot の 3 状態
 
@@ -84,9 +84,9 @@ slot 名は Profile の `slots[]` に宣言したものだけが有効。音素�
 
 ```
 Runtime/
-├── Domain/        # 値オブジェクト・入力源の基底クラス・合成サービス・バス（Unity.Collections / UnityEngine に依存）
+├── Domain/        # 値オブジェクト・ソースの基底クラス・合成サービス・バス（Unity.Collections / UnityEngine に依存）
 ├── Application/   # ProfileUseCase / ExpressionUseCase / LayerUseCase
-└── Adapters/      # FacialController / FacialCharacterProfileSO / JSON パーサ / 入力源レジストリ / DI スコープ / ボーン適用
+└── Adapters/      # FacialController / FacialCharacterProfileSO / JSON パーサ / ソースレジストリ / DI スコープ / ボーン適用
 Editor/            # UI Toolkit Inspector / ルーティング配線ロジック（Windows/Routing/Logic）/ 自動エクスポート
 Templates/         # default_profile.json
 Samples~/          # MultiSourceBlendBasicSample

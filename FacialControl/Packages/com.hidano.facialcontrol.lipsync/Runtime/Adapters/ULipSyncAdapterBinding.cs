@@ -21,14 +21,11 @@ namespace Hidano.FacialControl.LipSync.Adapters
     {
         private static readonly string[] DefaultPhonemeIds = { "A", "I", "U", "E", "O" };
 
-        // phoneme overlay 入力源は固定 prefix "lipsync-overlay" で登録する。
-        // レイヤーの入力源 id / GetDefaultLayerInputSources / サンプル / docs はすべてこの prefix を使うため、
-        // binding の Slug（任意値）で登録すると FacialController.ResolveLayerInputSourcesFromRegistry の
-        // TryResolve("lipsync-overlay:a") がヒットせず集約に乗らない。
-        private static readonly AdapterSlug PhonemeOverlaySlug =
-            AdapterSlug.Parse(LipSyncPhonemeOverlayInputSource.SlugPrefix);
+        // 音素ソースは binding の slug で <slug>:<a/i/u/e/o> として登録する（HID-536。既定 slug なら lipsync:a）。
+        // slug を変えたらレイヤーのソース宣言も合わせて選び直す。
 
-        private const string DefaultSlug = "ulipsync";
+        /// <summary>既定の slug。音素ソースは <c>lipsync:a</c> 〜 <c>lipsync:o</c> になる。</summary>
+        public const string DefaultSlug = "lipsync";
         private const string DefaultLayerNameValue = "lipsync";
         private const string OverlayLayerNameValue = "overlay";
 
@@ -263,7 +260,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
             for (int i = 0; i < PhonemeOverlaySlots.ReservedNames.Length; i++)
             {
                 string slot = GetReservedPhonemeSlot(i);
-                yield return $"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{slot}";
+                yield return LipSyncPhonemeOverlayInputSource.ComposeId(DefaultLayerInputSourceId, slot);
             }
         }
 
@@ -429,7 +426,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
                     ctx.BlendShapeNames.Count);
                 _provider.SetSuppressIndices(ResolveSuppressIndices(ctx.BlendShapeNames));
                 _inputSourceRegistry = ctx.InputSourceRegistry;
-                _registeredSlug = PhonemeOverlaySlug;
+                _registeredSlug = slug;
                 RegisterPhonemeOverlayInputSources(ctx, slug);
 
                 InitializeVoiceGate(ctx);
@@ -570,9 +567,9 @@ namespace Hidano.FacialControl.LipSync.Adapters
             if (_gateLayerNames.Length == 0)
             {
                 Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] uLipSync の入力源（{LipSyncPhonemeOverlayInputSource.SlugPrefix}:a〜o）だけを "
-                    + "inputSources に宣言したレイヤーがありません（他の入力源と同居するレイヤーの weight は書きません）。"
-                    + $"発話ゲートは入力源の有効 / 無効だけで制御します。Slug='{Slug}'");
+                    $"[ULipSyncAdapterBinding] uLipSync のソース（{Slug}:a〜o）だけを "
+                    + "ソースに選んだレイヤーがありません（他のソースと同居するレイヤーの weight は書きません）。"
+                    + $"発話ゲートはソースの有効 / 無効だけで制御します。Slug='{Slug}'");
             }
         }
 
@@ -1321,7 +1318,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
                     continue;
                 }
 
-                var id = InputSourceId.Parse($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{slot}");
+                var id = InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(slug.Value, slot));
                 // Expression の Override は音素の口形状 snapshot を差し替え（駆動 weight は使い回し）、
                 // Suppress は当該 slot の出力を止める
                 // （precedence: Override → Suppress → DefaultOverlays → LipSync default）。
@@ -1335,8 +1332,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
                     ctx.Profile,
                     ctx.ActiveExpressionProvider,
                     "emotion");
-                // binding の slug ではなく固定 prefix "lipsync-overlay" で登録する（id 体系をレイヤーと一致させる）。
-                ctx.InputSourceRegistry.Register(PhonemeOverlaySlug, slot, source);
+                ctx.InputSourceRegistry.Register(slug, slot, source);
                 _registeredPhonemeSlots.Add(slot);
             }
 
@@ -1362,8 +1358,8 @@ namespace Hidano.FacialControl.LipSync.Adapters
                     continue;
                 }
 
-                // 登録キーと同じ固定 prefix で重複検知する（binding slug ではなく "lipsync-overlay:{slot}"）。
-                string id = $"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{slot}";
+                // 登録キーと同じ "<slug>:{slot}" で重複検知する。
+                string id = LipSyncPhonemeOverlayInputSource.ComposeId(slug.Value, slot);
                 if (ctx.InputSourceRegistry.TryResolve(id, out _))
                 {
                     Debug.LogError(

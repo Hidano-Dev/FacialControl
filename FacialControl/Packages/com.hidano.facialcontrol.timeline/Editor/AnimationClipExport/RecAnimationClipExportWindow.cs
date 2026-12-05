@@ -20,7 +20,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
     /// REC（.fcrec）から AnimationClip（.anim）を直接書き出すウィンドウ（HID-409）。
     /// </summary>
     /// <remarks>
-    /// <para>入力は REC ファイル / 対象キャラ（シーン上の FacialController か prefab アセット。HID-417）/ Profile（既定はキャラの Character SO）/ 入力源・レイヤーの
+    /// <para>入力は REC ファイル / 対象キャラ（シーン上の FacialController か prefab アセット。HID-417）/ Profile（既定はキャラの Character SO）/ ソース・レイヤーの
     /// 対応表 / 出力フォルダ。TimelineAsset・Bake・PlayableDirector の配線は不要で、シーンも書き換えない
     /// （<see cref="RecAnimationClipExporter"/>）。</para>
     /// <para>出力は AnimationTrack 変換と同じく、BlendShape の担当レイヤーごとの Clip + Base + Gaze（HID-410）。Split Clips By で
@@ -30,7 +30,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
     /// キャラ・Profile の変更では読み直さない。書き出し時にファイルが読み込み時から変わっていれば読み直し、
     /// 対応表で選んでいた対応先が読み直しで元に戻ったときは書き出さずに知らせる（HID-423）。</para>
     /// <para>REC は複数並べて 1 回でまとめて書き出せる（HID-424）。対応表は先頭の REC を基準に 1 枚だけ作って全 REC に当て、
-    /// 入力源・レイヤーの構成が先頭と違う REC があれば警告する（書き出しは止めない）。書き出しは REC ごとに行い、
+    /// ソース・レイヤーの構成が先頭と違う REC があれば警告する（書き出しは止めない）。書き出しは REC ごとに行い、
     /// 1 本が失敗しても残りは書き出す。</para>
     /// </remarks>
     public sealed class RecAnimationClipExportWindow : EditorWindow
@@ -453,7 +453,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
 
             if (_remapPanel.HasErrors)
             {
-                SetStatus("入力源・レイヤーの対応表に誤りがあるため書き出せません。Source / Layer Remap を確認してください。", HelpBoxMessageType.Error);
+                SetStatus("ソース・レイヤーの対応表に誤りがあるため書き出せません。Source / Layer Remap を確認してください。", HelpBoxMessageType.Error);
                 return false;
             }
 
@@ -780,7 +780,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             }
         }
 
-        /// <summary>先頭の REC と入力源・レイヤーの構成が違う REC を警告する（対応表は先頭の REC にしか合わせていないため）。</summary>
+        /// <summary>先頭の REC とソース・レイヤーの構成が違う REC を警告する（対応表は先頭の REC にしか合わせていないため）。</summary>
         private void UpdateCompositionWarning()
         {
             RecRemapRecording reference = _recordings.Count > 0 ? _recordings[0].Composition : null;
@@ -796,8 +796,8 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                     }
 
                     message ??= new StringBuilder(
-                        $"入力源・レイヤーの構成が先頭の REC（{Path.GetFileName(_recordings[0].Path)}）と違う REC があります。" +
-                        "Source / Layer Remap は先頭の REC に合わせて作るため、先頭に無い入力源・レイヤーは付け替えずに記録どおりの id で書き出します。");
+                        $"ソース・レイヤーの構成が先頭の REC（{Path.GetFileName(_recordings[0].Path)}）と違う REC があります。" +
+                        "Source / Layer Remap は先頭の REC に合わせて作るため、先頭に無いソース・レイヤーは付け替えずに記録どおりの id で書き出します。");
                     message.Append("\n").Append(Path.GetFileName(_recordings[i].Path)).Append(": ").Append(difference);
                 }
             }
@@ -808,7 +808,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         }
 
         /// <summary>
-        /// <paramref name="other"/> の入力源 id・レイヤー名の集合が <paramref name="reference"/> と違えば差分の説明を返す（同じなら null。読めない REC は比べない）。
+        /// <paramref name="other"/> のソース id・レイヤー名の集合が <paramref name="reference"/> と違えば差分の説明を返す（同じなら null。読めない REC は比べない）。
         /// </summary>
         internal static string DescribeCompositionDifference(RecRemapRecording reference, RecRemapRecording other)
         {
@@ -830,7 +830,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             }
 
             var parts = new List<string>();
-            AppendSetDifference(parts, "入力源", referenceSources, otherSources);
+            AppendSetDifference(parts, "ソース", referenceSources, otherSources);
             AppendSetDifference(parts, "レイヤー", reference.LayerNames, other.LayerNames);
             return parts.Count == 0 ? null : string.Join(" / ", parts);
         }
@@ -1097,7 +1097,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
 
             public DateTime WriteTimeUtc { get; }
 
-            /// <summary>入力源・レイヤーの構成（先頭の REC との比較に使う）。</summary>
+            /// <summary>ソース・レイヤーの構成（先頭の REC との比較に使う）。</summary>
             public RecRemapRecording Composition { get; }
 
             public static LoadedRecording Unreadable(string path)

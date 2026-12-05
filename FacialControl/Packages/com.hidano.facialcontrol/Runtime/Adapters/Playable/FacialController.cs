@@ -1131,7 +1131,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             if (!_layerUseCase.IsLateInputSourceBound(layerIdx, sourceId))
             {
                 Debug.LogWarning(
-                    $"[FacialControl] FacialController.{nameof(TryBindLayerInputSource)}: layer '{layerName}' / id '{sourceId}' をレイヤー入力源へ登録できませんでした。");
+                    $"[FacialControl] FacialController.{nameof(TryBindLayerInputSource)}: layer '{layerName}' / id '{sourceId}' をレイヤーのソースへ登録できませんでした。");
                 return false;
             }
 

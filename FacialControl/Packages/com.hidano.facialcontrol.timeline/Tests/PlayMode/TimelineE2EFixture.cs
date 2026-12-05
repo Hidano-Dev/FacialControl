@@ -283,7 +283,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
                     // InputSystem の analog expression と同じ宣言（Timeline の宣言は書かない）。
-                    new InputSourceDeclarationSerializable { id = "osc:analog-expression" },
+                    new InputSourceDeclarationSerializable { id = "osc:analog" },
                 },
             });
             profileAsset.Layers.Add(new LayerDefinitionSerializable

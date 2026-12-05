@@ -1,6 +1,6 @@
 # FacialControl Routing Editor
 
-`com.hidano.facialcontrol` のルーティングエディタ。`FacialCharacterProfileSO` の Adapter Binding が公開する入力源 id と、レイヤーの `inputSources[]` の対応関係をノードグラフで確認・編集する Editor 拡張。slug を手打ちせずに配線でき、解決できない id は孤立ノードとして可視化される。
+`com.hidano.facialcontrol` のルーティングエディタ。`FacialCharacterProfileSO` の Adapter Binding が公開するソース id と、レイヤーの `inputSources[]` の対応関係をノードグラフで確認・編集する Editor 拡張。slug を手打ちせずに配線でき、解決できない id は孤立ノードとして可視化される。
 
 ## 依存パッケージ
 
@@ -16,14 +16,14 @@
 
 | ノード | 内容 |
 |---|---|
-| **Adapter** | Profile の Adapter Bindings に Add した binding。出力ポートが binding の公開する入力源 id（`<slug>` / `<slug>:<sub>`）。自動配線に対応する binding は Auto Wire できる |
+| **Adapter** | Profile の Adapter Bindings に Add した binding。出力ポートが binding の公開するソース id（`<slug>` / `<slug>:<sub>`）。自動配線に対応する binding は Auto Wire できる |
 | **Layer** | Profile のレイヤー。名前・優先度・排他モード（`lastWins` / `blend`）・override mask をノード上で編集できる。入力ポートに繋いだエッジが `inputSources[]` の宣言 |
 | **Composite Output** | レイヤーの合成順（優先度順）。Layer からの合成エッジは構造上常に存在するため削除できない |
-| **孤立ノード** | レイヤーが宣言しているが、どの binding も公開していない入力源 id。表示のみで削除できず、Profile も改変しない。slug の打ち間違いや binding の削除漏れを見つけるためのもの |
+| **孤立ノード** | レイヤーが宣言しているが、どの binding も公開していないソース id。表示のみで削除できず、Profile も改変しない。slug の打ち間違いや binding の削除漏れを見つけるためのもの |
 
 ## 操作
 
-- **エッジを作る**: Adapter の出力ポートから Layer の入力ポートへドラッグ。レイヤーに入力源宣言が追加される
+- **エッジを作る**: Adapter の出力ポートから Layer の入力ポートへドラッグ。レイヤーにソース宣言が追加される
 - **エッジを消す**: エッジを選択して Delete。宣言が削除される
 - **Undo / Redo**: すべての編集は `SerializedObject` 経由で Profile に書き込まれ、Unity の Undo に対応する。Inspector 側の変更もウィンドウに即時反映される
 

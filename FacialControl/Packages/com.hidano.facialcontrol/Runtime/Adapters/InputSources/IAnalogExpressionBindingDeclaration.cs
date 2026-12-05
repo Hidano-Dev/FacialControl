@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Hidano.FacialControl.Adapters.InputSources
 {
     /// <summary>
-    /// binding が <c>{slug}:analog-expression</c> として構築する <see cref="AnalogExpressionInputSource"/> の
+    /// binding が <c>{slug}:analog</c> として構築する <see cref="AnalogExpressionInputSource"/> の
     /// binding 構成を、live 入力を起こさずに列挙できることを表す。
     /// </summary>
     /// <remarks>

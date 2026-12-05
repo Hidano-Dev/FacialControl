@@ -317,9 +317,14 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             _binding.OnStart(in ctx);
             _bindingStarted = true;
 
-            Assert.IsTrue(_registry.TryResolve(slug + ":overlay:overlay", out IInputSource source),
-                "重ね先レイヤーごとの入力源 <slug>:overlay:<レイヤー名> が登録されるべき。");
+            Assert.IsTrue(_registry.TryResolve(slug + ":overlay.overlay", out IInputSource source),
+                "重ね先レイヤーごとのソース <slug>:overlay.<レイヤー名> が登録されるべき。");
             Assert.IsInstanceOf<AnalogExpressionInputSource>(source);
+
+            IReadOnlyList<TargetLayerInput> targets = _binding.GetTargetLayerInputs(configured: false);
+            Assert.AreEqual(1, targets.Count, "登録したソースを重ね先レイヤーへ自動で宣言する。");
+            Assert.AreEqual("overlay", targets[0].LayerName);
+            Assert.AreEqual(slug + ":overlay.overlay", targets[0].InputSourceId);
 
             _registry.Replace(AdapterSlug.Parse(slug), "CloseWeight", new StubAnalogInputSource("CloseWeight", 0.5f));
             var output = new float[2];
@@ -347,7 +352,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             var parsedSlug = AdapterSlug.Parse(slug);
             _registry.Replace(parsedSlug, "CloseWeight", new StubAnalogInputSource("CloseWeight", 1f));
             _registry.Replace(parsedSlug, "SmileWeight", new StubAnalogInputSource("SmileWeight", 0.5f));
-            Assert.IsTrue(_registry.TryResolve(slug + ":overlay:overlay", out IInputSource source));
+            Assert.IsTrue(_registry.TryResolve(slug + ":overlay.overlay", out IInputSource source));
 
             var output = new float[2];
             Assert.IsTrue(source.TryWriteValues(output));
@@ -373,8 +378,10 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             _binding.OnStart(in ctx);
             _bindingStarted = true;
 
-            Assert.IsFalse(_registry.TryResolve(slug + ":overlay:overlay", out _),
-                "Expression が空の Overlay 行（旧 slot 指定）は入力源を作らない。");
+            Assert.IsFalse(_registry.TryResolve(slug + ":overlay.overlay", out _),
+                "Expression が空の Overlay 行（旧 slot 指定）はソースを作らない。");
+            Assert.AreEqual(0, _binding.GetTargetLayerInputs(configured: false).Count,
+                "登録していないソースは自動で宣言しない。");
         }
 
         private AdapterBuildContext CreateOverlayContext()
@@ -653,7 +660,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             Assert.That(wrapperIds, Does.Contain("input-system-fake-registry:overlay-action"));
 
             Assert.IsTrue(registry.TryResolve(
-                "input-system-fake-registry:analog-expression", out var analogExpression));
+                "input-system-fake-registry:analog", out var analogExpression));
             Assert.IsInstanceOf<AnalogExpressionInputSource>(analogExpression);
 
             var field = typeof(AnalogExpressionInputSource).GetField(

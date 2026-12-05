@@ -25,6 +25,12 @@
 
 ### Changed
 
+- **（破壊的変更）ソース id を読みやすい形に改め、表示名を「入力源」から「ソース」にした（HID-536）。** 移行処理は無い
+  - Analog 表情のソース id を `<slug>:analog-expression` から `<slug>:analog` にした（`AnalogExpressionInputSource.ReservedId`）
+  - 1 つの binding が複数レイヤーへソースを自動で足す契約 `IAdapterBindingTargetLayerInputs` / `TargetLayerInput` を追加した。`TargetLayerInputSourceResolver` は `IAdapterBindingTargetLayerInput`（OSC Receiver 等）と同じ規則で扱う
+  - JSON の `layers[].inputSources` が空配列・欠落のレイヤーをエラーにせず、ソースを選んでいないレイヤーとして読む（自動で足されるソースだけで動くレイヤーのため）。暗黙の補完はしない
+  - Profile Inspector のレイヤーの「ソース」欄を、Adapter Binding が公開するソースから選ぶだけのメニューにした（id の手入力は不可）。候補に無い既存の値には警告を出す
+  - `Templates/default_profile.json` のソース id を `input-system` に揃えた
 - **（破壊的変更）レイヤーの入力源ごとの weight を削除した（HID-535）。** レイヤー内の入力源は値をそのまま足し合わせ、0〜1 にクランプする。レイヤー weight（`SetLayerWeight` / Timeline の Layer Weight トラック）は残る。移行処理は無い
   - データ: `InputSourceDeclaration.Weight`・`InputSourceDeclarationSerializable.weight`・JSON の `inputSources[].weight` を削除した。以前の JSON / アセットの `weight` は読み飛ばす
   - 合成: `LayerInputSourceAggregator` の weight の掛け算と Saturated 判定、`LayerInputSourceWeightBuffer`、診断用の `TryWriteSnapshot` / `GetSnapshot` / `SetVerboseLogging` と `LayerSourceWeightEntry` を削除した。コンストラクタは `(registry, blendShapeCount)` になった

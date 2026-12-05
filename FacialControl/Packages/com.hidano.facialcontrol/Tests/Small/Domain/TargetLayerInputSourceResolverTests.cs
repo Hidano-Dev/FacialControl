@@ -263,6 +263,68 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.AreEqual(1, warnings.Count, "レイヤーが無ければ補わず警告する。");
         }
 
+        [Test]
+        public void Resolve_MultiTargetBinding_AppendsEachIdToItsLayer()
+        {
+            FacialProfile profile = CreateProfile(
+                new[] { "emotion", "overlay", "eye" },
+                new[] { new[] { Decl("input") }, new InputSourceDeclaration[0], new InputSourceDeclaration[0] });
+            var binding = new MultiTargetBinding("input")
+                .Add("overlay", "input:overlay.overlay")
+                .Add("eye", "input:overlay.eye");
+
+            InputSourceDeclaration[][] result = TargetLayerInputSourceResolver.Resolve(
+                profile,
+                new List<AdapterBindingBase> { binding },
+                new List<string>());
+
+            CollectionAssert.AreEqual(new[] { "input" }, Ids(result[0]));
+            CollectionAssert.AreEqual(new[] { "input:overlay.overlay" }, Ids(result[1]));
+            CollectionAssert.AreEqual(new[] { "input:overlay.eye" }, Ids(result[2]));
+        }
+
+        [Test]
+        public void Resolve_MultiTargetBindingNotStarted_AppendsNothing()
+        {
+            FacialProfile profile = CreateProfile(new[] { "overlay" }, new[] { new InputSourceDeclaration[0] });
+            var binding = new MultiTargetBinding("input") { Started = false }.Add("overlay", "input:overlay.overlay");
+
+            InputSourceDeclaration[][] result = TargetLayerInputSourceResolver.Resolve(
+                profile,
+                new List<AdapterBindingBase> { binding },
+                new List<string>());
+
+            Assert.AreEqual(0, result[0].Length, "起動していない binding のソースは補わない。");
+        }
+
+        [Test]
+        public void Resolve_MultiTargetLayerMissing_WarnsWithLayerAndId()
+        {
+            FacialProfile profile = CreateProfile(new[] { "emotion" }, new[] { new[] { Decl("input") } });
+            var warnings = new List<string>();
+
+            TargetLayerInputSourceResolver.Resolve(
+                profile,
+                new List<AdapterBindingBase> { new MultiTargetBinding("input").Add("overlay", "input:overlay.overlay") },
+                warnings);
+
+            Assert.AreEqual(1, warnings.Count);
+            StringAssert.Contains("'overlay'", warnings[0]);
+            StringAssert.Contains("'input:overlay.overlay'", warnings[0]);
+        }
+
+        [Test]
+        public void ResolveConfigured_MultiTargetBindingNotStarted_UsesConfiguredInputs()
+        {
+            var binding = new MultiTargetBinding("input") { Started = false }.Add("eye", "input:overlay.eye");
+
+            IReadOnlyList<TargetLayerInputAssignment> result = ResolveConfigured(binding);
+
+            Assert.AreEqual(1, result.Count);
+            Assert.AreEqual(1, result[0].LayerIndex);
+            Assert.AreEqual("input:overlay.eye", result[0].InputSourceId);
+        }
+
         private static IReadOnlyList<TargetLayerInputAssignment> ResolveConfigured(params AdapterBindingBase[] bindings)
         {
             return TargetLayerInputSourceResolver.ResolveConfigured(
@@ -322,6 +384,30 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
 
         private sealed class PlainBinding : AdapterBindingBase
         {
+        }
+
+        private sealed class MultiTargetBinding : AdapterBindingBase, IAdapterBindingTargetLayerInputs
+        {
+            private readonly List<TargetLayerInput> _inputs = new List<TargetLayerInput>();
+
+            public MultiTargetBinding(string slug)
+            {
+                Slug = slug;
+            }
+
+            /// <summary>false ならランタイム経路では何も補わない（起動していない binding）。</summary>
+            public bool Started { get; set; } = true;
+
+            public MultiTargetBinding Add(string layerName, string inputSourceId)
+            {
+                _inputs.Add(new TargetLayerInput(layerName, inputSourceId));
+                return this;
+            }
+
+            public IReadOnlyList<TargetLayerInput> GetTargetLayerInputs(bool configured)
+            {
+                return configured || Started ? _inputs : new List<TargetLayerInput>();
+            }
         }
     }
 }

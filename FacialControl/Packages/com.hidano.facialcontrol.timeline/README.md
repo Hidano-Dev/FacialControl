@@ -6,7 +6,7 @@
 
 | パッケージ | バージョン | 用途 |
 |---|---|---|
-| `com.hidano.facialcontrol` | 1.0.0 | 入力源レジストリ・レイヤー合成・Gaze チャネル |
+| `com.hidano.facialcontrol` | 1.0.0 | ソースレジストリ・レイヤー合成・Gaze チャネル |
 | `com.hidano.facialcontrol.rec` | 1.0.0 | REC → Timeline 書き出し（Editor のみ参照） |
 | `com.unity.timeline` | 1.8.9 以上 | Track / Clip / Mixer |
 
@@ -14,7 +14,7 @@ Runtime asmdef は core と `Unity.Timeline` のみを参照し、rec への参�
 
 ## 使い方（4 手順）
 
-前提: キャラクターに `FacialController` があり、`FacialCharacterProfileSO` の **Adapter Bindings** に **Timeline**（`TimelineAdapterBinding`、既定 slug `timeline`、**Enabled** オン）が入っていること。Profile に Timeline 専用の設定（レイヤー名・チャネル定義・`timeline:` の入力源宣言）は書かない。
+前提: キャラクターに `FacialController` があり、`FacialCharacterProfileSO` の **Adapter Bindings** に **Timeline**（`TimelineAdapterBinding`、既定 slug `timeline`、**Enabled** オン）が入っていること。Profile に Timeline 専用の設定（レイヤー名・チャネル定義・`timeline:` のソース宣言）は書かない。
 
 1. **REC で録画する** — `com.hidano.facialcontrol.rec` で演技を `.fcrec` に記録する
 2. **REC Export** — **Tools → FacialControl → Timeline → REC Export** で `.fcrec` と録画時の Profile SO を選び、TimelineAsset を書き出す。出力は TimelineAsset 1 つで完結する（Bake サブアセットと全 Facial トラックの Bake 参照を含む）。Director / Receiver の指定欄は無い
@@ -24,13 +24,13 @@ Runtime asmdef は core と `Unity.Timeline` のみを参照し、rec への参�
 これで Play を開始すると、表情（Expression のトリガーと BlendShape 値）・アナログ値・目線（Gaze）・値提供型の入力（iFacialMocap の ARKit 52 BlendShape や UDP LipSync の口形など）が録画どおりに再現される。
 
 - レイヤーは **Facial Expression Track のトラック名 = Profile のレイヤー名** で自動導出される（子トラック `{layer} Lane n` は親レイヤーに畳まれる）。名前が一致しないトラックは診断 `TrackLayerUnmatched` で知らせる
-- 値 sink（`timeline:{layer}`）は再生開始時にレイヤー入力源へ自動接続され、終了時に接続前の構成へ戻る。状態（どの Expression が on か）は overlay suppress と REC の観測にだけ供給され、レイヤー入力源にはならない
-- アナログ / Gaze / 値提供型は **Facial Value Track** の `ChannelSubId`（REC の入力源 id `slug:sub`、iFacialMocap の BlendShape なら `ifm` のように slug だけ）が指す registry エントリを再生中だけ乗っ取り（`Replace`）、終了時に元へ戻す。既に REC 再生などの注入型が占有していれば触らず、復元は registry のエントリが自分の差し込んだものと同じときだけ行う
-- 値提供型は、録画時と同じくその入力源 id を宣言しているレイヤー（Profile の Layer.inputSources）で合成される。Clip の BlendShape は名前で（名前が無ければ記録時の index で）モデルの BlendShape に対応付ける
+- 値 sink（`timeline:{layer}`）は再生開始時にレイヤーソースへ自動接続され、終了時に接続前の構成へ戻る。状態（どの Expression が on か）は overlay suppress と REC の観測にだけ供給され、レイヤーソースにはならない
+- アナログ / Gaze / 値提供型は **Facial Value Track** の `ChannelSubId`（REC のソース id `slug:sub`、iFacialMocap の BlendShape なら `ifm` のように slug だけ）が指す registry エントリを再生中だけ乗っ取り（`Replace`）、終了時に元へ戻す。既に REC 再生などの注入型が占有していれば触らず、復元は registry のエントリが自分の差し込んだものと同じときだけ行う
+- 値提供型は、録画時と同じくそのソース id を宣言しているレイヤー（Profile の Layer.inputSources）で合成される。Clip の BlendShape は名前で（名前が無ければ記録時の index で）モデルの BlendShape に対応付ける
 - Director は Receiver の上書き欄 → 同じ GameObject → 親階層 → シーン走査の順で解決する。Track binding は空のトラックだけ自分に設定し、他オブジェクトを指す binding は触らない
 - Profile SO の Adapter Bindings に Timeline が無い場合は Receiver が `BindingMissing` を出す。Timeline binding の **Enabled** をオフにすると Timeline からの受信を止める（`BindingDisabled`）
 
-TimelineAsset を手で作る場合も規則は同じ。**Facial Expression Track** をレイヤー名で作り、**Facial Expression Clip** に Expression id を設定する。アナログ / Gaze は **Facial Value Track** の `ChannelSubId` を乗っ取り先の入力源 id にし、**Facial Value Clip** の `AnimationCurve` で各軸を描く。値提供型（Channel Kind `ValueProvider`）の Clip は、軸ごとの値カーブに加えて BlendShape 名 / 記録時の index・寄与 mask（0/1）・有効状態（0/1）のカーブを持つ（REC Export が生成する。mask / 有効状態のカーブが空なら常に寄与・有効として扱う）。
+TimelineAsset を手で作る場合も規則は同じ。**Facial Expression Track** をレイヤー名で作り、**Facial Expression Clip** に Expression id を設定する。アナログ / Gaze は **Facial Value Track** の `ChannelSubId` を乗っ取り先のソース id にし、**Facial Value Clip** の `AnimationCurve` で各軸を描く。値提供型（Channel Kind `ValueProvider`）の Clip は、軸ごとの値カーブに加えて BlendShape 名 / 記録時の index・寄与 mask（0/1）・有効状態（0/1）のカーブを持つ（REC Export が生成する。mask / 有効状態のカーブが空なら常に寄与・有効として扱う）。
 
 ## Clip 編集と自動再ベイク
 
@@ -64,8 +64,8 @@ Edit モードのスクラブは Play と同じレイヤー合成規則（オフ
 | LayerMatch | `TrackLayerUnmatched` / `LayerSinkIdFallback` | Warning / Info | トラック名を Profile のレイヤー名に合わせる / 非 ASCII などのレイヤー名には `timeline:layer{n}` 形の id を使う |
 | LayerConnection | `LegacyStateDeclaration` | Error | 旧 `timeline:{layer}:state` 宣言を削除する（「旧 timeline 宣言を削除」ボタン、Undo 可） |
 | LayerConnection | `LayerConnected` / `LayerConnectionSkippedDeclared` / `LayerConnectionFailed` | Info / Info / Warning | 接続済み / 旧 `timeline:{layer}` 宣言で接続済み / controller の初期化とレイヤー名を確認する |
-| Analog / Gaze / 値提供型 | `*TakeoverAttached` / `*SourceNotFound` / `*Occupied` | Info / Warning / Warning | 乗っ取り中 / `ChannelSubId` の入力源が registry に無い（REC したときと同じ AdapterBinding が Profile にあるか確認する）/ REC 再生などが占有中 |
-| 値提供型 | `ValueProviderNotDeclared` | Warning | 入力源 id が Profile のどのレイヤーの Layer.inputSources にも宣言されていない。Timeline の乗っ取りは宣言スロットにだけ届く（実行時に後付け接続されたスロットは置き換わらない。REC 再生も同じ）ため、録画時に値を受けていたレイヤーにこの id を宣言する |
+| Analog / Gaze / 値提供型 | `*TakeoverAttached` / `*SourceNotFound` / `*Occupied` | Info / Warning / Warning | 乗っ取り中 / `ChannelSubId` のソースが registry に無い（REC したときと同じ AdapterBinding が Profile にあるか確認する）/ REC 再生などが占有中 |
+| 値提供型 | `ValueProviderNotDeclared` | Warning | ソース id が Profile のどのレイヤーの Layer.inputSources にも宣言されていない。Timeline の乗っ取りは宣言スロットにだけ届く（実行時に後付け接続されたスロットは置き換わらない。REC 再生も同じ）ため、録画時に値を受けていたレイヤーにこの id を宣言する |
 | 値提供型 | `ValueProviderBlendShapeMismatch` | Warning | Clip の BlendShape の一部がこのモデルの BlendShape に対応しない（名前が無い / 記録時の index がモデルの BlendShape 数を超える）。対応した分だけ再生する。録画時と同じモデルか確認する。BlendShape 名を記録した REC（現行の REC で録ったもの）から再 Export すると名前で対応付く |
 | Placement | `ReceiverNotOnControllerObject` / `ControllerMissing` | Error | Receiver を FacialController と同じ GameObject に置く |
 | Session | `SessionConflict` | Error | 同じ Receiver を別の Director が再生している。片方を止める |
@@ -86,12 +86,12 @@ Edit モードのスクラブは Play と同じレイヤー合成規則（オフ
 ## 既知の制約
 
 - **Edit プレビューの Analog は analog expression 宣言のある binding だけ**。`IAnalogExpressionBindingDeclaration` を実装した binding（InputSystem）の消費者は Edit でも再現し、それ以外のアナログ消費者は Play でのみ反映される
-- **値提供型はレイヤー宣言のある入力源だけ**。Play の乗っ取り（registry の `Replace`）はレイヤーの宣言スロットにだけ届き、`FacialController.TryBindLayerInputSource` で実行時に後付け接続されたスロットは置き換わらない（REC 再生の注入も同じ）。Edit プレビューも宣言どおりに合成する。宣言の無い値提供型チャネルは診断 `ValueProviderNotDeclared` で知らせる
-- **InputSystem 以外で registry を購読しない analog 消費者には Timeline の Analog が届かない場合がある**。Timeline は registry の `Replace` でアナログ入力源を乗っ取るため、core の `AnalogExpressionInputSource` / `AnalogBlendShapeInputSource`（`IRegistryAttachableAnalogConsumer` で registry に接続済みのもの）には届くが、構築時に入力源を直接掴んだまま registry を購読しない独自の消費者は差し替えを追えない
+- **値提供型はレイヤー宣言のあるソースだけ**。Play の乗っ取り（registry の `Replace`）はレイヤーの宣言スロットにだけ届き、`FacialController.TryBindLayerInputSource` で実行時に後付け接続されたスロットは置き換わらない（REC 再生の注入も同じ）。Edit プレビューも宣言どおりに合成する。宣言の無い値提供型チャネルは診断 `ValueProviderNotDeclared` で知らせる
+- **InputSystem 以外で registry を購読しない analog 消費者には Timeline の Analog が届かない場合がある**。Timeline は registry の `Replace` でアナログソースを乗っ取るため、core の `AnalogExpressionInputSource` / `AnalogBlendShapeInputSource`（`IRegistryAttachableAnalogConsumer` で registry に接続済みのもの）には届くが、構築時にソースを直接掴んだまま registry を購読しない独自の消費者は差し替えを追えない
 
 ## 再生時の挙動
 
-- **表情と BlendShape 値**: Timeline は独立した入力源として登録され、live 入力とレイヤー上で合成される。優先関係はレイヤーの排他モードに従う（入力源ごとの weight は無く、同じレイヤーの入力源はそのまま足し合わされる）
+- **表情と BlendShape 値**: Timeline は独立したソースとして登録され、live 入力とレイヤー上で合成される。優先関係はレイヤーの排他モードに従う（ソースごとの weight は無く、同じレイヤーのソースはそのまま足し合わされる）
 - **停止時**: アクティブな Expression をすべて off にし、値・アナログ・Gaze の出力を無効化し、レイヤー接続と乗っ取りを元に戻す
 - **毎フレームの確保**: セッション開始後の再生（`ProcessFrame`）はヒープ確保しない。Pause / Resume でもセッション資源を作り直さない
 
@@ -100,17 +100,17 @@ Edit モードのスクラブは Play と同じレイヤー合成規則（オフ
 **Tools → FacialControl → Timeline → REC Export** で `.fcrec` を TimelineAsset に変換する。
 
 - トリガーの on/off は Expression ごとに **Facial Expression Clip** になり、重なりは `{layer} Lane n` の子トラックへ振り分けられる
-- アナログ / Gaze は入力源 id ごとに **Facial Value Track** 1 本になり、サンプルがキーフレームになる。`ChannelSubId` には REC の入力源 id がそのまま入る
+- アナログ / Gaze はソース id ごとに **Facial Value Track** 1 本になり、サンプルがキーフレームになる。`ChannelSubId` には REC のソース id がそのまま入る
 - Gaze の Value Track には、REC に記録された録画時の目線ボーンのパス（Animator のルート相対）が入る。Edit プレビューと AnimationTrack 変換はこのパスで目線ボーンを引くため、Body が Generic で Avatar から目線ボーンを引けない書き出し環境でも目線を再現できる（パスが見つからなければ警告して目線メニューの規則に戻す）。目線パスを記録していない REC（以前の REC を含む）からは Gaze トラックを書き出さない（Warning を 1 回出す。目線以外は従来どおり）。Play 中の目線は、ランタイムの目線メニューの規則（ジョイント名 → Avatar の目線ボーン）で解決する
-- 値提供型（kind 7 の時刻付きレコードと kind 8 の基準）は入力源 id ごとに Channel Kind `ValueProvider` の **Facial Value Track** 1 本になる。基準を t=0 の状態とし、記録の差分（mask の変更・値だけの更新・有効状態だけの更新）を REC 再生と同じ規則で積み上げて、寄与したことのある BlendShape ごとに値・寄与 mask・有効状態の階段カーブを作る（次のレコードまで値を保持するので、サンプルの間でも REC 再生と同じ値になる）。形の合わないレコード（REC 再生でも捨てられるもの）は件数付きの Warning を出して読み飛ばす
+- 値提供型（kind 7 の時刻付きレコードと kind 8 の基準）はソース id ごとに Channel Kind `ValueProvider` の **Facial Value Track** 1 本になる。基準を t=0 の状態とし、記録の差分（mask の変更・値だけの更新・有効状態だけの更新）を REC 再生と同じ規則で積み上げて、寄与したことのある BlendShape ごとに値・寄与 mask・有効状態の階段カーブを作る（次のレコードまで値を保持するので、サンプルの間でも REC 再生と同じ値になる）。形の合わないレコード（REC 再生でも捨てられるもの）は件数付きの Warning を出して読み飛ばす
 - 値提供型の BlendShape は記録では FacialController の index で入っている。REC は録画開始時にホストの BlendShape 名（index と名前の対応）も記録するので、Export はその名前で保存し、メッシュの並びが変わっても名前で対応付く。名前を記録していない `.fcrec`（BlendShape 名の記録より前の REC で録ったもの）は index で保存し、Export 1 回につき 1 回 Warning を出す。Profile の参照モデル等から名前を推測することはしない（BlendShape 数が録画時と 1 つでも違うと名前がずれるため）
-- Gaze かどうかは自動で判定し、ウィンドウの **Detected Channels** に入力源 id ごとの判定結果と理由を読み取り専用で表示する（判定順: GazeChannel の明示 source id と一致 → 規約 id が GazeChannels にある → binding の gaze 宣言 → 2 軸でなければ Analog → 既定 Analog）。値提供型は `ValueProvider（N 個の BlendShape）` と、BlendShape を名前 / index のどちらで保存するかを表示する。トリガー専用の入力源と、寄与した BlendShape が 1 つも無い値提供型（有効になったことが無いもの）は表示しない
+- Gaze かどうかは自動で判定し、ウィンドウの **Detected Channels** にソース id ごとの判定結果と理由を読み取り専用で表示する（判定順: GazeChannel の明示 source id と一致 → 規約 id が GazeChannels にある → binding の gaze 宣言 → 2 軸でなければ Analog → 既定 Analog）。値提供型は `ValueProvider（N 個の BlendShape）` と、BlendShape を名前 / index のどちらで保存するかを表示する。トリガー専用のソースと、寄与した BlendShape が 1 つも無い値提供型（有効になったことが無いもの）は表示しない
 - Export 完了後、ウィンドウに残りの手順（Director へのセット、Receiver の追加）を表示する
 - 系1 のレコード kind（9 / 10。`ExpressionUseCase` / `FacialController.Activate` 経由の Expression 操作）は Timeline に表すトラックが無いため Export 対象外として読み捨てる。読み込みは失敗せず、Export 1 回につき 1 回だけ件数付きの Warning（`[RecToTimelineExporter] ... expression activate/deactivate record(s) ...`）を出す
 - レイヤー weight（時刻付きイベント 12 と基準エントリ 14。UDP LipSync の発話ゲートなどが `FacialController.SetLayerWeight` で書く inter-layer weight）はレイヤーごとに **Facial Layer Weight Track**（トラック名 `{layer} (weight)`）1 本になる。基準を t=0 の状態とし、サンプルを REC 再生と同じく次のサンプルまで保持する階段カーブにする。全サンプルが宣言値 1 のレイヤーはトラックにしない
-- 入力源ごとの weight は廃止された（HID-535）。旧形式の `.fcrec` に残る入力源 weight のレコード（kind 13 / 15）は REC の読込時に読み飛ばされるため、Export にも現れず警告も出ない
+- ソースごとの weight は廃止された（HID-535）。旧形式の `.fcrec` に残るソース weight のレコード（kind 13 / 15）は REC の読込時に読み飛ばされるため、Export にも現れず警告も出ない
 - 出力先は `Assets/` または `Packages/` 配下。既存アセットの上書きは確認ダイアログを出す
-- REC の baseline のうち値提供型とレイヤー weight 以外（トリガー / アナログ / 系1 の基準エントリ）とトリガーの入力源 id は Timeline には変換されない
+- REC の baseline のうち値提供型とレイヤー weight 以外（トリガー / アナログ / 系1 の基準エントリ）とトリガーのソース id は Timeline には変換されない
 
 ### レイヤー weight トラックの再生
 

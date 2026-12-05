@@ -13,7 +13,7 @@
 
 ## 構成
 
-- slot `a / i / u / e / o` を宣言し、`overlay` レイヤーに `overlay:{slot}` と `lipsync-overlay:{slot}` を並べた Profile
+- slot `a / i / u / e / o` を宣言し、`overlay` レイヤーに `overlay:{slot}` と `lipsync:{slot}`（uLipSync binding の slug `lipsync` に続く音素ソース）を並べた Profile
 - 音素エントリは BlendShape 形式（`A`〜`O`）
 - Expression `smile` は slot `a` を Override し、笑顔中の「あ」の口形状を `Face` の BlendShape `A_smile` に差し替える例。モデルにその BlendShape が無ければ Override を Default に戻すか、名前を合わせる
 - Scene 上の `Character` には `FacialController` と `Animator` だけが付いており、`uLipSync` / `uLipSyncMicrophone` / `AudioSource` は再生時に binding が動的に追加し、停止時に取り外す

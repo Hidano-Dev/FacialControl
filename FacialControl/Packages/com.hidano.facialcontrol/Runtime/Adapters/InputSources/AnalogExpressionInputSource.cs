@@ -38,8 +38,8 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// </remarks>
     public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, IExpressionWeightSource, IExpressionSuppressible
     {
-        /// <summary>本入力源の予約識別子。</summary>
-        public const string ReservedId = "analog-expression";
+        /// <summary>本ソースの予約識別子。binding の slug と合わせて <c>&lt;slug&gt;:analog</c> で登録される。</summary>
+        public const string ReservedId = "analog";
 
         private readonly ResolvedBinding[] _resolvedBindings;
         private readonly BitArray _contributeMask;

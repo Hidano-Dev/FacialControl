@@ -40,11 +40,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
                 .ToArray();
 
             Assert.AreEqual(5, sources.Length);
-            Assert.AreEqual("lipsync-overlay:a", sources[0]);
-            Assert.AreEqual("lipsync-overlay:i", sources[1]);
-            Assert.AreEqual("lipsync-overlay:u", sources[2]);
-            Assert.AreEqual("lipsync-overlay:e", sources[3]);
-            Assert.AreEqual("lipsync-overlay:o", sources[4]);
+            Assert.AreEqual("lipsync:a", sources[0]);
+            Assert.AreEqual("lipsync:i", sources[1]);
+            Assert.AreEqual("lipsync:u", sources[2]);
+            Assert.AreEqual("lipsync:e", sources[3]);
+            Assert.AreEqual("lipsync:o", sources[4]);
         }
 
         private sealed class DummyDefaultLayerInputs : IAdapterBindingDefaultLayerInputs
