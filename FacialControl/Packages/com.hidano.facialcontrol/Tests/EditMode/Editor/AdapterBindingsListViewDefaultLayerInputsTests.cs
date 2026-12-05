@@ -24,13 +24,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor
         public string DefaultLayerInputSourceId => "legacy-single";
         public ExclusionMode DefaultLayerExclusionMode => ExclusionMode.Blend;
 
-        public IEnumerable<(string id, float weight)> GetDefaultLayerInputSources(string layerName)
+        public IEnumerable<string> GetDefaultLayerInputSources(string layerName)
         {
             return new[]
             {
-                ("overlay:a", 1.0f),
-                ("lipsync-overlay:a", 0.75f),
-                ("overlay:i", 0.5f),
+                "overlay:a",
+                "lipsync-overlay:a",
+                "overlay:i",
             };
         }
     }
@@ -117,9 +117,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor
             CollectionAssert.AreEqual(
                 new[] { "overlay:a", "lipsync-overlay:a", "overlay:i", "legacy-single" },
                 ids);
-
-            float[] weights = layer.inputSources.Select(source => source.weight).ToArray();
-            CollectionAssert.AreEqual(new[] { 1.0f, 0.75f, 0.5f, 1.0f }, weights);
         }
     }
 }

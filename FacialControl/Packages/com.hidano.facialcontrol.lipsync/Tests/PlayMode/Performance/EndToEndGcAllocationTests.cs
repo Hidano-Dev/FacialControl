@@ -144,12 +144,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 (0, 0, inputSource),
             };
             using var registry = new LayerInputSourceRegistry(profile, BlendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount,
-                registry.MaxSourcesPerLayer);
-            weightBuffer.SetWeight(0, 0, 1f);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, BlendShapeCount);
+            var aggregator = new LayerInputSourceAggregator(registry, BlendShapeCount);
             var priorities = new[] { 0 };
             var layerWeights = new[] { 1f };
             var finalOutput = new float[BlendShapeCount];

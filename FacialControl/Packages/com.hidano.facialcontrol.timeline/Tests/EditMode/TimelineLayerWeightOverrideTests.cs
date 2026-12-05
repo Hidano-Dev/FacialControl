@@ -176,12 +176,10 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
             public void ResetWeightsToDeclared()
             {
-                throw new NotSupportedException("入力源 weight まで宣言値に戻すため、Timeline からは呼ばない");
+                throw new NotSupportedException("開始時の値ではなく宣言値に戻すため、Timeline からは呼ばない");
             }
 
             public bool TrySetBaselineLayerWeight(string layerName, float weight) => TryInjectLayerWeight(layerName, weight);
-
-            public bool TrySetBaselineInputSourceWeight(string layerName, string slotId, float weight) => false;
 
             public bool TryInjectLayerWeight(string layerName, float weight)
             {
@@ -194,8 +192,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 return true;
             }
 
-            public bool TryInjectInputSourceWeight(string layerName, string slotId, float weight) => false;
-
             public void CollectLayerWeights(List<LayerWeightEntry> buffer)
             {
                 buffer.Clear();
@@ -203,11 +199,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 {
                     buffer.Add(new LayerWeightEntry(name, LayerWeights[name]));
                 }
-            }
-
-            public void CollectInputSourceWeights(List<InputSourceWeightEntry> buffer)
-            {
-                buffer.Clear();
             }
         }
     }

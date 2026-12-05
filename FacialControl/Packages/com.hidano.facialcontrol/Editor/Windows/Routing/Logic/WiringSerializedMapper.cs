@@ -8,11 +8,9 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
 {
     public interface IWiringSerializedMapper
     {
-        void AddDeclaration(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight);
+        void AddDeclaration(SerializedObject serializedObject, int layerIndex, string canonicalId);
 
         void RemoveDeclaration(SerializedObject serializedObject, int layerIndex, string canonicalId);
-
-        void SetWeight(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight);
 
         void SetLayerProperties(
             SerializedObject serializedObject,
@@ -21,12 +19,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
             int priority,
             ExclusionMode exclusionMode,
             IReadOnlyList<string> overrideMask);
-
-        void BeginContinuousWeight(SerializedObject serializedObject, int layerIndex, string canonicalId);
-
-        void SetWeightContinuous(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight);
-
-        void EndContinuousWeight();
     }
 
     public sealed class WiringSerializedMapper : IWiringSerializedMapper
@@ -34,22 +26,15 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
         private const string LayersPropertyName = "_layers";
         private const string InputSourcesPropertyName = "inputSources";
         private const string IdPropertyName = "id";
-        private const string WeightPropertyName = "weight";
         private const string OptionsJsonPropertyName = "optionsJson";
         private const string LayerNamePropertyName = "name";
         private const string PriorityPropertyName = "priority";
         private const string ExclusionModePropertyName = "exclusionMode";
         private const string LayerOverrideMaskPropertyName = "layerOverrideMask";
-        private const string WeightUndoGroupName = "Routing Weight Drag";
         private const string DeclarationUndoName = "Edit Routing Declaration";
         private const string LayerUndoName = "Edit Routing Layer";
 
-        private int _continuousUndoGroup = -1;
-        private UnityEngine.Object _continuousTargetObject;
-        private string _continuousCanonicalId = string.Empty;
-        private int _continuousLayerIndex = -1;
-
-        public void AddDeclaration(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight)
+        public void AddDeclaration(SerializedObject serializedObject, int layerIndex, string canonicalId)
         {
             ValidateDeclarationInputs(serializedObject, layerIndex, canonicalId);
 
@@ -61,7 +46,7 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                 int insertIndex = declarationsProperty.arraySize;
                 declarationsProperty.InsertArrayElementAtIndex(insertIndex);
                 SerializedProperty declarationProperty = declarationsProperty.GetArrayElementAtIndex(insertIndex);
-                WriteDeclaration(declarationProperty, canonicalId, ClampWeight(weight), preservedOptionsJson);
+                WriteDeclaration(declarationProperty, canonicalId, preservedOptionsJson);
             });
         }
 
@@ -73,26 +58,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
             {
                 SerializedProperty declarationsProperty = GetInputSourcesProperty(so, layerIndex);
                 RemoveDuplicateDeclarations(declarationsProperty, canonicalId, out _);
-            });
-        }
-
-        public void SetWeight(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight)
-        {
-            ValidateDeclarationInputs(serializedObject, layerIndex, canonicalId);
-
-            ApplyWithUndo(serializedObject, DeclarationUndoName, so =>
-            {
-                SerializedProperty declarationProperty = FindDeclarationProperty(so, layerIndex, canonicalId);
-                if (declarationProperty == null)
-                {
-                    throw new InvalidOperationException($"Declaration '{canonicalId}' was not found on layer {layerIndex}.");
-                }
-
-                SerializedProperty weightProperty = declarationProperty.FindPropertyRelative(WeightPropertyName);
-                if (weightProperty != null)
-                {
-                    weightProperty.floatValue = ClampWeight(weight);
-                }
             });
         }
 
@@ -147,60 +112,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                     }
                 }
             });
-        }
-
-        public void BeginContinuousWeight(SerializedObject serializedObject, int layerIndex, string canonicalId)
-        {
-            ValidateDeclarationInputs(serializedObject, layerIndex, canonicalId);
-
-            EndContinuousWeight();
-
-            _continuousTargetObject = serializedObject.targetObject;
-            _continuousLayerIndex = layerIndex;
-            _continuousCanonicalId = canonicalId;
-            _continuousUndoGroup = BeginUndoGroup(WeightUndoGroupName);
-            Undo.RecordObject(_continuousTargetObject, WeightUndoGroupName);
-        }
-
-        public void SetWeightContinuous(SerializedObject serializedObject, int layerIndex, string canonicalId, float weight)
-        {
-            ValidateDeclarationInputs(serializedObject, layerIndex, canonicalId);
-            if (_continuousTargetObject == null
-                || !ReferenceEquals(_continuousTargetObject, serializedObject.targetObject)
-                || _continuousLayerIndex != layerIndex
-                || !string.Equals(_continuousCanonicalId, canonicalId, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("Continuous weight edit has not been started for the specified declaration.");
-            }
-
-            serializedObject.Update();
-            SerializedProperty declarationProperty = FindDeclarationProperty(serializedObject, layerIndex, canonicalId);
-            if (declarationProperty == null)
-            {
-                throw new InvalidOperationException($"Declaration '{canonicalId}' was not found on layer {layerIndex}.");
-            }
-
-            SerializedProperty weightProperty = declarationProperty.FindPropertyRelative(WeightPropertyName);
-            if (weightProperty != null)
-            {
-                weightProperty.floatValue = ClampWeight(weight);
-            }
-
-            serializedObject.ApplyModifiedPropertiesWithoutUndo();
-            EditorUtility.SetDirty(serializedObject.targetObject);
-        }
-
-        public void EndContinuousWeight()
-        {
-            if (_continuousUndoGroup >= 0)
-            {
-                Undo.CollapseUndoOperations(_continuousUndoGroup);
-            }
-
-            _continuousUndoGroup = -1;
-            _continuousTargetObject = null;
-            _continuousCanonicalId = string.Empty;
-            _continuousLayerIndex = -1;
         }
 
         private static void ValidateDeclarationInputs(SerializedObject serializedObject, int layerIndex, string canonicalId)
@@ -271,22 +182,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
             return inputSourcesProperty;
         }
 
-        private static SerializedProperty FindDeclarationProperty(SerializedObject serializedObject, int layerIndex, string canonicalId)
-        {
-            SerializedProperty declarationsProperty = GetInputSourcesProperty(serializedObject, layerIndex);
-            for (int i = 0; i < declarationsProperty.arraySize; i++)
-            {
-                SerializedProperty declarationProperty = declarationsProperty.GetArrayElementAtIndex(i);
-                SerializedProperty idProperty = declarationProperty?.FindPropertyRelative(IdPropertyName);
-                if (idProperty != null && string.Equals(idProperty.stringValue, canonicalId, StringComparison.Ordinal))
-                {
-                    return declarationProperty;
-                }
-            }
-
-            return null;
-        }
-
         private static void RemoveDuplicateDeclarations(
             SerializedProperty declarationsProperty,
             string canonicalId,
@@ -316,7 +211,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
         private static void WriteDeclaration(
             SerializedProperty declarationProperty,
             string canonicalId,
-            float weight,
             string optionsJson)
         {
             if (declarationProperty == null)
@@ -330,29 +224,11 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                 idProperty.stringValue = canonicalId;
             }
 
-            SerializedProperty weightProperty = declarationProperty.FindPropertyRelative(WeightPropertyName);
-            if (weightProperty != null)
-            {
-                weightProperty.floatValue = weight;
-            }
-
             SerializedProperty optionsProperty = declarationProperty.FindPropertyRelative(OptionsJsonPropertyName);
             if (optionsProperty != null)
             {
                 optionsProperty.stringValue = optionsJson ?? string.Empty;
             }
-        }
-
-        private static int BeginUndoGroup(string groupName)
-        {
-            Undo.IncrementCurrentGroup();
-            Undo.SetCurrentGroupName(groupName);
-            return Undo.GetCurrentGroup();
-        }
-
-        private static float ClampWeight(float weight)
-        {
-            return Mathf.Clamp01(weight);
         }
     }
 }

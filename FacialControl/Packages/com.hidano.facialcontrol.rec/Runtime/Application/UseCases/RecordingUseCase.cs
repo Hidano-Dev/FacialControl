@@ -283,20 +283,6 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
             AppendEvent(RecEvent.CreateLayerWeightSample(SampleClock(), layerIndex), _weightScratch, ReadOnlySpan<byte>.Empty);
         }
 
-        public void OnInputSourceWeightSample(string layerName, string slotId, float weight)
-        {
-            if (!IsRecording || string.IsNullOrWhiteSpace(layerName) || string.IsNullOrWhiteSpace(slotId))
-            {
-                return;
-            }
-
-            ushort layerIndex = EnsureLayerIdDefined(layerName);
-            ushort sourceIndex = EnsureSourceIdDefined(slotId);
-            _weightScratch[0] = weight;
-            AppendEvent(RecEvent.CreateInputSourceWeightSample(SampleClock(), layerIndex, sourceIndex), _weightScratch,
-                ReadOnlySpan<byte>.Empty);
-        }
-
         public void Dispose()
         {
             if (_disposed)

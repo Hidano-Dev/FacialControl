@@ -203,7 +203,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                 LastLayerName = layerName;
                 LastLayerWeight = weight;
             }
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight) { }
         }
 
         private static Action<FacialController> CreateLateUpdateDelegate()

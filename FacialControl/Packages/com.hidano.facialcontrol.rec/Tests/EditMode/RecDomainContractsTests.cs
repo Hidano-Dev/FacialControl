@@ -164,21 +164,23 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         public void WeightFactories_UseKindsIndexesPayloadAndTiming()
         {
             RecEvent layer = RecEvent.CreateLayerWeightSample(1.25d, 4);
-            RecEvent source = RecEvent.CreateInputSourceWeightSample(2.5d, 4, 7);
             RecEvent baselineLayer = RecEvent.CreateBaselineLayerWeight(4);
-            RecEvent baselineSource = RecEvent.CreateBaselineInputSourceWeight(4, 7);
 
             Assert.That(layer.Kind, Is.EqualTo(RecEventKind.LayerWeightSample));
             Assert.That(layer.LayerIdIndex, Is.EqualTo(4));
             Assert.That(layer.PayloadFloatCount, Is.EqualTo(1));
             Assert.That(layer.IsTimedEvent, Is.True);
-            Assert.That(source.Kind, Is.EqualTo(RecEventKind.InputSourceWeightSample));
-            Assert.That(source.LayerIdIndex, Is.EqualTo(4));
-            Assert.That(source.SourceIdIndex, Is.EqualTo(7));
             Assert.That(baselineLayer.Kind, Is.EqualTo(RecEventKind.BaselineLayerWeight));
-            Assert.That(baselineSource.Kind, Is.EqualTo(RecEventKind.BaselineInputSourceWeight));
             Assert.That(baselineLayer.IsTimedEvent, Is.False);
-            Assert.That(baselineSource.PayloadFloatCount, Is.EqualTo(1));
+            Assert.That(baselineLayer.PayloadFloatCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void RecEventKind_LegacyInputSourceWeightValues_AreReservedAs13And15()
+        {
+            // 旧形式（HID-535 以前）の入力源 weight の kind 値は、読み飛ばし用に予約したまま他の種別へ再利用しない。
+            Assert.That((byte)RecEventKind.LegacyInputSourceWeightSample, Is.EqualTo(13));
+            Assert.That((byte)RecEventKind.LegacyBaselineInputSourceWeight, Is.EqualTo(15));
         }
 
         [Test]

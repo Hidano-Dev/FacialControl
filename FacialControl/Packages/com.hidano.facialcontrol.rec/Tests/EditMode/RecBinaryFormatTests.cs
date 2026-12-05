@@ -230,17 +230,15 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         public void Serialize_WeightBaselineAndSamples_RoundTripsBitExact()
         {
             float layerWeight = BitConverter.Int32BitsToSingle(unchecked((int)0x80000000));
-            float slotWeight = BitConverter.Int32BitsToSingle(0x00000001);
             var baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new LayerWeightEntry("face", layerWeight) },
-                new[] { new InputSourceWeightEntry("face", "input", slotWeight) });
+                new[] { new LayerWeightEntry("face", layerWeight) });
             var events = new[]
             {
                 RecEvent.CreateLayerWeightSample(0.1d, 0),
-                RecEvent.CreateInputSourceWeightSample(0.2d, 0, 0),
+                RecEvent.CreateLayerWeightSample(0.2d, 0),
             };
-            var timeline = new RecTimeline(baseline, events, new[] { "input" }, Array.Empty<string>(),
+            var timeline = new RecTimeline(baseline, events, Array.Empty<string>(), Array.Empty<string>(),
                 new[] { "face" }, 0.2d,
                 new IReadOnlyList<float>[] { new[] { 0.25f }, new[] { 0.75f } });
 
@@ -249,12 +247,106 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(RecBinaryFormat.TryRead(bytes, out RecBinaryFormat.ReadResult result, out string error), Is.True, error);
             Assert.That(BitConverter.SingleToInt32Bits(result.Timeline.Baseline.LayerWeightEntries[0].Weight),
                 Is.EqualTo(BitConverter.SingleToInt32Bits(layerWeight)));
-            Assert.That(BitConverter.SingleToInt32Bits(result.Timeline.Baseline.InputSourceWeightEntries[0].Weight),
-                Is.EqualTo(BitConverter.SingleToInt32Bits(slotWeight)));
             Assert.That(result.Timeline.LayerIds, Is.EqualTo(new[] { "face" }));
             Assert.That(result.Timeline.Events, Is.EqualTo(events));
             Assert.That(result.Timeline.GetPayloadSpan(0).ToArray(), Is.EqualTo(new[] { 0.25f }));
             Assert.That(result.Timeline.GetPayloadSpan(1).ToArray(), Is.EqualTo(new[] { 0.75f }));
+        }
+
+        [Test]
+        public void TryRead_LegacyInputSourceWeightRecords_SkipsThemAndKeepsOtherRecords()
+        {
+            // HID-535 以前の形式: 入力源 weight の基準（kind 15）と時刻付き値（kind 13）を含むファイルを手で組む。
+            // 読込はエラーにせず、kind 13 / 15 だけを読み飛ばす（イベントにも基準にも入れない）。
+            byte[] bytes = new byte[256];
+            int offset = RecBinaryFormat.WriteHeader(bytes, 123L);
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset),
+                RecEvent.CreateIdDefine(0, RecEvent.IdDefinitionKind.Source), ReadOnlySpan<float>.Empty, "input:osc");
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset),
+                RecEvent.CreateIdDefine(0, RecEvent.IdDefinitionKind.Layer), ReadOnlySpan<float>.Empty, "face");
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset), RecEvent.CreateBaselineLayerWeight(0), new[] { 0.5f });
+            offset += WriteLegacyBaselineInputSourceWeight(bytes.AsSpan(offset), 0, 0, 0.75f);
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset), RecEvent.CreateLayerWeightSample(0.1d, 0), new[] { 0.25f });
+            offset += WriteLegacyInputSourceWeightSample(bytes.AsSpan(offset), 0.15d, 0, 0, 0.4f);
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset), RecEvent.CreateLayerWeightSample(0.2d, 0), new[] { 1f });
+            offset += RecBinaryFormat.WriteFooter(bytes.AsSpan(offset), 0.2d, 7);
+
+            bool success = RecBinaryFormat.TryRead(bytes.AsSpan(0, offset), out RecBinaryFormat.ReadResult result, out string error);
+
+            Assert.That(success, Is.True, error);
+            Assert.That(result.HasFooter, Is.True);
+            Assert.That(result.RecoveredFromTruncatedTail, Is.False);
+            Assert.That(result.RecordCount, Is.EqualTo(7u), "読み飛ばしたレコードも footer のレコード数に数える");
+            Assert.That(result.Timeline.Events, Is.EqualTo(new[]
+            {
+                RecEvent.CreateLayerWeightSample(0.1d, 0),
+                RecEvent.CreateLayerWeightSample(0.2d, 0),
+            }));
+            Assert.That(result.Timeline.GetPayloadSpan(0).ToArray(), Is.EqualTo(new[] { 0.25f }));
+            Assert.That(result.Timeline.GetPayloadSpan(1).ToArray(), Is.EqualTo(new[] { 1f }));
+            Assert.That(result.Timeline.Baseline.LayerWeightEntries, Is.EqualTo(new[] { new LayerWeightEntry("face", 0.5f) }));
+            Assert.That(result.Timeline.SourceIds, Is.EqualTo(new[] { "input:osc" }));
+            Assert.That(result.Timeline.DurationSeconds, Is.EqualTo(0.2d));
+        }
+
+        [Test]
+        public void TryRead_TruncatedLegacyInputSourceWeightSampleAtTail_RecoversPrecedingRecords()
+        {
+            // 末尾で途切れた旧形式レコードは、他の種別と同じく末尾切れとして復旧する。
+            byte[] bytes = new byte[256];
+            int offset = RecBinaryFormat.WriteHeader(bytes, 123L);
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset),
+                RecEvent.CreateIdDefine(0, RecEvent.IdDefinitionKind.Layer), ReadOnlySpan<float>.Empty, "face");
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset), RecEvent.CreateLayerWeightSample(0.1d, 0), new[] { 0.25f });
+            offset += WriteLegacyInputSourceWeightSample(bytes.AsSpan(offset), 0.15d, 0, 0, 0.4f) - 3;
+
+            bool success = RecBinaryFormat.TryRead(bytes.AsSpan(0, offset), out RecBinaryFormat.ReadResult result, out string error);
+
+            Assert.That(success, Is.True, error);
+            Assert.That(result.HasFooter, Is.False);
+            Assert.That(result.RecoveredFromTruncatedTail, Is.True);
+            Assert.That(result.Timeline.Events, Is.EqualTo(new[] { RecEvent.CreateLayerWeightSample(0.1d, 0) }));
+        }
+
+        [Test]
+        public void TryRead_LegacyBaselineInputSourceWeightAfterTimedRecord_ReturnsError()
+        {
+            // 旧形式の基準レコードも、基準は時刻付きレコードより前という並びの検査からは外さない。
+            byte[] bytes = new byte[256];
+            int offset = RecBinaryFormat.WriteHeader(bytes, 123L);
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset),
+                RecEvent.CreateIdDefine(0, RecEvent.IdDefinitionKind.Layer), ReadOnlySpan<float>.Empty, "face");
+            offset += RecBinaryFormat.WriteRecord(bytes.AsSpan(offset), RecEvent.CreateLayerWeightSample(0.1d, 0), new[] { 0.25f });
+            offset += WriteLegacyBaselineInputSourceWeight(bytes.AsSpan(offset), 0, 0, 0.75f);
+            offset += RecBinaryFormat.WriteFooter(bytes.AsSpan(offset), 0.1d, 3);
+
+            bool success = RecBinaryFormat.TryRead(bytes.AsSpan(0, offset), out _, out string error);
+
+            Assert.That(success, Is.False);
+            Assert.That(error, Does.Contain("precede"));
+        }
+
+        /// <summary>旧形式の kind 13（kind + timestamp + layer index + source index + weight = 17 バイト）を書く。</summary>
+        private static int WriteLegacyInputSourceWeightSample(Span<byte> destination, double timestamp, ushort layerIndex,
+            ushort sourceIndex, float weight)
+        {
+            destination[0] = 13;
+            BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(1, 8), BitConverter.DoubleToInt64Bits(timestamp));
+            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(9, 2), layerIndex);
+            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(11, 2), sourceIndex);
+            BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(13, 4), BitConverter.SingleToInt32Bits(weight));
+            return 17;
+        }
+
+        /// <summary>旧形式の kind 15（kind + layer index + source index + weight = 9 バイト）を書く。</summary>
+        private static int WriteLegacyBaselineInputSourceWeight(Span<byte> destination, ushort layerIndex, ushort sourceIndex,
+            float weight)
+        {
+            destination[0] = 15;
+            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(1, 2), layerIndex);
+            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(3, 2), sourceIndex);
+            BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(5, 4), BitConverter.SingleToInt32Bits(weight));
+            return 9;
         }
 
         [Test]
@@ -296,7 +388,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         public void TryRead_DuplicateBaselineLayerWeight_ReturnsError()
         {
             var baseline = new RecBaselineState(null, null, null, null,
-                new[] { new LayerWeightEntry("face", 0.5f) }, null);
+                new[] { new LayerWeightEntry("face", 0.5f) });
             var timeline = new RecTimeline(baseline, Array.Empty<RecEvent>(), Array.Empty<string>(), Array.Empty<string>(),
                 new[] { "face" }, 0d);
             byte[] bytes = RecBinaryFormat.Serialize(timeline, 123L);

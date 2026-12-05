@@ -13,8 +13,8 @@ namespace Hidano.FacialControl.Domain.Adapters
     public interface IAdapterBindingDefaultLayerInputs
     {
         /// <summary>
-        /// Returns default input source ids and weights for the specified layer name.
+        /// Returns default input source ids for the specified layer name.
         /// </summary>
-        IEnumerable<(string id, float weight)> GetDefaultLayerInputSources(string layerName);
+        IEnumerable<string> GetDefaultLayerInputSources(string layerName);
     }
 }

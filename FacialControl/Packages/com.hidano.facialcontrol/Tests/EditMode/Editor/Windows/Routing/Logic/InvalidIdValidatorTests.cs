@@ -44,9 +44,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "overlay",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "lipsync-overlay:a", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "ulipsync:a", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "unknown:ghost", weight = 0.5f },
+                    new InputSourceDeclarationSerializable { id = "lipsync-overlay:a" },
+                    new InputSourceDeclarationSerializable { id = "ulipsync:a" },
+                    new InputSourceDeclarationSerializable { id = "unknown:ghost" },
                 },
             });
 
@@ -76,8 +76,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "overlay",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "lipsync-overlay:a", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "ulipsync", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = "lipsync-overlay:a" },
+                    new InputSourceDeclarationSerializable { id = "ulipsync" },
                 },
             });
 
@@ -103,9 +103,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "emotion",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "timeline:emotion", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "timeline:layer0", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "unknown:ghost", weight = 0.5f },
+                    new InputSourceDeclarationSerializable { id = "timeline:emotion" },
+                    new InputSourceDeclarationSerializable { id = "timeline:layer0" },
+                    new InputSourceDeclarationSerializable { id = "unknown:ghost" },
                 },
             });
 
@@ -127,9 +127,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "emotion",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "rec:emotion", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "timeline", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "timeline:", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = "rec:emotion" },
+                    new InputSourceDeclarationSerializable { id = "timeline" },
+                    new InputSourceDeclarationSerializable { id = "timeline:" },
                 },
             });
 
@@ -156,7 +156,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "emotion",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "timeline:emotion", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = "timeline:emotion" },
                 },
             });
 
@@ -179,8 +179,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                 name = "emotion",
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = ":emotion", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "known", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = ":emotion" },
+                    new InputSourceDeclarationSerializable { id = "known" },
                 },
             });
 

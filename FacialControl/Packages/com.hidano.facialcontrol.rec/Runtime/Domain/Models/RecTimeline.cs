@@ -320,14 +320,6 @@ namespace Hidano.FacialControl.Rec.Domain.Models
                 return;
             }
 
-            if (evt.Kind == RecEventKind.InputSourceWeightSample)
-            {
-                if (evt.LayerIdIndex >= layerIdCount || evt.SourceIdIndex >= sourceIdCount)
-                {
-                    throw new ArgumentException("unknown weight id index", paramName);
-                }
-                return;
-            }
             if (evt.Kind == RecEventKind.AnalogSample || evt.Kind == RecEventKind.ValueProviderSample)
             {
                 if (evt.SourceIdIndex >= sourceIdCount)

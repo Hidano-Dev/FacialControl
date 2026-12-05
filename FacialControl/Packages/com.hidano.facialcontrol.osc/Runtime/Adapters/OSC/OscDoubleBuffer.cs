@@ -62,8 +62,7 @@ namespace Hidano.FacialControl.Adapters.OSC
         /// Swaps read and write buffers. Called from the main thread at frame boundaries.
         /// </summary>
         /// <remarks>
-        /// Index flip 後、新 read buffer の内容を新 write buffer へ copy-forward する
-        /// (<c>LayerInputSourceWeightBuffer.SwapIfDirty</c> と同じ Critical 1 対策)。
+        /// Index flip 後、新 read buffer の内容を新 write buffer へ copy-forward する。
         /// 旧実装は新 write buffer をゼロクリアしていたため、「その frame に受信しなかった
         /// index」が次の Swap で 0 として読者に観測され、bundle のパケット分断・ロスト・
         /// 受信の無い tick を挟んだ瞬間に表情が一瞬素に戻る不具合があった。

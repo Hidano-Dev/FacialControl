@@ -34,13 +34,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
                     new InputSourceDeclarationSerializable
                     {
                         id = "lipsync-overlay:a",
-                        weight = 0.25f,
                         optionsJson = "{\"mode\":\"first\"}",
                     },
                     new InputSourceDeclarationSerializable
                     {
                         id = "input",
-                        weight = 1f,
                         optionsJson = "{\"existing\":true}",
                     },
                 },
@@ -63,13 +61,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         }
 
         [Test]
-        public void AddDeclaration_NewCanonicalId_AppendsIdAndWeightAndMarksDirty()
+        public void AddDeclaration_NewCanonicalId_AppendsIdAndMarksDirty()
         {
-            _mapper.AddDeclaration(_serializedObject, 0, "lipsync-overlay:i", 0.75f);
+            _mapper.AddDeclaration(_serializedObject, 0, "lipsync-overlay:i");
 
             Assert.That(_profile.Layers[0].inputSources, Has.Count.EqualTo(3));
             Assert.That(_profile.Layers[0].inputSources[2].id, Is.EqualTo("lipsync-overlay:i"));
-            Assert.That(_profile.Layers[0].inputSources[2].weight, Is.EqualTo(0.75f));
             Assert.That(_profile.Layers[0].inputSources[2].optionsJson, Is.Empty);
             Assert.That(EditorUtility.IsDirty(_profile), Is.True);
 
@@ -84,15 +81,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             _profile.Layers[0].inputSources.Add(new InputSourceDeclarationSerializable
             {
                 id = "input",
-                weight = 0.4f,
                 optionsJson = "{\"existing\":false,\"last\":true}",
             });
 
-            _mapper.AddDeclaration(_serializedObject, 0, "input", 0.6f);
+            _mapper.AddDeclaration(_serializedObject, 0, "input");
 
             Assert.That(_profile.Layers[0].inputSources, Has.Count.EqualTo(2));
             Assert.That(_profile.Layers[0].inputSources[1].id, Is.EqualTo("input"));
-            Assert.That(_profile.Layers[0].inputSources[1].weight, Is.EqualTo(0.6f));
             Assert.That(_profile.Layers[0].inputSources[1].optionsJson, Is.EqualTo("{\"existing\":false,\"last\":true}"));
         }
 
@@ -102,7 +97,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             _profile.Layers[0].inputSources.Add(new InputSourceDeclarationSerializable
             {
                 id = "input",
-                weight = 0.2f,
                 optionsJson = "{}",
             });
 
@@ -114,15 +108,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             Undo.PerformUndo();
 
             Assert.That(_profile.Layers[0].inputSources, Has.Count.EqualTo(3));
-        }
-
-        [Test]
-        public void SetWeight_ExistingDeclaration_UpdatesWeightWithoutChangingOptionsJson()
-        {
-            _mapper.SetWeight(_serializedObject, 0, "input", 0.35f);
-
-            Assert.That(_profile.Layers[0].inputSources[1].weight, Is.EqualTo(0.35f));
-            Assert.That(_profile.Layers[0].inputSources[1].optionsJson, Is.EqualTo("{\"existing\":true}"));
         }
 
         [Test]
@@ -152,19 +137,5 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.AreEqual(new[] { "emotion" }, layer.layerOverrideMask);
         }
 
-        [Test]
-        public void ContinuousWeightEdit_MultipleUpdates_CollapsesUndoToSingleStep()
-        {
-            _mapper.BeginContinuousWeight(_serializedObject, 0, "input");
-            _mapper.SetWeightContinuous(_serializedObject, 0, "input", 0.2f);
-            _mapper.SetWeightContinuous(_serializedObject, 0, "input", 0.8f);
-            _mapper.EndContinuousWeight();
-
-            Assert.That(_profile.Layers[0].inputSources[1].weight, Is.EqualTo(0.8f));
-
-            Undo.PerformUndo();
-
-            Assert.That(_profile.Layers[0].inputSources[1].weight, Is.EqualTo(1f));
-        }
     }
 }

@@ -232,10 +232,10 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
                 EmotionLayer);
 
             var expressionUseCase = new ExpressionUseCase(profile);
-            var additional = new List<(int layerIdx, IInputSource source, float weight)>
+            var additional = new List<(int layerIdx, IInputSource source)>
             {
-                (0, overlaySource, 1f),
-                (0, lipSyncSource, 1f),
+                (0, overlaySource),
+                (0, lipSyncSource),
             };
             var layerUseCase = new LayerUseCase(profile, expressionUseCase, BlendShapeNames, additional);
 
@@ -264,8 +264,8 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
                 {
                     new[]
                     {
-                        new InputSourceDeclaration($"{OverlayInputSource.ReservedIdPrefix}:{SlotA}", 1f, null),
-                        new InputSourceDeclaration($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}", 1f, null),
+                        new InputSourceDeclaration($"{OverlayInputSource.ReservedIdPrefix}:{SlotA}", null),
+                        new InputSourceDeclaration($"{LipSyncPhonemeOverlayInputSource.SlugPrefix}:{SlotA}", null),
                     },
                 },
                 defaultOverlays: defaultOverlays,

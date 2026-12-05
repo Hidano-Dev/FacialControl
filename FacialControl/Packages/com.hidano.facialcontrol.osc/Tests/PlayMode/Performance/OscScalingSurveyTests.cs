@@ -522,7 +522,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         private static FacialProfile CreateReceiverProfile(string receiverSlug)
         {
             InputSourceDeclaration[][] layerInputSources = receiverSlug != null
-                ? new[] { new[] { new InputSourceDeclaration(receiverSlug, 1f, null) } }
+                ? new[] { new[] { new InputSourceDeclaration(receiverSlug, null) } }
                 : null;
             return new FacialProfile(
                 "2.0",

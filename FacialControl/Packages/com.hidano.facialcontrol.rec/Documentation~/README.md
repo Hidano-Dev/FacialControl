@@ -27,9 +27,11 @@
 | 9 / 10 | `ExpressionActivate` / `ExpressionDeactivate` | 系1 の Expression 操作 |
 | 11 | `BaselineExpression` | 系1 の開始時基準 |
 | 12 | `LayerWeightSample` | レイヤー weight の時刻付き値 |
-| 13 | `InputSourceWeightSample` | 入力源 weight の時刻付き値 |
+| 13 | `LegacyInputSourceWeightSample` | 旧形式の入力源 weight の時刻付き値（17 byte）。書かない。読込時は読み飛ばす |
 | 14 | `BaselineLayerWeight` | レイヤー weight の開始時基準 |
-| 15 | `BaselineInputSourceWeight` | 入力源 weight の開始時基準 |
+| 15 | `LegacyBaselineInputSourceWeight` | 旧形式の入力源 weight の開始時基準（9 byte）。書かない。読込時は読み飛ばす |
+
+入力源ごとの weight は HID-535 で廃止しました。kind 13 / 15 は以前の REC で録ったファイルを読めるように、固定長で読み飛ばします（レコード数には数え、基準は時刻付きレコードより前という並びの検査も従来どおり行います）。値は使いません。kind 値は他の種別へ再利用しません。`formatVersion` は 1 のままです。
 | 255 | `Footer` | duration と record count |
 
 値提供型は `ValueCount` と mask byte 列を持ちます。mask は byte 列の LSB-first 表現で、値は mask の立っている index 順に疎に格納されます。mask 外の非ゼロ値はファイルに保存されず、再生でも再現されません。
@@ -85,7 +87,7 @@ baseline 値を seed にした再生用 source に置換し、その他の sourc
 
 ### weight
 
-ライブの weight 書込を遮断し、宣言値へリセットしてから基準を確立し、REC の layer weight / input-source weight を注入します。停止時は停止時点の値を維持し、その後のライブ書込を受け付けます。
+ライブの weight 書込を遮断し、宣言値へリセットしてから基準を確立し、REC のレイヤー weight を注入します。停止時は停止時点の値を維持し、その後のライブ書込を受け付けます。
 
 ## 保存先
 
@@ -109,7 +111,7 @@ Timeline REC Export（`com.hidano.facialcontrol.timeline`）が書き出す kind
 | 4（アナログ・gaze） | 入力源 id ごとの Value トラック（Analog / Gaze） |
 | 7 / 8（値提供型） | 入力源 id ごとの Value トラック（ValueProvider）。kind 8 の基準を t=0 の状態とし、kind 7 の差分を REC 再生と同じ規則で積み上げて、BlendShape ごとの値・寄与 mask・有効状態の階段カーブにする。BlendShape は Profile の参照モデルの名前が記録の mask 長と矛盾しなければ名前、そうでなければ記録時の index で保存する |
 | 9 / 10（系1） | Export 対象外。時刻付きレコードがあれば Export 1 回につき 1 回、件数付きの Warning |
-| 12 / 13（weight） | Export 対象外。時刻付きレコードがあれば Export 1 回につき 1 回、件数付きの Warning |
-| 5 / 6 / 11 / 14 / 15（値提供型以外の基準） | 変換しない |
+| 12 / 14（レイヤー weight） | レイヤーごとの Layer Weight トラック。kind 14 の基準を t=0 の状態とし、kind 12 を次のサンプルまで保持する階段カーブにする |
+| 5 / 6 / 11（トリガー・アナログ・系1 の基準） | 変換しない |
 
-Timeline に系1・weight を表すトラックは無いため、書き出した Timeline の再生では録画中のそれらの変化は再現されません。再現したい場合は REC の再生を使ってください。
+Timeline に系1 を表すトラックは無いため、書き出した Timeline の再生では録画中の系1 の変化は再現されません。再現したい場合は REC の再生を使ってください。

@@ -34,10 +34,11 @@
 | フィールド | 型 | 説明 |
 |---|---|---|
 | `id` | string | binding が登録する入力源 id。`<slug>` または `<slug>:<sub>`。正規表現 `^[a-zA-Z0-9_.\-:]{1,64}$` |
-| `weight` | float | 既定 1.0 |
 | `options` | object | 入力源固有のオプション（例: `{ "stalenessSeconds": 1.0 }`）。内部では文字列として保持される |
 
 同じレイヤー内で `id` が重複した場合は最後の出現を採用して警告を出す。
+
+同じレイヤーの入力源は値をそのまま足し合わせ、0〜1 にクランプする。入力源ごとの重みは無い。以前の形式の `weight` フィールドは読み飛ばす。
 
 ## Expression
 
@@ -98,13 +99,13 @@
             "name": "emotion",
             "priority": 0,
             "exclusionMode": "lastWins",
-            "inputSources": [{ "id": "input-system", "weight": 1.0 }]
+            "inputSources": [{ "id": "input-system" }]
         },
         {
             "name": "overlay",
             "priority": 10,
             "exclusionMode": "blend",
-            "inputSources": [{ "id": "overlay:blink", "weight": 1.0 }]
+            "inputSources": [{ "id": "overlay:blink" }]
         }
     ],
     "expressions": [

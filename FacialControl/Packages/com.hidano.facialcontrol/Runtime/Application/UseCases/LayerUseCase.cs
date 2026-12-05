@@ -10,7 +10,7 @@ namespace Hidano.FacialControl.Application.UseCases
 {
     /// <summary>
     /// レイヤーの補間更新と最終 BlendShape 出力の計算を管理するユースケース。
-    /// 内部では <see cref="LayerInputSourceAggregator"/> / <see cref="LayerInputSourceWeightBuffer"/> /
+    /// 内部では <see cref="LayerInputSourceAggregator"/> /
     /// <see cref="LayerInputSourceRegistry"/> に委譲し、per-layer Expression 遷移を
     /// <see cref="IInputSource"/> アダプタとして供給する。公開 API シグネチャは非破壊に維持する
     /// 。
@@ -23,7 +23,7 @@ namespace Hidano.FacialControl.Application.UseCases
         private readonly ExpressionUseCase _expressionUseCase;
         private string[] _blendShapeNames;
         private readonly Dictionary<string, float> _layerWeights;
-        private IReadOnlyList<(int layerIdx, IInputSource source, float weight)> _additionalInputSources;
+        private IReadOnlyList<(int layerIdx, IInputSource source)> _additionalInputSources;
         private IReadOnlyList<string> _additionalInputSourceIds;
         private readonly List<Expression> _activeBuffer = new List<Expression>();
         private readonly Dictionary<string, List<Expression>> _groupedByLayer = new Dictionary<string, List<Expression>>();
@@ -32,7 +32,6 @@ namespace Hidano.FacialControl.Application.UseCases
         private readonly List<Expression> _layer2ActiveBuffer = new List<Expression>();
 
         private LayerInputSourceRegistry _registry;
-        private LayerInputSourceWeightBuffer _weightBuffer;
         private LayerInputSourceAggregator _aggregator;
         private ILayerSourceValueObserver _sourceValueObserver;
         private LayerExpressionSource[] _layerSources;
@@ -42,8 +41,6 @@ namespace Hidano.FacialControl.Application.UseCases
         private LayerBlender.LayerInput[] _filteredLayerInputs;
         private ILayerWeightObserver _weightObserver;
         private float[] _lastNotifiedLayerWeights;
-        private float[] _lastNotifiedSlotWeights;
-        private float[] _declaredSlotWeights;
         private bool _liveWeightsSuspended;
         private bool _layerNamesAreUnique;
         // プロファイルで inputSources を宣言したレイヤーは、そのレイヤー自体を
@@ -86,13 +83,13 @@ namespace Hidano.FacialControl.Application.UseCases
         /// 同レイヤー上で追加登録する <see cref="IInputSource"/> の列。
         /// sourceIdx は各レイヤー内で 1 から昇順に自動割当される。<c>null</c> は空列と同義。
         /// 各 binding は VContainer LifetimeScope 経由で <c>InputSourceRegistry</c> に IInputSource を登録し、
-        /// 解決済みインスタンスを per-layer 加重和に合流させる。
+        /// 解決済みインスタンスを per-layer の和に合流させる。
         /// </param>
         public LayerUseCase(
             FacialProfile profile,
             ExpressionUseCase expressionUseCase,
             string[] blendShapeNames,
-            IReadOnlyList<(int layerIdx, IInputSource source, float weight)> additionalInputSources)
+            IReadOnlyList<(int layerIdx, IInputSource source)> additionalInputSources)
             : this(profile, expressionUseCase, blendShapeNames, additionalInputSources, null)
         {
         }
@@ -107,7 +104,7 @@ namespace Hidano.FacialControl.Application.UseCases
             FacialProfile profile,
             ExpressionUseCase expressionUseCase,
             string[] blendShapeNames,
-            IReadOnlyList<(int layerIdx, IInputSource source, float weight)> additionalInputSources,
+            IReadOnlyList<(int layerIdx, IInputSource source)> additionalInputSources,
             IReadOnlyList<string> additionalInputSourceIds)
         {
             if (blendShapeNames == null)
@@ -157,7 +154,7 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <summary>
         /// 全レイヤーの補間を deltaTime 分だけ進行させる。
         /// アクティブな Expression の変更を検出し、遷移割込を処理したうえで、
-        /// Aggregator 経由で per-layer 加重和 + LayerBlender による優先度ブレンドを行う。
+        /// Aggregator 経由で per-layer の和 + LayerBlender による優先度ブレンドを行う。
         /// </summary>
         /// <param name="deltaTime">経過時間（秒）</param>
         public void UpdateWeights(float deltaTime)
@@ -358,22 +355,6 @@ namespace Hidano.FacialControl.Application.UseCases
         public ReadOnlySpan<float> BlendedOutputSpan
             => _finalOutput == null ? ReadOnlySpan<float>.Empty : new ReadOnlySpan<float>(_finalOutput);
 
-        /// <summary>
-        /// (layer, source) スロットの入力源ウェイトをランタイムで書込む。
-        /// 任意スレッドから呼出可能で、書込は次回 <see cref="UpdateWeights"/>
-        /// (内部の <c>Aggregator.Aggregate</c> 入口の <c>SwapIfDirty</c>) 以降に観測される。
-        /// 値は 0〜1 に silent clamp され、範囲外 (layer, source) は警告 + no-op 。
-        /// 未初期化 (Dispose 済 / 空プロファイル) の場合は no-op。
-        /// </summary>
-        /// <param name="layerIdx">レイヤーインデックス。</param>
-        /// <param name="sourceIdx">入力源インデックス。<c>0</c> は <see cref="LayerExpressionSource"/> の予約枠、
-        /// 追加 <see cref="IInputSource"/> は登録順に <c>1, 2, ...</c> を取る。</param>
-        /// <param name="weight">ウェイト値。範囲外は silent clamp される 。</param>
-        public void SetInputSourceWeight(int layerIdx, int sourceIdx, float weight)
-        {
-            _weightBuffer?.SetWeight(layerIdx, sourceIdx, weight);
-        }
-
         public bool IsLiveWeightSuspended => _liveWeightsSuspended;
         public bool LayerNamesAreUnique => _layerNamesAreUnique;
 
@@ -381,35 +362,23 @@ namespace Hidano.FacialControl.Application.UseCases
         {
             if (_liveWeightsSuspended) return false;
             _liveWeightsSuspended = true;
-            if (_weightBuffer == null || _weightBuffer.SuspendLiveWrites())
-                return true;
-
-            _liveWeightsSuspended = false;
-            return false;
+            return true;
         }
 
         public bool ResumeLiveWeights()
         {
             if (!_liveWeightsSuspended) return false;
-            _weightBuffer?.ResumeLiveWrites();
             _liveWeightsSuspended = false;
             return true;
         }
 
         public void ResetWeightsToDeclared()
         {
-            if (_weightBuffer == null) return;
+            if (_layerInterWeights == null) return;
             for (int l = 0; l < _layerInterWeights.Length; l++)
             {
                 _layerInterWeights[l] = 1f;
                 _lastNotifiedLayerWeights[l] = 1f;
-                int count = _registry.GetSourceCountForLayer(l);
-                for (int s = 0; s < count; s++)
-                {
-                    float weight = GetDeclaredSlotWeight(l, s);
-                    _weightBuffer.SetWeightBypassingLiveGate(l, s, weight);
-                    _lastNotifiedSlotWeights[l * _registry.MaxSourcesPerLayer + s] = weight;
-                }
             }
         }
 
@@ -423,9 +392,6 @@ namespace Hidano.FacialControl.Application.UseCases
             return true;
         }
 
-        public bool TrySetBaselineInputSourceWeight(string layerName, string slotId, float weight)
-            => TrySetInputSourceWeight(layerName, slotId, weight, true);
-
         public bool TryInjectLayerWeight(string layerName, float weight)
         {
             int layerIdx = FindLayerIndex(layerName);
@@ -434,9 +400,6 @@ namespace Hidano.FacialControl.Application.UseCases
             return true;
         }
 
-        public bool TryInjectInputSourceWeight(string layerName, string slotId, float weight)
-            => TrySetInputSourceWeight(layerName, slotId, weight, false);
-
         public void CollectLayerWeights(List<LayerWeightEntry> buffer)
         {
             if (buffer == null) throw new ArgumentNullException(nameof(buffer));
@@ -444,39 +407,6 @@ namespace Hidano.FacialControl.Application.UseCases
             var layers = _profile.Layers.Span;
             for (int l = 0; l < layers.Length; l++)
                 buffer.Add(new LayerWeightEntry(layers[l].Name, _layerInterWeights[l]));
-        }
-
-        public void CollectInputSourceWeights(List<InputSourceWeightEntry> buffer)
-        {
-            if (buffer == null) throw new ArgumentNullException(nameof(buffer));
-            buffer.Clear();
-            if (_registry == null || _weightBuffer == null) return;
-            var layers = _profile.Layers.Span;
-            for (int l = 0; l < layers.Length; l++)
-            {
-                int count = _registry.GetSourceCountForLayer(l);
-                for (int s = 0; s < count; s++)
-                {
-                    string slotId = s == 0 ? WeightSlotIds.ExpressionSlotId : _registry.GetSlotId(l, s);
-                    // 基準捕捉は最新の書込値を読む。読取側（GetWeight）は最初の UpdateWeights まで 0 のため、
-                    // 初期化直後に録画を開始すると全スロット weight 0 の基準になってしまう。
-                    if (_registry.GetSource(l, s) != null && !string.IsNullOrEmpty(slotId))
-                        buffer.Add(new InputSourceWeightEntry(layers[l].Name, slotId, _weightBuffer.GetPendingWeight(l, s)));
-                }
-            }
-        }
-
-        private bool TrySetInputSourceWeight(string layerName, string slotId, float weight, bool updateLastNotified)
-        {
-            int layerIdx = FindLayerIndex(layerName);
-            if (layerIdx < 0 || _registry == null || _weightBuffer == null || string.IsNullOrEmpty(slotId)) return false;
-            int sourceIdx = slotId == WeightSlotIds.ExpressionSlotId ? 0 : _registry.FindSourceIndex(layerIdx, slotId);
-            if (sourceIdx < 0 || sourceIdx >= _registry.GetSourceCountForLayer(layerIdx)) return false;
-            float clamped = Clamp01(weight);
-            _weightBuffer.SetWeightBypassingLiveGate(layerIdx, sourceIdx, clamped);
-            if (updateLastNotified)
-                _lastNotifiedSlotWeights[layerIdx * _registry.MaxSourcesPerLayer + sourceIdx] = clamped;
-            return true;
         }
 
         private int FindLayerIndex(string layerName)
@@ -488,15 +418,8 @@ namespace Hidano.FacialControl.Application.UseCases
             return -1;
         }
 
-        private float GetDeclaredSlotWeight(int layerIdx, int sourceIdx)
-        {
-            if (_declaredSlotWeights == null || _registry == null) return sourceIdx == 0 ? 1f : 0f;
-            int index = layerIdx * _registry.MaxSourcesPerLayer + sourceIdx;
-            return index < _declaredSlotWeights.Length ? _declaredSlotWeights[index] : 0f;
-        }
-
         /// <summary>
-        /// 消費点で確定したレイヤー / 入力源 weight の観測者を設定する。
+        /// 消費点で確定したレイヤー weight の観測者を設定する。
         /// 接続時は現在の実効値を前回通知値へ同期し、接続そのものでは通知しない。
         /// </summary>
         public void SetWeightObserver(ILayerWeightObserver observer)
@@ -517,24 +440,18 @@ namespace Hidano.FacialControl.Application.UseCases
         /// </summary>
         /// <param name="layerIdx">後付けバインド先レイヤー。</param>
         /// <param name="source">登録する入力源。</param>
-        /// <param name="weight">
-        /// この source のレイヤー内ブレンド weight（プロファイル宣言由来）。
-        /// init 経路（<see cref="InitializePipeline"/>）の追加ソースと同じく weight バッファへ焼く。
-        /// これを行わないと Aggregator が weight=0 とみなし（<c>w &gt; 0f</c> ガード）、
-        /// source が値を書いても最終ブレンドへ寄与しない。
-        /// </param>
-        public void BindLateInputSource(int layerIdx, IInputSource source, float weight)
+        public void BindLateInputSource(int layerIdx, IInputSource source)
         {
-            BindLateInputSource(layerIdx, source?.Id, source, weight);
+            BindLateInputSource(layerIdx, source?.Id, source);
         }
 
         /// <summary>
-        /// <see cref="BindLateInputSource(int, IInputSource, float)"/> の宣言 id 指定版。
+        /// <see cref="BindLateInputSource(int, IInputSource)"/> の宣言 id 指定版。
         /// <paramref name="declaredId"/>（レイヤー宣言の id = <c>InputSourceRegistry</c> の登録キー）でスロットを同定する。
         /// <c>OscInputSource</c> のように <c>source.Id</c> が常に同じ入力源を同一レイヤーに複数宣言していても、
         /// 置換対象のスロットを取り違えない。
         /// </summary>
-        public void BindLateInputSource(int layerIdx, string declaredId, IInputSource source, float weight)
+        public void BindLateInputSource(int layerIdx, string declaredId, IInputSource source)
         {
             if (source == null || _registry == null)
             {
@@ -546,9 +463,7 @@ namespace Hidano.FacialControl.Application.UseCases
             IInputSource slotSource = AcquireLayerSlotSource(layerIdx, source);
             if (existingIdx >= 0)
             {
-                // 同 id は同じスロットへその場置換する。remove + append だと後続スロットの source だけが詰まり
-                // weight 列は詰まらないため、他 source の weight が入れ替わって元に戻らなくなる
-                // （例: [VP=.2, trigger=.8] → 置換後 [trigger=.2, VP=.2]）。
+                // 同 id は同じスロットへその場置換する（スロット順を保つ）。
                 IInputSource previousSlotSource = _registry.GetSource(layerIdx, existingIdx);
                 if (!_registry.TryReplaceSource(layerIdx, existingIdx, slotSource))
                 {
@@ -559,32 +474,15 @@ namespace Hidano.FacialControl.Application.UseCases
                 // 同じ入力源の差し替えなら同じ子スタックを取り直しているので、参照数だけが戻る（遷移状態は保たれる）。
                 ExpressionTriggerInputSourceBase.ReleaseLayerStack(previousSlotSource);
 
-                if (_liveWeightsSuspended)
-                    SetDeclaredSlotWeight(layerIdx, existingIdx, weight);
-                else
-                    SetStructuralSlotWeight(layerIdx, existingIdx, weight, applyWeight: true);
                 MarkLayerHasAdditionalSources(layerIdx);
                 return;
             }
 
-            // TryAddSource は末尾スロット（現在の source 数）へ置く。追加前に確定させる。
-            int newSourceIdx = _registry.GetSourceCountForLayer(layerIdx);
-            int previousMaxSources = _registry.MaxSourcesPerLayer;
+            // TryAddSource は末尾スロット（現在の source 数）へ置く。
             if (!_registry.TryAddSource(layerIdx, slotSource, slotId))
             {
                 ExpressionTriggerInputSourceBase.ReleaseLayerStack(slotSource);
                 return;
-            }
-
-            // registry が容量拡張していれば weight バッファと前回通知値の配列を追随させ、宣言 weight を該当スロットへ焼く。
-            // これがないと Aggregator の w>0 ガードで source の書込値が破棄される。
-            EnsureLastNotifiedSlotCapacity(previousMaxSources);
-            if (_weightBuffer != null)
-            {
-                _weightBuffer.EnsureMaxSourcesPerLayer(_registry.MaxSourcesPerLayer);
-                ResizeDeclaredSlotWeights(previousMaxSources, _registry.MaxSourcesPerLayer);
-                // 新規スロットの初期値は構造書込。遮断中でも参加できるよう、常に live gate を迂回する。
-                SetStructuralSlotWeight(layerIdx, newSourceIdx, weight, applyWeight: false);
             }
 
             // blend フィルタ（UpdateWeights）がこのレイヤーを含めるよう追加ソース有りフラグを立てる。
@@ -602,16 +500,6 @@ namespace Hidano.FacialControl.Application.UseCases
             }
         }
 
-
-        /// <summary>
-        /// 入力源ウェイトのバルク書込スコープを開始する。
-        /// 返された <see cref="LayerInputSourceWeightBuffer.BulkScope"/> の
-        /// <c>SetWeight</c> で書いた値はスコープの <c>Dispose</c> (= CommitBulk) 時に
-        /// writeBuffer へ一括 flush される 。
-        /// 未初期化の場合は no-op となる <c>default(BulkScope)</c> を返す
-        /// (内部の owner 参照が null のため <c>SetWeight</c> / <c>Dispose</c> は安全)。
-        /// </summary>
-        /// <returns><see cref="IDisposable"/> として <c>using</c> 文で利用可能なスコープ。</returns>
         /// <summary>
         /// 遅延バインドされた追加入力ソースをレイヤーから除去する。
         /// Unregister 伝搬時に当該 id を合成対象から外し、未解決時挙動へ戻すための薄いラッパ。
@@ -626,7 +514,6 @@ namespace Hidano.FacialControl.Application.UseCases
             }
 
             int removedIdx = _registry.FindSourceIndex(layerIdx, id);
-            int countBefore = _registry.GetSourceCountForLayer(layerIdx);
             IInputSource removedSource = removedIdx >= 0 ? _registry.GetSource(layerIdx, removedIdx) : null;
             if (!_registry.TryRemoveSource(layerIdx, Hidano.FacialControl.Domain.Models.InputSourceId.Parse(id)))
             {
@@ -634,38 +521,6 @@ namespace Hidano.FacialControl.Application.UseCases
             }
 
             ExpressionTriggerInputSourceBase.ReleaseLayerStack(removedSource);
-
-            // registry は後続スロットを詰める（compact）ので weight 列も同じだけ詰め、残る source の weight を保つ。
-            if (_weightBuffer != null && removedIdx >= 0)
-            {
-                float[] declaredWeightsBefore = null;
-                if (_declaredSlotWeights != null)
-                {
-                    declaredWeightsBefore = new float[countBefore];
-                    int max = _registry.MaxSourcesPerLayer;
-                    for (int s = 0; s < countBefore; s++)
-                        declaredWeightsBefore[s] = _declaredSlotWeights[layerIdx * max + s];
-                }
-                for (int s = removedIdx; s < countBefore - 1; s++)
-                {
-                    SetStructuralSlotWeight(layerIdx, s, _weightBuffer.GetWeight(layerIdx, s + 1), applyWeight: !_liveWeightsSuspended);
-                }
-
-                SetStructuralSlotWeight(layerIdx, countBefore - 1, 0f, applyWeight: !_liveWeightsSuspended);
-                if (_declaredSlotWeights != null)
-                {
-                    int max = _registry.MaxSourcesPerLayer;
-                    for (int s = removedIdx; s < countBefore - 1; s++)
-                        _declaredSlotWeights[layerIdx * max + s] = declaredWeightsBefore[s + 1];
-                    _declaredSlotWeights[layerIdx * max + countBefore - 1] = 0f;
-                }
-                if (_lastNotifiedSlotWeights != null)
-                {
-                    int max = _registry.MaxSourcesPerLayer;
-                    for (int s = removedIdx; s < countBefore; s++)
-                        _lastNotifiedSlotWeights[layerIdx * max + s] = float.NaN;
-                }
-            }
 
             if (_layerHasAdditionalSources != null
                 && (uint)layerIdx < (uint)_layerHasAdditionalSources.Length)
@@ -676,7 +531,7 @@ namespace Hidano.FacialControl.Application.UseCases
 
         /// <summary>
         /// 指定レイヤーに宣言 id <paramref name="id"/> の追加入力源が接続済みかを返す。
-        /// init 時に解決された宣言経路のスロットと、<see cref="BindLateInputSource(int, string, IInputSource, float)"/>
+        /// init 時に解決された宣言経路のスロットと、<see cref="BindLateInputSource(int, string, IInputSource)"/>
         /// による後付け接続のどちらも同じスロット同定キー（宣言 id）で判定する。
         /// 範囲外レイヤー・null / 空 id・未初期化（Dispose 済）は false。
         /// </summary>
@@ -692,58 +547,11 @@ namespace Hidano.FacialControl.Application.UseCases
             return _registry.FindSourceIndex(layerIdx, id) >= 0;
         }
 
-        public LayerInputSourceWeightBuffer.BulkScope BeginInputSourceWeightBatch()
-        {
-            if (_weightBuffer == null)
-            {
-                return default;
-            }
-            return _weightBuffer.BeginBulk();
-        }
-
-        private void SetStructuralSlotWeight(int layerIdx, int sourceIdx, float weight, bool applyWeight)
-        {
-            if (_weightBuffer == null) return;
-            if (applyWeight) _weightBuffer.SetWeight(layerIdx, sourceIdx, weight);
-            else _weightBuffer.SetWeightBypassingLiveGate(layerIdx, sourceIdx, weight);
-            SetDeclaredSlotWeight(layerIdx, sourceIdx, weight);
-        }
-
-        private void SetDeclaredSlotWeight(int layerIdx, int sourceIdx, float weight)
-        {
-            if (_declaredSlotWeights != null && _registry != null)
-                _declaredSlotWeights[layerIdx * _registry.MaxSourcesPerLayer + sourceIdx] = Clamp01(weight);
-        }
-
-        private void ResizeDeclaredSlotWeights(int oldMax, int newMax)
-        {
-            if (_declaredSlotWeights == null || oldMax == newMax) return;
-            var resized = new float[_registry.LayerCount * newMax];
-            for (int l = 0; l < _registry.LayerCount; l++)
-                for (int s = 0; s < oldMax; s++)
-                    resized[l * newMax + s] = _declaredSlotWeights[l * oldMax + s];
-            _declaredSlotWeights = resized;
-        }
-
-        /// <summary>
-        /// 直近 <see cref="UpdateWeights"/> で観測された (layer, source) ウェイトの
-        /// 診断スナップショットを返す 。Editor の読取専用ビュー向け 。
-        /// 未初期化 / Dispose 済 の場合は空リストを返す。
-        /// </summary>
-        public IReadOnlyList<LayerSourceWeightEntry> GetInputSourceWeightsSnapshot()
-        {
-            if (_aggregator == null)
-            {
-                return Array.Empty<LayerSourceWeightEntry>();
-            }
-            return _aggregator.GetSnapshot();
-        }
-
         /// <summary>
         /// <paramref name="expressionId"/> の今の適用度を、レイヤーに登録された入力源のうち
         /// <see cref="IExpressionWeightSource"/> を実装するものから集めて返す (HID-530)。
         /// 複数の入力源が同じ Expression を扱うときは最大値を返す。
-        /// 適用度は入力源の中での値で、レイヤー weight や入力源 weight は掛けていない。
+        /// 適用度は入力源の中での値で、レイヤー weight は掛けていない。
         /// 抑止リスト (HID-531) で止められている Expression は、止められているぶんを差し引いた値
         /// （適用度 × (1 − 抑止係数)）を返す。
         /// 毎フレーム呼んでもヒープ確保をしない。
@@ -917,7 +725,7 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
-        /// 内部の Registry / WeightBuffer が保持する NativeArray を解放する。
+        /// 内部の Registry が保持する NativeArray を解放する。
         /// 呼出後に <see cref="UpdateWeights"/> / <see cref="SetProfile"/> を呼ぶと
         /// 再構築は行われず、<see cref="GetBlendedOutput"/> は直近の出力コピーを返し続ける。
         /// </summary>
@@ -1002,10 +810,7 @@ namespace Hidano.FacialControl.Application.UseCases
         private void DisposePipeline()
         {
             _registry?.Dispose();
-            _weightBuffer?.Dispose();
             _registry = null;
-            _weightBuffer = null;
-            _declaredSlotWeights = null;
             _aggregator = null;
         }
 
@@ -1051,7 +856,6 @@ namespace Hidano.FacialControl.Application.UseCases
 
             // 追加の IInputSource を各レイヤー内 sourceIdx=1,2,... に割当。
             // sourceIdx=0 は LayerExpressionSource の予約枠。
-            var additionalWeights = new List<(int layerIdx, int sourceIdx, float weight)>();
             if (_additionalInputSources != null && _additionalInputSources.Count > 0 && layerCount > 0)
             {
                 var nextSourceIdx = new int[layerCount];
@@ -1072,43 +876,17 @@ namespace Hidano.FacialControl.Application.UseCases
                         _additionalInputSourceIds != null && i < _additionalInputSourceIds.Count
                             ? _additionalInputSourceIds[i]
                             : null);
-                    additionalWeights.Add((entry.layerIdx, sourceIdx, entry.weight));
                     _layerHasAdditionalSources[entry.layerIdx] = true;
                 }
             }
 
             _registry = new LayerInputSourceRegistry(_profile, bsCount, bindings, bindingSlotIds);
-            int maxSources = _registry.MaxSourcesPerLayer > 0 ? _registry.MaxSourcesPerLayer : 1;
-            _weightBuffer = new LayerInputSourceWeightBuffer(layerCount, maxSources);
-            _declaredSlotWeights = new float[layerCount * maxSources];
-            for (int l = 0; l < layerCount; l++)
-            {
-                _weightBuffer.SetWeight(l, 0, 1f);
-                _declaredSlotWeights[l * maxSources] = 1f;
-            }
-            for (int i = 0; i < additionalWeights.Count; i++)
-            {
-                var aw = additionalWeights[i];
-                _weightBuffer.SetWeight(aw.layerIdx, aw.sourceIdx, aw.weight);
-                _declaredSlotWeights[(aw.layerIdx * maxSources) + aw.sourceIdx] = Clamp01(aw.weight);
-            }
-
-            // 遮断中に SetProfile で再構築された場合も、新しいバッファへ遮断を引き継ぎ 2 系統の遮断状態を揃える
-            // （再生中の再初期化は既知制限だが、レイヤー側だけ遮断・バッファ側は素通しという片寄りを作らない）。
-            if (_liveWeightsSuspended)
-            {
-                _weightBuffer.SuspendLiveWrites();
-            }
-            _aggregator = new LayerInputSourceAggregator(_registry, _weightBuffer, bsCount);
+            _aggregator = new LayerInputSourceAggregator(_registry, bsCount);
             _aggregator.SetSourceValueObserver(_sourceValueObserver);
             ReleaseLayerSlotSources(previousSlotSources);
 
             _lastNotifiedLayerWeights = layerCount == 0 ? Array.Empty<float>() : new float[layerCount];
-            _lastNotifiedSlotWeights = layerCount == 0
-                ? Array.Empty<float>()
-                : new float[layerCount * maxSources];
             InitializeUnobservedWeights(_lastNotifiedLayerWeights);
-            InitializeUnobservedWeights(_lastNotifiedSlotWeights);
             if (_weightObserver != null)
             {
                 SyncLastNotifiedWeights();
@@ -1131,34 +909,12 @@ namespace Hidano.FacialControl.Application.UseCases
                     _lastNotifiedLayerWeights[l] = layerWeight;
                     _weightObserver.OnLayerWeightSample(layerSpan[l].Name, layerWeight);
                 }
-
-                int sourceCount = _registry.GetSourceCountForLayer(l);
-                for (int s = 0; s < sourceCount; s++)
-                {
-                    if (_registry.GetSource(l, s) == null)
-                    {
-                        continue;
-                    }
-
-                    float sourceWeight = _weightBuffer.GetWeight(l, s);
-                    int flatIndex = (l * _registry.MaxSourcesPerLayer) + s;
-                    if (!WeightsDiffer(sourceWeight, _lastNotifiedSlotWeights[flatIndex]))
-                    {
-                        continue;
-                    }
-
-                    _lastNotifiedSlotWeights[flatIndex] = sourceWeight;
-                    string slotId = s == 0
-                        ? WeightSlotIds.ExpressionSlotId
-                        : _registry.GetSlotId(l, s);
-                    _weightObserver.OnInputSourceWeightSample(layerSpan[l].Name, slotId, sourceWeight);
-                }
             }
         }
 
         private void SyncLastNotifiedWeights()
         {
-            if (_weightBuffer == null || _registry == null)
+            if (_registry == null)
             {
                 return;
             }
@@ -1167,53 +923,7 @@ namespace Hidano.FacialControl.Application.UseCases
             for (int l = 0; l < layerSpan.Length; l++)
             {
                 _lastNotifiedLayerWeights[l] = _layerInterWeights[l];
-                int sourceCount = _registry.GetSourceCountForLayer(l);
-                for (int s = 0; s < sourceCount; s++)
-                {
-                    if (_registry.GetSource(l, s) == null)
-                    {
-                        continue;
-                    }
-
-                    _lastNotifiedSlotWeights[(l * _registry.MaxSourcesPerLayer) + s] =
-                        _weightBuffer.GetWeight(l, s);
-                }
             }
-        }
-
-        /// <summary>
-        /// late-bind で registry の <c>MaxSourcesPerLayer</c> が増えたとき、前回通知値の配列を新しい stride へ
-        /// 写し替える（既存スロットの値は保持、追加スロットは未観測 = NaN）。非毎フレーム処理。
-        /// </summary>
-        private void EnsureLastNotifiedSlotCapacity(int previousMaxSources)
-        {
-            if (_registry == null || _lastNotifiedSlotWeights == null)
-            {
-                return;
-            }
-
-            int newMax = _registry.MaxSourcesPerLayer;
-            if (newMax <= previousMaxSources)
-            {
-                return;
-            }
-
-            int layerCount = _registry.LayerCount;
-            var grown = new float[layerCount * newMax];
-            InitializeUnobservedWeights(grown);
-            for (int l = 0; l < layerCount; l++)
-            {
-                for (int s = 0; s < previousMaxSources; s++)
-                {
-                    int oldIndex = (l * previousMaxSources) + s;
-                    if (oldIndex < _lastNotifiedSlotWeights.Length)
-                    {
-                        grown[(l * newMax) + s] = _lastNotifiedSlotWeights[oldIndex];
-                    }
-                }
-            }
-
-            _lastNotifiedSlotWeights = grown;
         }
 
         private static void InitializeUnobservedWeights(float[] weights)

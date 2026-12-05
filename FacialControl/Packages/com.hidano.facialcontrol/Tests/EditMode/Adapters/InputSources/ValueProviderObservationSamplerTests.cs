@@ -144,8 +144,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
 
             public void OnLayerWeightSample(string layerName, float weight) { }
 
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight) { }
-
             public void OnValueProviderSample(string sourceId, in ValueProviderSample sample)
             {
                 Ids.Add(sourceId);

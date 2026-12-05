@@ -369,7 +369,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             public void OnExpressionActivated(string sourceId, string expressionId) { }
             public void OnExpressionDeactivated(string sourceId, string expressionId) { }
             public void OnLayerWeightSample(string layerName, float weight) { }
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight) { }
         }
 
         [Test]
@@ -381,8 +380,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
                 Array.Empty<RecBaselineState.AnalogEntry>(),
                 Array.Empty<RecBaselineState.ValueProviderEntry>(),
                 Array.Empty<string>(),
-                new[] { new LayerWeightEntry("face", 0.5f) },
-                new[] { new InputSourceWeightEntry("face", "input", 0.75f) });
+                new[] { new LayerWeightEntry("face", 0.5f) });
 
             using var writer = new RecStreamWriter(filePath);
             writer.Open(baseline);
@@ -393,8 +391,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(result.Timeline.LayerIds, Is.EqualTo(new[] { "face" }));
             Assert.That(result.Timeline.Baseline.TryGetLayerWeight("face", out float layerWeight), Is.True);
             Assert.That(layerWeight, Is.EqualTo(0.5f));
-            Assert.That(result.Timeline.Baseline.TryGetInputSourceWeight("face", "input", out float sourceWeight), Is.True);
-            Assert.That(sourceWeight, Is.EqualTo(0.75f));
             Assert.That(result.Timeline.Events[0].Kind, Is.EqualTo(RecEventKind.LayerWeightSample));
         }
 

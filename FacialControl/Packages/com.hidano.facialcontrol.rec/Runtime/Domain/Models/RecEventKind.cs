@@ -17,9 +17,19 @@ namespace Hidano.FacialControl.Rec.Domain.Models
         ExpressionDeactivate = 10,
         BaselineExpression = 11,
         LayerWeightSample = 12,
-        InputSourceWeightSample = 13,
+
+        /// <summary>
+        /// 旧形式の入力源 weight サンプル（HID-535 で入力源 weight の概念ごと廃止）。新しく書くことはなく、
+        /// 既存ファイルに含まれていれば読込時にレコードサイズ分読み飛ばす。値 13 は他の種別へ再利用しない。
+        /// </summary>
+        LegacyInputSourceWeightSample = 13,
         BaselineLayerWeight = 14,
-        BaselineInputSourceWeight = 15,
+
+        /// <summary>
+        /// 旧形式の入力源 weight 基準（HID-535 で廃止）。新しく書くことはなく、読込時は読み飛ばす。
+        /// 値 15 は他の種別へ再利用しない。
+        /// </summary>
+        LegacyBaselineInputSourceWeight = 15,
         Footer = 255,
     }
 }

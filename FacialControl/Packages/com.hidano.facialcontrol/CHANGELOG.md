@@ -25,6 +25,11 @@
 
 ### Changed
 
+- **（破壊的変更）レイヤーの入力源ごとの weight を削除した（HID-535）。** レイヤー内の入力源は値をそのまま足し合わせ、0〜1 にクランプする。レイヤー weight（`SetLayerWeight` / Timeline の Layer Weight トラック）は残る。移行処理は無い
+  - データ: `InputSourceDeclaration.Weight`・`InputSourceDeclarationSerializable.weight`・JSON の `inputSources[].weight` を削除した。以前の JSON / アセットの `weight` は読み飛ばす
+  - 合成: `LayerInputSourceAggregator` の weight の掛け算と Saturated 判定、`LayerInputSourceWeightBuffer`、診断用の `TryWriteSnapshot` / `GetSnapshot` / `SetVerboseLogging` と `LayerSourceWeightEntry` を削除した。コンストラクタは `(registry, blendShapeCount)` になった
+  - 公開 API: `FacialController.SetInputSourceWeight` / `BeginInputSourceWeightBatch` / `GetInputSourceWeightsSnapshot`、`IWeightInjectionGate` の入力源 weight 系（`TrySetBaselineInputSourceWeight` / `TryInjectInputSourceWeight` / `CollectInputSourceWeights`）、`ILayerWeightObserver.OnInputSourceWeightSample`、`InputSourceWeightEntry`、`WeightSlotIds` を削除した。`FacialController.TryBindLayerInputSource` と `LayerUseCase.BindLateInputSource` から weight 引数を外した。`IAdapterBindingDefaultLayerInputs.GetDefaultLayerInputSources` は入力源 id だけを返す
+  - Editor: ルーティングエディタの入力源 weight 欄と、Inspector の入力源 weight スライダーを削除した
 - **（破壊的変更）目線メニューを可動範囲と任意の左右ジョイント名だけにした（HID-191）。** Profile Inspector の目線タブから、チャネル ID・入力ソースのドロップダウン・チャネルの追加削除・上級設定（左右個別指定 / 左右 source ID / 左右初期回転 / yaw・pitch 軸）・参照モデルからの目ボーン自動解決を削除した。`GazeProviderEnumerator` を削除した
   - 目線メニューの可動範囲は、どの目線制御（InputSystem / iFacialMocap / OSC 受信など）にも効く。`GazeChannelResolver` は入力源を規約 id（`{slug}:{channelId}[.left|.right]`）だけで解決し、旧データの `providerSlug` / `useDistinctLeftRight` / `sourceIdLeft` / `sourceIdRight` を読まない
   - 目ボーンはジョイント名があれば名前で探す（`/` を含む値は末尾のセグメント。完全一致を優先し、無ければ名前を含む最初のものを警告付きで使う。それも無ければ警告して Avatar の目線ボーンに戻す）。空なら Avatar の LeftEye / RightEye を使う。既存データの `Armature/.../LeftEye` 形式の path は末尾の名前として読む（アセットは書き換えない）

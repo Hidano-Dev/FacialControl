@@ -44,7 +44,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         public void Build_TargetLayerWithoutManualDeclaration_AddsAutoEdgeToTargetLayer()
         {
             AddLayer("emotion");
-            AddLayer("lipsync", ("mic", 1f));
+            AddLayer("lipsync", "mic");
             _profile.WritableAdapterBindings.Add(new DeclaredOnlyBinding("mic"));
             _profile.WritableAdapterBindings.Add(new TargetLayerBinding("osc", "lipsync"));
 
@@ -54,7 +54,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             Assert.AreEqual(1, oscEdges.Length);
             Assert.AreEqual(1, oscEdges[0].LayerIndex, "対象レイヤーに繋がって見える。");
             Assert.IsTrue(oscEdges[0].IsAutoDeclared, "手動宣言と区別する。");
-            Assert.AreEqual(1f, oscEdges[0].Weight);
             CollectionAssert.IsEmpty(model.InvalidEdges, "自動宣言の id を未解決として扱わない。");
 
             LayerInputData[] inputs = model.LayerNodes[1].Inputs.ToArray();
@@ -80,7 +79,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         [Test]
         public void Build_ManualDeclarationExists_ShowsManualEdgeOnly()
         {
-            AddLayer("emotion", ("osc", 0.5f));
+            AddLayer("emotion", "osc");
             AddLayer("lipsync");
             _profile.WritableAdapterBindings.Add(new TargetLayerBinding("osc", "lipsync"));
 
@@ -89,7 +88,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             WiringEdgeData edge = model.Edges.Single();
             Assert.AreEqual(0, edge.LayerIndex, "ランタイムと同じく手動宣言を優先する。");
             Assert.IsFalse(edge.IsAutoDeclared);
-            Assert.AreEqual(0.5f, edge.Weight);
             CollectionAssert.IsEmpty(model.LayerNodes[1].Inputs);
         }
 
@@ -132,7 +130,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         public void Build_ManualDeclarationOnlyOnDroppedDuplicateLayer_StillAddsAutoEdge()
         {
             AddLayer("emotion");
-            AddLayer("emotion", ("osc", 0.5f));
+            AddLayer("emotion", "osc");
             _profile.WritableAdapterBindings.Add(new TargetLayerBinding("osc", "emotion"));
 
             RoutingGraphModel model = _builder.Build(_profile);
@@ -153,15 +151,14 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             CollectionAssert.IsEmpty(model.Edges, "ソースポートの無い id は描けないので足さない。");
         }
 
-        private void AddLayer(string name, params (string id, float weight)[] declarations)
+        private void AddLayer(string name, params string[] declarationIds)
         {
             var inputSources = new List<InputSourceDeclarationSerializable>();
-            for (int i = 0; i < declarations.Length; i++)
+            for (int i = 0; i < declarationIds.Length; i++)
             {
                 inputSources.Add(new InputSourceDeclarationSerializable
                 {
-                    id = declarations[i].id,
-                    weight = declarations[i].weight,
+                    id = declarationIds[i],
                 });
             }
 

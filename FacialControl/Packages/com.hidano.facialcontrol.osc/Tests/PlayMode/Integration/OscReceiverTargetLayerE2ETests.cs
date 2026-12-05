@@ -87,7 +87,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
                 rendererPaths: null,
                 layerInputSources: new[]
                 {
-                    new[] { new InputSourceDeclaration(ReceiverSlug, 1f, null) },
+                    new[] { new InputSourceDeclaration(ReceiverSlug, null) },
                 });
 
             yield return RunLoopback(receiverProfile, BaseLayerName, value => Assert.That(

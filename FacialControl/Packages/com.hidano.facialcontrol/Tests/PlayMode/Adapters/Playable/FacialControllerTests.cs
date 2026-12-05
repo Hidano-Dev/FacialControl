@@ -65,7 +65,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             var stateSource = new FakeTriggerSource(TimelineStateId, profile);
 
             Assert.That(controller.IsInitialized, Is.False);
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, valueSource, 1f), Is.False);
+            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, valueSource), Is.False);
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, TimelineSinkId), Is.False);
             Assert.That(controller.UnbindLayerInputSource(EmotionLayer, TimelineSinkId), Is.False);
             Assert.That(controller.TryRegisterLayerStateSource(EmotionLayer, TimelineStateId, stateSource), Is.False);
@@ -79,11 +79,11 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             var controller = CreateInitializedController(profile, out _);
             var valueSource = new FakeValueWritingSource(TimelineSinkId, BlendShapeNames.Length, 0.6f);
 
-            Assert.That(controller.TryBindLayerInputSource("no-such-layer", TimelineSinkId, valueSource, 1f), Is.False,
+            Assert.That(controller.TryBindLayerInputSource("no-such-layer", TimelineSinkId, valueSource), Is.False,
                 "プロファイルに無いレイヤー名は false");
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, "bad id!", valueSource, 1f), Is.False,
+            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, "bad id!", valueSource), Is.False,
                 "InputSourceId 規約を満たさない id は false");
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, null, 1f), Is.False,
+            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, null), Is.False,
                 "null source は false");
             Assert.That(controller.IsLayerInputSourceBound("no-such-layer", TimelineSinkId), Is.False);
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, TimelineSinkId), Is.False,
@@ -170,7 +170,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             var controller = CreateInitializedController(profile, out SkinnedMeshRenderer renderer);
             var valueSource = new FakeValueWritingSource(TimelineSinkId, BlendShapeNames.Length, 0.6f);
 
-            bool bound = controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, valueSource, 1f);
+            bool bound = controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, valueSource);
 
             Assert.That(bound, Is.True);
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, TimelineSinkId), Is.True);
@@ -184,28 +184,13 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
         }
 
         [UnityTest]
-        public IEnumerator TryBindLayerInputSource_WeightHalf_ScalesContribution()
-        {
-            var profile = CreateProfile();
-            var controller = CreateInitializedController(profile, out SkinnedMeshRenderer renderer);
-            var valueSource = new FakeValueWritingSource(TimelineSinkId, BlendShapeNames.Length, 0.6f);
-
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, valueSource, 0.5f), Is.True);
-
-            yield return null;
-
-            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(30f).Within(0.01f),
-                "指定 weight がレイヤー内加重の初期値として焼かれること (0.6 * 0.5)");
-        }
-
-        [UnityTest]
         public IEnumerator UnbindLayerInputSource_AfterBind_RestoresOutputAndSlots()
         {
             var profile = CreateProfile();
             var controller = CreateInitializedController(profile, out SkinnedMeshRenderer renderer);
             var valueSource = new FakeValueWritingSource(TimelineSinkId, BlendShapeNames.Length, 0.6f);
 
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, valueSource, 1f), Is.True);
+            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, valueSource), Is.True);
             yield return null;
             Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(60f).Within(0.01f));
 
@@ -218,12 +203,12 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(0f).Within(0.01f),
                 "解放後は入力源の寄与が消えて出力が元に戻ること");
 
-            // 同じ id を再接続できること（解放でスロットと weight が正しく片付いている証明）。
+            // 同じ id を再接続できること（解放でスロットが正しく片付いている証明）。
             Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId,
-                new FakeValueWritingSource(TimelineSinkId, BlendShapeNames.Length, 0.2f), 1f), Is.True);
+                new FakeValueWritingSource(TimelineSinkId, BlendShapeNames.Length, 0.2f)), Is.True);
             yield return null;
             Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(20f).Within(0.01f),
-                "再接続後は新しい入力源の値だけが出ること（旧 weight が残っていない）");
+                "再接続後は新しい入力源の値だけが出ること（旧入力源の寄与が残っていない）");
         }
 
         [Test]
@@ -238,9 +223,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
         [UnityTest]
         public IEnumerator TryBindLayerInputSource_DeclaredBindingResult_IsUnchanged()
         {
-            // 宣言経路（Layer.inputSources + registry 購読）で接続された入力源の slot / weight が、
+            // 宣言経路（Layer.inputSources + registry 購読）で接続された入力源の slot が、
             // 後付け API の接続・解放で変化しないこと。
-            var profile = CreateProfile(new[] { new InputSourceDeclaration(DeclaredLiveId, 0.8f, null) });
+            var profile = CreateProfile(new[] { new InputSourceDeclaration(DeclaredLiveId, null) });
             var controller = CreateInitializedController(profile, out SkinnedMeshRenderer renderer);
             var liveSource = new FakeValueWritingSource("fake", BlendShapeNames.Length, 0.5f);
             var timelineSource = new FakeValueWritingSource(TimelineSinkId, BlendShapeNames.Length, 0.3f);
@@ -250,20 +235,21 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
                 "宣言経路で後付けされた入力源も接続済みと判定されること");
 
             yield return null;
-            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(40f).Within(0.01f), "宣言 weight 0.8 * 0.5");
+            // 入力源は常に 1 で足し合わせるので、宣言 binding 単独の出力は値そのまま（0.5 → 50）。
+            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(50f).Within(0.01f), "宣言 binding の値 0.5");
 
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, timelineSource, 1f), Is.True);
+            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, timelineSource), Is.True);
             yield return null;
 
-            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(70f).Within(0.01f),
-                "宣言 binding の寄与（0.5 * 0.8）が後付け接続（0.3 * 1.0）で変わらず加算されること");
+            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(80f).Within(0.01f),
+                "宣言 binding の寄与（0.5）に後付け接続（0.3）が単純加算されること");
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, DeclaredLiveId), Is.True);
 
             Assert.That(controller.UnbindLayerInputSource(EmotionLayer, TimelineSinkId), Is.True);
             yield return null;
 
-            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(40f).Within(0.01f),
-                "後付け分を解放しても宣言 binding の slot / weight は元のまま残ること");
+            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(50f).Within(0.01f),
+                "後付け分を解放しても宣言 binding の slot は元のまま残ること");
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, DeclaredLiveId), Is.True);
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, TimelineSinkId), Is.False);
         }
@@ -277,7 +263,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             var observer = new RecordingInputObserver();
             controller.InputObservationBus.Subscribe(observer);
 
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, trigger, 1f), Is.True);
+            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, trigger), Is.True);
             trigger.TriggerOn("smile");
 
             Assert.That(observer.TriggerOns, Is.EqualTo(new[] { (TimelineSinkId, "smile") }),
@@ -459,7 +445,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             public void OnExpressionActivated(string sourceId, string expressionId) { }
             public void OnExpressionDeactivated(string sourceId, string expressionId) { }
             public void OnLayerWeightSample(string layerName, float weight) { }
-            public void OnInputSourceWeightSample(string layerName, string slotId, float weight) { }
         }
     }
 }

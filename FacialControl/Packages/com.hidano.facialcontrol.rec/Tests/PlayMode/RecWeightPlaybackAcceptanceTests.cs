@@ -15,16 +15,13 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
 {
     /// <summary>
     /// rec-weight-coverage の受け入れ（実 <see cref="FacialController"/> + <see cref="RecCharacterBinding"/>）。
-    /// レイヤー weight（SetLayerWeight）と入力源 weight（@expression スロット = sourceIdx 0）を記録・再生し、
-    /// BlendShape 出力で再現・遮断・停止後の挙動を確かめる。
+    /// 2 つのレイヤーの weight（SetLayerWeight）を記録・再生し、BlendShape 出力で再現・遮断・停止後の挙動を確かめる。
     /// </summary>
     [TestFixture]
     [MediumTest]
     public class RecWeightPlaybackAcceptanceTests : SizedTestFixture
     {
         private const string TestAssetName = "RecWeightPlaybackAcceptanceTestsAsset";
-        private const int EyesLayerIndex = 1;
-        private const int ExpressionSlotIndex = 0;
         // batchmode の deltaTime は極小のため秒ではなくフレーム数で区切る。
         private const int FramesBeforeChange = 30;
         private const int MaxWaitFrames = 600;
@@ -72,25 +69,25 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator RecordAndPlay_LayerAndSlotWeights_ReproducesFromFrameZeroBlocksLiveWritesAndKeepsWeightsAfterStop()
+        public IEnumerator RecordAndPlay_LayerWeights_ReproducesFromFrameZeroBlocksLiveWritesAndKeepsWeightsAfterStop()
         {
             Setup(out FacialController controller, out RecCharacterBinding binding, out SkinnedMeshRenderer renderer);
 
             // 記録開始時点で既定値以外の weight を持つ構成（基準の確立と、再生がライブ値を引き継がないことの確認用）。
             controller.SetLayerWeight("emotion", 0.6f);
-            controller.SetInputSourceWeight(EyesLayerIndex, ExpressionSlotIndex, 0.3f);
+            controller.SetLayerWeight("eyes", 0.3f);
             yield return null;
             yield return null;
             float[] start = Snapshot(renderer);
-            Assert.That(start[0], Is.LessThan(99f), "layer weight must affect the output for this test to be meaningful");
-            Assert.That(start[1], Is.LessThan(99f), "slot weight must affect the output for this test to be meaningful");
+            Assert.That(start[0], Is.LessThan(99f), "emotion layer weight must affect the output for this test to be meaningful");
+            Assert.That(start[1], Is.LessThan(99f), "eyes layer weight must affect the output for this test to be meaningful");
 
             Assert.That(binding.StartRecording("weights"), Is.True);
             yield return WaitFrames(FramesBeforeChange);
             double changedAt = binding.ElapsedSeconds;
             Assert.That(changedAt, Is.GreaterThan(0d));
             controller.SetLayerWeight("emotion", 0.2f);
-            controller.SetInputSourceWeight(EyesLayerIndex, ExpressionSlotIndex, 0.9f);
+            controller.SetLayerWeight("eyes", 0.9f);
             yield return null;
             yield return null;
             float[] end = Snapshot(renderer);
@@ -100,7 +97,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
 
             // 再生前にライブ値を別の値へずらす（再生が基準を確立しライブ値を引き継がないことの確認）。
             controller.SetLayerWeight("emotion", 1f);
-            controller.SetInputSourceWeight(EyesLayerIndex, ExpressionSlotIndex, 1f);
+            controller.SetLayerWeight("eyes", 1f);
             yield return null;
 
             Assert.That(binding.LoadRecording(binding.LastRecordingName), Is.True);
@@ -108,13 +105,9 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             yield return null;
             AssertOutput(renderer, start, "frame 0 of playback must reproduce the recorded baseline");
 
-            // 再生中のスクリプト書込（単発・入力源・バルク）は出力に影響しない。
+            // 再生中のスクリプト書込は出力に影響しない。
             controller.SetLayerWeight("emotion", 0f);
-            controller.SetInputSourceWeight(EyesLayerIndex, ExpressionSlotIndex, 0f);
-            using (var bulk = controller.BeginInputSourceWeightBatch())
-            {
-                bulk.SetWeight(EyesLayerIndex, ExpressionSlotIndex, 0f);
-            }
+            controller.SetLayerWeight("eyes", 0f);
 
             yield return null;
             Assert.That(binding.ElapsedSeconds, Is.LessThan(changedAt), "the live-write check must happen before the recorded change");
@@ -144,7 +137,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             yield return WaitFrames(FramesBeforeChange);
             double changedAt = binding.ElapsedSeconds;
             controller.SetLayerWeight("emotion", 0.3f);
-            controller.SetInputSourceWeight(EyesLayerIndex, ExpressionSlotIndex, 0.4f);
+            controller.SetLayerWeight("eyes", 0.4f);
             yield return null;
             yield return null;
             float[] changed = Snapshot(renderer);
@@ -153,7 +146,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             binding.StopRecording();
 
             controller.SetLayerWeight("emotion", 1f);
-            controller.SetInputSourceWeight(EyesLayerIndex, ExpressionSlotIndex, 1f);
+            controller.SetLayerWeight("eyes", 1f);
             yield return null;
 
             Assert.That(binding.LoadRecording(binding.LastRecordingName), Is.True);

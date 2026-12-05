@@ -474,19 +474,14 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void TryExportTimelineAsset_RecWithWeightRecords_ExportsLayerWeightTrackAndWarnsOnceForInputSourceWeights()
+        public void TryExportTimelineAsset_RecWithLayerWeightRecords_ExportsLayerWeightTrackWithoutWarning()
         {
-            // rec-weight-coverage Req 7.7: weight の基準エントリ（kind 14 / 15）と時刻付き weight（kind 12 / 13）を含む
-            // 現行形式の .fcrec を、例外なく読んで Export できる。レイヤー weight はレイヤー weight トラックにし（HID-182）、
-            // 入力源 weight は Timeline の表現を持たないため読み捨て、その旨を Export 1 回につき 1 回だけ警告する（無言で捨てない）。
+            // レイヤー weight の基準エントリ（kind 14）と時刻付きレイヤー weight（kind 12）を含む .fcrec を、
+            // 例外なく読んでレイヤー weight トラックとして Export する（HID-182）。
             ExportFixture fixture = ExportFixture.Create(includeWeightRecords: true);
 
             try
             {
-                LogAssert.Expect(
-                    LogType.Warning,
-                    new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\].*1 input source weight record"));
-
                 bool success = RecToTimelineExporter.TryExportTimelineAsset(
                     fixture.RecordingAbsolutePath,
                     fixture.Profile,
@@ -537,7 +532,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 Assert.That(curve.Evaluate(0.1f), Is.EqualTo(1f));
                 Assert.That(curve.Evaluate(0.2f), Is.EqualTo(0.5f));
 
-                // 警告は 1 回だけ（LogAssert.Expect で 1 件消費済み。2 件目があれば未期待ログとして失敗する）。
+                // レイヤー weight だけの記録では Export 対象外の警告を出さない。
                 LogAssert.NoUnexpectedReceived();
             }
             finally
@@ -550,7 +545,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         public void TryExportTimelineAsset_RecWithExpressionActivateRecords_WarnsOnceWithCount()
         {
             // 既定 fixture は kind 9 / 10（系1 の activate / deactivate）を 1 件ずつ含む。Timeline に表現が無いため読み捨てるが、
-            // weight と同じく Export 1 回につき 1 回、件数付きで警告する（無言で捨てない）。
+            // Export 1 回につき 1 回、件数付きで警告する（無言で捨てない）。
             ExportFixture fixture = ExportFixture.Create();
 
             try
@@ -893,7 +888,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             }
 
             /// <summary>
-            /// weight の基準エントリ（レイヤー / 入力源）と時刻付き weight を含む、rec-weight-coverage 以降の形式の記録。
+            /// レイヤー weight の基準エントリと時刻付きレイヤー weight を含む、rec-weight-coverage 以降の形式の記録。
             /// </summary>
             private static RecTimeline CreateRecordingTimelineWithWeights(bool recordGazeEyeBonePaths)
             {
@@ -902,8 +897,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     null,
                     null,
                     null,
-                    new[] { new LayerWeightEntry("emotion", 1f) },
-                    new[] { new InputSourceWeightEntry("emotion", "input:trigger", 1f) });
+                    new[] { new LayerWeightEntry("emotion", 1f) });
                 return new RecTimeline(
                     WithGazeEyeBonePaths(baseline, recordGazeEyeBonePaths),
                     new[]
@@ -911,7 +905,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                         RecEvent.CreateTriggerOn(0.10d, 0, 0),
                         RecEvent.CreateLayerWeightSample(0.15d, 0),
                         RecEvent.CreateAnalogSample(0.20d, 1, 2),
-                        RecEvent.CreateInputSourceWeightSample(0.30d, 0, 0),
                         RecEvent.CreateTriggerOff(0.60d, 0, 0),
                     },
                     new[]
@@ -933,7 +926,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                         Array.Empty<float>(),
                         new[] { 0.5f },
                         new[] { 0.25f, -0.25f },
-                        new[] { 0.75f },
                         Array.Empty<float>(),
                     });
             }

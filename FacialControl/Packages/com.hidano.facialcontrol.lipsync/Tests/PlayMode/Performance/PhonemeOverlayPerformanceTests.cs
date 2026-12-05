@@ -126,7 +126,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             for (int i = 0; i < pipelines.Length; i++)
             {
                 CharacterPipeline pipeline = pipelines[i];
-                pipeline.Time.UnscaledTimeSeconds += FrameDt;
 
                 if (switchExpressions)
                 {
@@ -274,7 +273,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
         {
             private readonly ULipSyncProvider _provider;
             private readonly LayerInputSourceRegistry _registry;
-            private readonly LayerInputSourceWeightBuffer _weightBuffer;
 
             private CharacterPipeline(
                 FacialProfile profile,
@@ -282,25 +280,15 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 Expression primaryExpression,
                 Expression secondaryExpression,
                 List<(int, int, IInputSource)> bindings,
-                ULipSyncProvider provider,
-                ManualTimeProvider time)
+                ULipSyncProvider provider)
             {
                 ActiveProvider = activeProvider;
                 PrimaryExpression = primaryExpression;
                 SecondaryExpression = secondaryExpression;
                 _provider = provider;
-                Time = time;
 
                 _registry = new LayerInputSourceRegistry(profile, BlendShapeCount, bindings);
-                _weightBuffer = new LayerInputSourceWeightBuffer(
-                    _registry.LayerCount,
-                    _registry.MaxSourcesPerLayer);
-                for (int i = 0; i < bindings.Count; i++)
-                {
-                    _weightBuffer.SetWeight(0, i, 1f);
-                }
-
-                Aggregator = new LayerInputSourceAggregator(_registry, _weightBuffer, BlendShapeCount, time);
+                Aggregator = new LayerInputSourceAggregator(_registry, BlendShapeCount);
                 Priorities = new[] { 0 };
                 LayerWeights = new[] { 1f };
                 OutputPerLayer = new LayerBlender.LayerInput[1];
@@ -309,7 +297,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             public StubActiveExpressionProvider ActiveProvider { get; }
             public Expression PrimaryExpression { get; }
             public Expression SecondaryExpression { get; }
-            public ManualTimeProvider Time { get; }
             public LayerInputSourceAggregator Aggregator { get; }
             public int[] Priorities { get; }
             public float[] LayerWeights { get; }
@@ -321,7 +308,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 var secondary = CreateExpression("secondary-" + characterIndex, 0.25f);
                 var profile = BuildProfile(primary, secondary);
                 var activeProvider = new StubActiveExpressionProvider();
-                var time = new ManualTimeProvider();
                 var weightSource = new FakePhonemeWeightSource();
                 var provider = new ULipSyncProvider(
                     weightSource,
@@ -343,7 +329,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                             BlendShapeCount)));
                 }
 
-                return new CharacterPipeline(profile, activeProvider, primary, secondary, bindings, provider, time);
+                return new CharacterPipeline(profile, activeProvider, primary, secondary, bindings, provider);
             }
 
             public static CharacterPipeline CreateOverlayOverrides(int characterIndex)
@@ -367,7 +353,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             public void Dispose()
             {
                 _provider.Dispose();
-                _weightBuffer.Dispose();
                 _registry.Dispose();
             }
 
@@ -381,7 +366,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 Expression primary,
                 Expression secondary)
             {
-                var time = new ManualTimeProvider();
                 var weightSource = new FakePhonemeWeightSource();
                 var provider = new ULipSyncProvider(
                     weightSource,
@@ -408,7 +392,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                             EmotionLayer)));
                 }
 
-                return new CharacterPipeline(profile, activeProvider, primary, secondary, bindings, provider, time);
+                return new CharacterPipeline(profile, activeProvider, primary, secondary, bindings, provider);
             }
         }
 
@@ -420,11 +404,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             {
                 return Active;
             }
-        }
-
-        private sealed class ManualTimeProvider : ITimeProvider
-        {
-            public double UnscaledTimeSeconds { get; set; }
         }
     }
 }

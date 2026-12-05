@@ -67,28 +67,25 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
     }
 
     /// <summary>
-    /// レイヤーに接続された 1 入力源（canonical id）のウェイト編集用データ。
+    /// レイヤーに接続された 1 入力源（canonical id）の表示用データ。
     /// </summary>
     public readonly struct LayerInputData
     {
-        public LayerInputData(string canonicalId, string label, float weight)
-            : this(canonicalId, label, weight, false)
+        public LayerInputData(string canonicalId, string label)
+            : this(canonicalId, label, false)
         {
         }
 
-        public LayerInputData(string canonicalId, string label, float weight, bool isAutoDeclared)
+        public LayerInputData(string canonicalId, string label, bool isAutoDeclared)
         {
             CanonicalId = canonicalId ?? string.Empty;
             Label = string.IsNullOrEmpty(label) ? CanonicalId : label;
-            Weight = weight;
             IsAutoDeclared = isAutoDeclared;
         }
 
         public string CanonicalId { get; }
 
         public string Label { get; }
-
-        public float Weight { get; }
 
         /// <summary>
         /// binding の対象レイヤー指定によりランタイムが自動で補う入力源なら true（Profile アセットには宣言が無い）。
@@ -134,7 +131,7 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
 
         public IReadOnlyList<string> OverrideMask { get; }
 
-        /// <summary>このレイヤーに接続された入力源（ウェイト一覧表示用）。宣言順。</summary>
+        /// <summary>このレイヤーに接続された入力源（ポート一覧表示用）。宣言順。</summary>
         public IReadOnlyList<LayerInputData> Inputs { get; }
 
         private static IReadOnlyList<string> CopyStrings(IReadOnlyList<string> values)
@@ -246,16 +243,15 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
 
     public readonly struct WiringEdgeData
     {
-        public WiringEdgeData(int layerIndex, string canonicalId, float weight)
-            : this(layerIndex, canonicalId, weight, false)
+        public WiringEdgeData(int layerIndex, string canonicalId)
+            : this(layerIndex, canonicalId, false)
         {
         }
 
-        public WiringEdgeData(int layerIndex, string canonicalId, float weight, bool isAutoDeclared)
+        public WiringEdgeData(int layerIndex, string canonicalId, bool isAutoDeclared)
         {
             LayerIndex = layerIndex;
             CanonicalId = canonicalId ?? string.Empty;
-            Weight = weight;
             IsAutoDeclared = isAutoDeclared;
         }
 
@@ -263,11 +259,9 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
 
         public string CanonicalId { get; }
 
-        public float Weight { get; }
-
         /// <summary>
         /// binding の対象レイヤー指定によりランタイムが自動で補う配線なら true。
-        /// Profile アセットに宣言が無いため、削除・繋ぎ替え・weight 編集の対象にしない。
+        /// Profile アセットに宣言が無いため、削除・繋ぎ替えの対象にしない。
         /// </summary>
         public bool IsAutoDeclared { get; }
     }

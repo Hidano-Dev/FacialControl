@@ -455,7 +455,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                         new InputSourceDeclarationSerializable
                         {
                             id = "lipsync-overlay:a",
-                            weight = 0.25f,
                             optionsJson = "{\"keep\":true}",
                         },
                     },
@@ -490,8 +489,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                         "lipsync-overlay:o",
                     },
                     parsed.layers[0].inputSources.Select(source => source.id).ToArray());
-                Assert.That(parsed.layers[0].inputSources[0].weight, Is.EqualTo(0.25f).Within(1e-6f));
-                Assert.That(parsed.layers[0].inputSources.Skip(1).All(source => Mathf.Approximately(source.weight, 1f)), Is.True);
                 Assert.That(parsed.layers[0].inputSources[0].optionsJson, Is.EqualTo("{\"keep\":true}"));
 
                 CollectionAssert.AreEqual(

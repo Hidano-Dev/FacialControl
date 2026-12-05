@@ -76,14 +76,6 @@ namespace Hidano.FacialControl.Samples.EditorTools
                 sb.AppendLine($"  active=[{string.Join(",", kbSrc.ActiveExpressionIds)}]");
             }
 
-            var snap = fc.GetInputSourceWeightsSnapshot();
-            sb.AppendLine($"[Diag] snapshot entries={snap.Count}");
-            for (int i = 0; i < snap.Count; i++)
-            {
-                var e = snap[i];
-                sb.AppendLine($"  snap layer={e.LayerIdx} id={e.SourceId.Value} w={e.Weight:0.00} valid={e.IsValid} sat={e.Saturated}");
-            }
-
             // Current BlendShape weights on renderer
             foreach (var smr in fc.GetComponentsInChildren<SkinnedMeshRenderer>())
             {

@@ -62,8 +62,7 @@ namespace Hidano.FacialControl.Rec.Domain.Models
                 ? AxisCount
                 : (Kind == RecEventKind.ValueProviderSample || Kind == RecEventKind.BaselineValueProvider)
                     && (Flags & RecValueProviderFlags.HasValues) != 0 ? ValueCount
-                    : Kind == RecEventKind.LayerWeightSample || Kind == RecEventKind.InputSourceWeightSample
-                        || Kind == RecEventKind.BaselineLayerWeight || Kind == RecEventKind.BaselineInputSourceWeight ? 1 : 0;
+                    : Kind == RecEventKind.LayerWeightSample || Kind == RecEventKind.BaselineLayerWeight ? 1 : 0;
 
         public bool IsTimedEvent => Kind == RecEventKind.TriggerOn
             || Kind == RecEventKind.TriggerOff
@@ -71,8 +70,7 @@ namespace Hidano.FacialControl.Rec.Domain.Models
             || Kind == RecEventKind.ValueProviderSample
             || Kind == RecEventKind.ExpressionActivate
             || Kind == RecEventKind.ExpressionDeactivate
-            || Kind == RecEventKind.LayerWeightSample
-            || Kind == RecEventKind.InputSourceWeightSample;
+            || Kind == RecEventKind.LayerWeightSample;
 
         public static RecEvent CreateIdDefine(ushort idIndex, IdDefinitionKind idKind)
         {
@@ -142,14 +140,8 @@ namespace Hidano.FacialControl.Rec.Domain.Models
         public static RecEvent CreateLayerWeightSample(double timestampSeconds, ushort layerIdIndex)
             => CreateTimed(RecEventKind.LayerWeightSample, timestampSeconds, 0, 0, layerIdIndex);
 
-        public static RecEvent CreateInputSourceWeightSample(double timestampSeconds, ushort layerIdIndex, ushort sourceIdIndex)
-            => CreateTimed(RecEventKind.InputSourceWeightSample, timestampSeconds, sourceIdIndex, 0, layerIdIndex);
-
         public static RecEvent CreateBaselineLayerWeight(ushort layerIdIndex)
             => Create(RecEventKind.BaselineLayerWeight, 0d, 0, 0, layerIdIndex: layerIdIndex);
-
-        public static RecEvent CreateBaselineInputSourceWeight(ushort layerIdIndex, ushort sourceIdIndex)
-            => Create(RecEventKind.BaselineInputSourceWeight, 0d, sourceIdIndex, 0, layerIdIndex: layerIdIndex);
 
         public static RecEvent CreateFooter(double durationSeconds, uint eventCount)
         {

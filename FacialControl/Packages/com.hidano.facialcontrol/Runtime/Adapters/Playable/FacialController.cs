@@ -384,7 +384,7 @@ namespace Hidano.FacialControl.Adapters.Playable
 
         private void InitializeInternal(FacialProfile profile)
         {
-            // 既存のリソースがあればクリーンアップ (Registry / WeightBuffer の Dispose を含む)
+            // 既存のリソースがあればクリーンアップ (Registry の Dispose を含む)
             Cleanup();
 
             _currentProfile = profile;
@@ -415,7 +415,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             PopulateLayer2Provider(profile, additionalSources);
 
             // LayerUseCase に組み立て済み IInputSource 列を注入し、
-            // 内部で LayerInputSourceRegistry / LayerInputSourceWeightBuffer / LayerInputSourceAggregator を再構築させる。
+            // 内部で LayerInputSourceRegistry / LayerInputSourceAggregator を再構築させる。
             _layerUseCase = new LayerUseCase(profile, _expressionUseCase, blendShapeNames, additionalSources, declaredSourceIds);
 
             // BoneWriter を生成・初期化。
@@ -619,12 +619,12 @@ namespace Hidano.FacialControl.Adapters.Playable
             return true;
         }
 
-        private List<(int layerIdx, IInputSource source, float weight)> ResolveLayerInputSourcesFromRegistry(
+        private List<(int layerIdx, IInputSource source)> ResolveLayerInputSourcesFromRegistry(
             FacialProfile profile,
             InputSourceDeclaration[][] layerInputSources,
             out List<string> declaredIds)
         {
-            var result = new List<(int layerIdx, IInputSource source, float weight)>();
+            var result = new List<(int layerIdx, IInputSource source)>();
             declaredIds = new List<string>();
             if (_inputSourceRegistry == null)
             {
@@ -649,7 +649,7 @@ namespace Hidano.FacialControl.Adapters.Playable
                     var decl = declarations[d];
                     if (_inputSourceRegistry.TryResolve(decl.Id, out var source) && source != null)
                     {
-                        result.Add((l, source, decl.Weight));
+                        result.Add((l, source));
                         declaredIds.Add(decl.Id);
                     }
                     else
@@ -671,7 +671,7 @@ namespace Hidano.FacialControl.Adapters.Playable
         /// </summary>
         private void PopulateLayer2Provider(
             FacialProfile profile,
-            System.Collections.Generic.List<(int layerIdx, Hidano.FacialControl.Domain.Interfaces.IInputSource source, float weight)> additionalSources)
+            System.Collections.Generic.List<(int layerIdx, Hidano.FacialControl.Domain.Interfaces.IInputSource source)> additionalSources)
         {
             if (_layer2Provider == null || additionalSources == null)
             {
@@ -795,7 +795,7 @@ namespace Hidano.FacialControl.Adapters.Playable
         private void SetupObservationAndRebindIntegration(
             FacialProfile profile,
             InputSourceDeclaration[][] layerInputSources,
-            IReadOnlyList<(int layerIdx, IInputSource source, float weight)> additionalSources)
+            IReadOnlyList<(int layerIdx, IInputSource source)> additionalSources)
         {
             _expressionUseCase.SetActivationObserver(_inputObservationBus);
 
@@ -847,7 +847,7 @@ namespace Hidano.FacialControl.Adapters.Playable
         }
 
         private void WireTriggerObserversForResolvedSources(
-            IReadOnlyList<(int layerIdx, IInputSource source, float weight)> additionalSources)
+            IReadOnlyList<(int layerIdx, IInputSource source)> additionalSources)
         {
             if (additionalSources == null)
             {
@@ -884,11 +884,10 @@ namespace Hidano.FacialControl.Adapters.Playable
                 {
                     InputSourceDeclaration declaration = declarations[declarationIdx];
                     int capturedLayerIdx = layerIdx;
-                    float capturedWeight = declaration.Weight;
                     string capturedId = declaration.Id;
                     _inputSourceRegistry.Subscribe(capturedId, source =>
                     {
-                        HandleLayerInputSourceRebound(capturedLayerIdx, capturedId, capturedWeight, source);
+                        HandleLayerInputSourceRebound(capturedLayerIdx, capturedId, source);
                     });
                 }
             }
@@ -897,7 +896,6 @@ namespace Hidano.FacialControl.Adapters.Playable
         private void HandleLayerInputSourceRebound(
             int layerIdx,
             string sourceId,
-            float weight,
             IInputSource source)
         {
             if (_layerUseCase == null)
@@ -913,7 +911,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
 
             // 宣言 id（registry キー）でスロットを同定する。source.Id は OscInputSource のように常に同じことがある。
-            _layerUseCase.BindLateInputSource(layerIdx, sourceId, source, weight);
+            _layerUseCase.BindLateInputSource(layerIdx, sourceId, source);
             UpdateObservedTriggerSource(sourceId, source as ExpressionTriggerInputSourceBase);
         }
 
@@ -1081,28 +1079,6 @@ namespace Hidano.FacialControl.Adapters.Playable
         }
 
         /// <summary>
-        /// (layer, source) スロットの入力源ウェイトをランタイムで書込む。
-        /// 任意スレッドから呼出可能で、書込は次回の <c>LayerInputSourceAggregator.Aggregate</c>
-        /// 入口の <c>SwapIfDirty</c> 以降に観測される 。
-        /// 値は 0〜1 に silent clamp され、範囲外 (layer, source) は警告 + no-op 。
-        /// 未初期化の場合は警告ログを出して何もしない。
-        /// </summary>
-        /// <param name="layerIdx">レイヤーインデックス。</param>
-        /// <param name="sourceIdx">入力源インデックス。<c>0</c> は内部 Expression スロットの予約枠、
-        /// プロファイル宣言 (<c>inputSources</c>) で追加された入力源は登録順に <c>1, 2, ...</c> を取る。</param>
-        /// <param name="weight">ウェイト値 (範囲外は silent clamp)。</param>
-        public void SetInputSourceWeight(int layerIdx, int sourceIdx, float weight)
-        {
-            if (!_isInitialized || _layerUseCase == null)
-            {
-                Debug.LogWarning("FacialController が初期化されていません。SetInputSourceWeight は無視されます。");
-                return;
-            }
-
-            _layerUseCase.SetInputSourceWeight(layerIdx, sourceIdx, weight);
-        }
-
-        /// <summary>
         /// 指定レイヤーの inter-layer weight を 0〜1 にクランプして書込む。
         /// Overlay 機能で「Trigger 押し量 = overlay レイヤー weight」を毎フレーム反映するために
         /// adapter binding (<see cref="Hidano.FacialControl.Adapters.AdapterBindings.InputSystem.InputSystemAdapterBinding"/> 等) から呼ばれる。
@@ -1124,55 +1100,20 @@ namespace Hidano.FacialControl.Adapters.Playable
             _layerUseCase.SetLayerWeight(layerName, weight);
         }
 
-        /// <summary>
-        /// 入力源ウェイトのバルク書込スコープを開始する。
-        /// 返された <see cref="LayerInputSourceWeightBuffer.BulkScope"/> の
-        /// <c>SetWeight</c> で書いた値はスコープの <c>Dispose</c> 時に一括 flush され、
-        /// 次回 Aggregate で atomic に観測される 。
-        /// 戻り値は <see cref="IDisposable"/> として <c>using</c> 文で利用可能。
-        /// 未初期化の場合は no-op となるスコープを返す。
-        /// </summary>
-        public LayerInputSourceWeightBuffer.BulkScope BeginInputSourceWeightBatch()
-        {
-            if (!_isInitialized || _layerUseCase == null)
-            {
-                Debug.LogWarning("FacialController が初期化されていません。BeginInputSourceWeightBatch は no-op スコープを返します。");
-                return default;
-            }
-
-            return _layerUseCase.BeginInputSourceWeightBatch();
-        }
-
-        /// <summary>
-        /// 直近 Aggregate で観測された (layer, source) ウェイトの診断スナップショットを返す
-        /// 。Editor の読取専用ビュー向け。
-        /// 未初期化の場合は空リストを返す。
-        /// </summary>
-        public IReadOnlyList<LayerSourceWeightEntry> GetInputSourceWeightsSnapshot()
-        {
-            if (!_isInitialized || _layerUseCase == null)
-            {
-                return Array.Empty<LayerSourceWeightEntry>();
-            }
-            return _layerUseCase.GetInputSourceWeightsSnapshot();
-        }
-
         // ================================================================
         // 宣言の無い入力源の後付け接続 / 解放 / 判定（Timeline 等の実行時導出向け）
         // ================================================================
 
         /// <summary>
-        /// 宣言（<c>Layer.inputSources</c>）の無い入力源を指定レイヤーへ後付けで接続する。
-        /// <paramref name="weight"/> はレイヤー内加重の初期値として焼かれる。接続した入力源は
+        /// 宣言（<c>Layer.inputSources</c>）の無い入力源を指定レイヤーへ後付けで接続する。接続した入力源は
         /// 操作イベント観測（系2 なら TriggerOn/Off）に登録され、系2 なら overlay suppress の active provider にも乗る。
         /// 既存の宣言経路（registry 購読による解決・再束縛）には触れない。
         /// </summary>
         /// <param name="layerName">対象レイヤー名（<see cref="CurrentProfile"/> の layers に存在すること）。</param>
         /// <param name="sourceId">スロット同定キー（<see cref="InputSourceId"/> 規約に従う id）。</param>
         /// <param name="source">接続する入力源。</param>
-        /// <param name="weight">レイヤー内加重の初期値（0〜1）。</param>
         /// <returns>接続した場合 true。未初期化・レイヤー名不一致・id 不正・null source は Warning を出して false。</returns>
-        public bool TryBindLayerInputSource(string layerName, string sourceId, IInputSource source, float weight)
+        public bool TryBindLayerInputSource(string layerName, string sourceId, IInputSource source)
         {
             if (!TryResolveLateBindTarget(nameof(TryBindLayerInputSource), layerName, sourceId, out int layerIdx))
             {
@@ -1186,7 +1127,7 @@ namespace Hidano.FacialControl.Adapters.Playable
                 return false;
             }
 
-            _layerUseCase.BindLateInputSource(layerIdx, sourceId, source, weight);
+            _layerUseCase.BindLateInputSource(layerIdx, sourceId, source);
             if (!_layerUseCase.IsLateInputSourceBound(layerIdx, sourceId))
             {
                 Debug.LogWarning(
@@ -1632,7 +1573,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             _gazeChannelIds.Clear();
             _gazeSnapshotBuffer = Array.Empty<GazeSnapshot>();
 
-            // プロファイル再ロード時は Registry / WeightBuffer を Dispose して再構築する。
+            // プロファイル再ロード時は Registry を Dispose して再構築する。
             if (_layerUseCase != null)
             {
                 _layerUseCase.Dispose();

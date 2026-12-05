@@ -218,7 +218,6 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                     baseline.ValueProviderEntries,
                     null,
                     new[] { new LayerWeightEntry(LayerWeightLayer, LayerWeightBaseline) },
-                    null,
                     baseline.BlendShapeNames);
                 for (int i = 0; i < LayerWeightSamples.Count; i++)
                 {

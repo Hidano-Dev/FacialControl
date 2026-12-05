@@ -431,15 +431,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 RecEvent evt = RecEvent.CreateBaselineLayerWeight(layerIndex);
                 WriteRecord(stream, ref buffer, in evt, new[] { entry.Weight }, ReadOnlySpan<byte>.Empty, null);
             }
-
-            for (int i = 0; i < _baseline.InputSourceWeightEntries.Count; i++)
-            {
-                InputSourceWeightEntry entry = _baseline.InputSourceWeightEntries[i];
-                ushort layerIndex = idTable.GetOrAddLayerId(entry.LayerName);
-                ushort sourceIndex = idTable.GetOrAddSourceId(entry.SlotId);
-                RecEvent evt = RecEvent.CreateBaselineInputSourceWeight(layerIndex, sourceIndex);
-                WriteRecord(stream, ref buffer, in evt, new[] { entry.Weight }, ReadOnlySpan<byte>.Empty, null);
-            }
         }
 
         private static void WriteRecord(Stream stream, ref byte[] buffer, in RecEvent evt,
@@ -480,7 +471,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
             count += baseline.ValueProviderEntries.Count;
             count += baseline.ExpressionEntries.Count;
             count += baseline.LayerWeightEntries.Count;
-            count += baseline.InputSourceWeightEntries.Count;
             return count;
         }
 

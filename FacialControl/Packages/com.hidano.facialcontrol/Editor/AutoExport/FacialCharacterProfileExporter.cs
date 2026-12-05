@@ -577,7 +577,7 @@ namespace Hidano.FacialControl.Editor.AutoExport
             {
                 return new List<InputSourceDto>
                 {
-                    new InputSourceDto { id = "input", weight = 1.0f }
+                    new InputSourceDto { id = "input" }
                 };
             }
             var list = new List<InputSourceDto>(sources.Count);
@@ -588,7 +588,6 @@ namespace Hidano.FacialControl.Editor.AutoExport
                 list.Add(new InputSourceDto
                 {
                     id = s.id ?? string.Empty,
-                    weight = s.weight,
                     optionsJson = string.IsNullOrEmpty(s.optionsJson) ? null : s.optionsJson,
                 });
             }

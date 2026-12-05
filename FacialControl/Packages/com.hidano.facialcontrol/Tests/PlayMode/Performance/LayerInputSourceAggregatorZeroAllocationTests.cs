@@ -13,23 +13,21 @@ using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Tests.PlayMode.Performance
 {
     /// <summary>
-    //: per-frame <c>SetWeight</c> 1000 回 × 60 frame の GC ゼロ検証 。
+    /// <see cref="LayerInputSourceAggregator"/> の per-frame Aggregate を 60 frame 回したときの GC ゼロ検証。
     /// </summary>
     /// <remarks>
-    /// 観測完了条件: verbose logging OFF の前提で、
-    /// <see cref="LayerInputSourceRegistry"/> / <see cref="LayerInputSourceWeightBuffer"/> /
-    /// <see cref="LayerInputSourceAggregator"/> のホットパス (SetWeight + Aggregate) を
-    /// 60 フレーム × 1000 Set のシナリオで回しても managed 差分が 0 バイトとなること。
+    /// 観測完了条件: <see cref="LayerInputSourceRegistry"/> / <see cref="LayerInputSourceAggregator"/> の
+    /// ホットパス (Aggregate) を 5 layer × 4 source × 200 BlendShape で 60 フレーム回しても
+    /// managed 差分が 0 バイトとなること。
     /// </remarks>
     [TestFixture]
     [MediumTest]
-    public class SetWeightZeroAllocationTests : SizedTestFixture
+    public class LayerInputSourceAggregatorZeroAllocationTests : SizedTestFixture
     {
         private const int LayerCount = 5;
         private const int SourcesPerLayer = 4;
         private const int BlendShapeCount = 200;
         private const int FramesToMeasure = 60;
-        private const int SetsPerFrame = 1000;
 
         /// <summary>
         /// 固定値を書込む最小 <see cref="IInputSource"/> フェイク。GC ゼロ検証用。
@@ -67,7 +65,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         }
 
         [Test]
-        public void SetWeightAndAggregate_60Frames_1000SetsPerFrame_ZeroManagedAllocation()
+        public void Aggregate_60Frames_ZeroManagedAllocation()
         {
             var profile = BuildProfile(LayerCount);
             var bindings = new List<(int, int, IInputSource)>(LayerCount * SourcesPerLayer);
@@ -75,30 +73,19 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             {
                 for (int s = 0; s < SourcesPerLayer; s++)
                 {
-                    bindings.Add((l, s, new FixedValueSource($"src_{l}_{s}", BlendShapeCount, 0.5f)));
+                    bindings.Add((l, s, new FixedValueSource($"src_{l}_{s}", BlendShapeCount, 0.2f)));
                 }
             }
 
             using var registry = new LayerInputSourceRegistry(profile, BlendShapeCount, bindings);
-            using var weightBuffer = new LayerInputSourceWeightBuffer(
-                registry.LayerCount, registry.MaxSourcesPerLayer);
-
-            var aggregator = new LayerInputSourceAggregator(registry, weightBuffer, BlendShapeCount);
-            // verbose logging は OFF のまま（既定）。0-alloc 契約は verbose OFF 前提。
+            var aggregator = new LayerInputSourceAggregator(registry, BlendShapeCount);
 
             var outputPerLayer = new LayerBlender.LayerInput[LayerCount];
             var outputSpan = outputPerLayer.AsSpan();
 
-            // ウォームアップ: JIT / 初回キャッシュ / pending dict プールの初期化を済ませる。
+            // ウォームアップ: JIT / 初回キャッシュの初期化を済ませる。
             for (int w = 0; w < 2; w++)
             {
-                for (int i = 0; i < SetsPerFrame; i++)
-                {
-                    int layerIdx = i % LayerCount;
-                    int sourceIdx = (i / LayerCount) % SourcesPerLayer;
-                    float value = ((i + w) % 101) / 100f;
-                    weightBuffer.SetWeight(layerIdx, sourceIdx, value);
-                }
                 aggregator.Aggregate(deltaTime: 0.016f, outputSpan);
             }
 
@@ -124,18 +111,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
                 ProfilerRecorderOptions.SumAllSamplesInFrame
                     | ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
 
-            // 60 フレーム × 1000 Set のホットループ。
+            // 60 フレーム分の Aggregate ホットループ。
             for (int frame = 0; frame < FramesToMeasure; frame++)
             {
-                for (int i = 0; i < SetsPerFrame; i++)
-                {
-                    int layerIdx = i % LayerCount;
-                    int sourceIdx = (i / LayerCount) % SourcesPerLayer;
-                    // 毎フレーム異なる値を書込んで SwapIfDirty の copy-forward 経路も必ず通す。
-                    float value = ((i + frame) % 101) / 100f;
-                    weightBuffer.SetWeight(layerIdx, sourceIdx, value);
-                }
-
                 aggregator.Aggregate(deltaTime: 0.016f, outputSpan);
             }
 
@@ -147,18 +125,20 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             long managedDiff = managedAfter - managedBefore;
             long profilerDiff = profilerAfter - profilerBefore;
             long monoDiff = monoAfter - monoBefore;
-            long heapDiagnosticDiff = managedDiff;
 
             Assert.AreEqual(0, gcAllocBytes,
-                $"60 frame x {SetsPerFrame} Set hot loop reported GC.Alloc: {gcAllocBytes} bytes " +
-                $"(managed diff={heapDiagnosticDiff}, profiler diff={profilerDiff}, mono diff={monoDiff})");
+                $"60 frame Aggregate hot loop reported GC.Alloc: {gcAllocBytes} bytes " +
+                $"(managed diff={managedDiff}, profiler diff={profilerDiff}, mono diff={monoDiff})");
 
-            // Profiler.GetTotalAllocatedMemoryLong (タスク 10.4 指定の測定 API) 経由の差分も
-            // 参考値として検証する。こちらは native 側の確保も含むため、ゼロに近い
-            // しきい値で評価する（Unity 内部の軽微な変動は許容）。
+            // Profiler.GetTotalAllocatedMemoryLong 経由の差分も参考値として検証する。
+            // こちらは native 側の確保も含むため、ゼロに近いしきい値で評価する（Unity 内部の軽微な変動は許容）。
             Assert.LessOrEqual(profilerDiff, 1024,
                 $"Profiler.GetTotalAllocatedMemoryLong 差分が想定範囲を超えました: {profilerDiff} bytes " +
                 $"(managed diff={managedDiff}, mono diff={monoDiff})");
+
+            // 4 source × 0.2 = 0.8 の単純和がそのまま出ること（入力源は常に 1 で足し合わせる）。
+            Assert.That(outputPerLayer[0].BlendShapeValues.Span[0], Is.EqualTo(0.8f).Within(1e-5f),
+                "fixture: Aggregate が実際に 4 source を合算していること");
         }
 
         private static FacialProfile BuildProfile(int layerCount)

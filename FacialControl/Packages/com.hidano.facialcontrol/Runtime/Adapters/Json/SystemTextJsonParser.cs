@@ -318,7 +318,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     accepted.Add(new InputSourceDto
                     {
                         id = src.id,
-                        weight = src.weight,
                         optionsJson = string.IsNullOrEmpty(src.optionsJson) ? null : src.optionsJson
                     });
                 }
@@ -550,7 +549,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     list.Add(new InputSourceDto
                     {
                         id = d.Id,
-                        weight = d.Weight,
                         optionsJson = string.IsNullOrEmpty(d.OptionsJson) ? null : d.OptionsJson
                     });
                 }
@@ -559,7 +557,7 @@ namespace Hidano.FacialControl.Adapters.Json
 
             return new List<InputSourceDto>
             {
-                new InputSourceDto { id = "input", weight = 1.0f }
+                new InputSourceDto { id = "input" }
             };
         }
 
@@ -931,7 +929,7 @@ namespace Hidano.FacialControl.Adapters.Json
                 var arr = new InputSourceDeclaration[inner.Length];
                 for (int j = 0; j < inner.Length; j++)
                 {
-                    arr[j] = new InputSourceDeclaration(inner[j].id, inner[j].weight, inner[j].optionsJson);
+                    arr[j] = new InputSourceDeclaration(inner[j].id, inner[j].optionsJson);
                 }
                 result[i] = arr;
             }

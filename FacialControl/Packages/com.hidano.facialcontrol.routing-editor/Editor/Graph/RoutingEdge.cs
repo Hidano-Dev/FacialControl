@@ -8,7 +8,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
 {
     /// <summary>
     /// アダプター出力ポートとレイヤー入力ポートを結ぶ配線エッジ。
-    /// 選択・削除・端点ドラッグでの繋ぎ替えを許可する。ウェイト編集はレイヤーノード側で行う。
+    /// 選択・削除・端点ドラッグでの繋ぎ替えを許可する。
     /// </summary>
     public sealed class RoutingEdge : Edge
     {
@@ -41,7 +41,7 @@ namespace Hidano.FacialControl.RoutingEditor.Graph
             }
         }
 
-        /// <summary>この配線が表す宣言（layerIndex / canonicalId / weight）。繋ぎ替え時の weight 引き継ぎに使う。</summary>
+        /// <summary>この配線が表す宣言（layerIndex / canonicalId）。</summary>
         public WiringEdgeData EdgeData { get; }
     }
 }

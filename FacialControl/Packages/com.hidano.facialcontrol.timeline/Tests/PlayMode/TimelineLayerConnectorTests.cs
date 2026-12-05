@@ -90,7 +90,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             yield return null;
 
             Assert.That(host.Renderer.GetBlendShapeWeight(0), Is.EqualTo(60f).Within(0.01f),
-                "値 sink の値が weight 1 で Aggregate を経て BlendShape へ届くこと");
+                "値 sink の値が Aggregate を経てそのまま BlendShape へ届くこと");
             Assert.That(host.Renderer.GetBlendShapeWeight(1), Is.EqualTo(0f).Within(0.01f));
         }
 
@@ -144,7 +144,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             FacialProfile profile = CreateProfile(
                 EmotionLayer,
-                new[] { new InputSourceDeclaration(ValueId, 0.5f, null) });
+                new[] { new InputSourceDeclaration(ValueId, null) });
             Host host = CreateHost(profile);
             var connector = new TimelineLayerConnector(host.Controller, host.Controller.InputSourceRegistry, _slug);
             var diagnostics = new FacialTimelineDiagnostics();
@@ -165,25 +165,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(host.Controller.IsLayerInputSourceBound(EmotionLayer, ValueId), Is.False,
                 "registry からの登録解除で宣言経路のスロットも外れること");
             Assert.That(host.Controller.InputSourceRegistry.TryResolve(ValueId, out _), Is.False);
-        }
-
-        [UnityTest]
-        public IEnumerator Connect_DeclaredValueSink_UsesDeclaredWeight()
-        {
-            FacialProfile profile = CreateProfile(
-                EmotionLayer,
-                new[] { new InputSourceDeclaration(ValueId, 0.5f, null) });
-            Host host = CreateHost(profile);
-            var connector = new TimelineLayerConnector(host.Controller, host.Controller.InputSourceRegistry, _slug);
-            connector.Connect(Derive(EmotionLayer, 0), profile, BlendShapeNames, CreateBake(EmotionLayer), new FacialTimelineDiagnostics());
-            Assert.That(connector.TryGetValueSink(EmotionLayer, out TimelineBakedValueSink valueSink), Is.True);
-            Assert.That(valueSink.TryGetBufferIndex("smile", out int bufferIndex), Is.True);
-
-            valueSink.SetValue(bufferIndex, 0.6f);
-            yield return null;
-
-            Assert.That(host.Renderer.GetBlendShapeWeight(0), Is.EqualTo(30f).Within(0.01f),
-                "宣言 weight 0.5 が優先されること（0.6 * 0.5）");
         }
 
         [Test]
@@ -214,7 +195,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             FacialProfile profile = CreateProfile(
                 EmotionLayer,
-                new[] { new InputSourceDeclaration(StateId, 1f, null) });
+                new[] { new InputSourceDeclaration(StateId, null) });
             Host host = CreateHost(profile);
             IInputSourceRegistry registry = host.Controller.InputSourceRegistry;
             string[] idsBefore = Snapshot(registry.RegisteredIds);
@@ -242,7 +223,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             FacialProfile profile = CreateProfile(
                 NonAsciiLayer,
-                new[] { new InputSourceDeclaration("timeline:layer0:state", 1f, null) });
+                new[] { new InputSourceDeclaration("timeline:layer0:state", null) });
             Host host = CreateHost(profile);
             IInputSourceRegistry registry = host.Controller.InputSourceRegistry;
             string[] idsBefore = Snapshot(registry.RegisteredIds);
@@ -266,7 +247,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Host host = CreateHost(profile);
             IInputSourceRegistry registry = host.Controller.InputSourceRegistry;
             var stray = new StrayValueSource(StateId, BlendShapeNames.Length);
-            Assert.That(host.Controller.TryBindLayerInputSource(EmotionLayer, StateId, stray, 1f), Is.True);
+            Assert.That(host.Controller.TryBindLayerInputSource(EmotionLayer, StateId, stray), Is.True);
             string[] idsBefore = Snapshot(registry.RegisteredIds);
             var connector = new TimelineLayerConnector(host.Controller, registry, _slug);
             var diagnostics = new FacialTimelineDiagnostics();
@@ -304,7 +285,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         // ================================================================
 
         [UnityTest]
-        public IEnumerator Disconnect_RestoresSlotsWeightsAndRegistry()
+        public IEnumerator Disconnect_RestoresSlotsAndRegistry()
         {
             FacialProfile profile = CreateProfile(EmotionLayer);
             Host host = CreateHost(profile);
@@ -332,7 +313,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             Assert.DoesNotThrow(() => connector.Disconnect(), "二重解放は no-op");
 
-            // 再接続で値が正しく出る（解放で slot / weight が片付いている証明）。
+            // 再接続で値が正しく出る（解放で slot が片付いている証明）。
             Assert.That(connector.Connect(Derive(EmotionLayer, 0), profile, BlendShapeNames, CreateBake(EmotionLayer),
                 new FacialTimelineDiagnostics()), Is.EqualTo(ConnectOutcome.Connected));
             Assert.That(connector.TryGetValueSink(EmotionLayer, out TimelineBakedValueSink again), Is.True);

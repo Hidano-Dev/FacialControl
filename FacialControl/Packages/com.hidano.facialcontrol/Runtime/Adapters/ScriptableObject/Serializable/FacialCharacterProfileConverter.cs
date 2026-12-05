@@ -509,7 +509,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                     var s = src.inputSources[j];
                     if (s == null || string.IsNullOrWhiteSpace(s.id)) continue;
                     string options = string.IsNullOrEmpty(s.optionsJson) ? null : s.optionsJson;
-                    arr.Add(new InputSourceDeclaration(s.id, s.weight, options));
+                    arr.Add(new InputSourceDeclaration(s.id, options));
                 }
                 result.Add(arr.ToArray());
             }
@@ -805,7 +805,6 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                     list.Add(new InputSourceDto
                     {
                         id = declaration.Id,
-                        weight = declaration.Weight,
                         optionsJson = string.IsNullOrEmpty(declaration.OptionsJson) ? null : declaration.OptionsJson,
                     });
                 }
@@ -814,7 +813,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
 
             return new List<InputSourceDto>
             {
-                new InputSourceDto { id = "input", weight = 1.0f },
+                new InputSourceDto { id = "input" },
             };
         }
 

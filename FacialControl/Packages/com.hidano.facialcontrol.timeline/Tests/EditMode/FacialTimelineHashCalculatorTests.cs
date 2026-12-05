@@ -207,13 +207,11 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         [Test]
         public void ComputeProfileContentHash_WhenLayerInputSourcesChange_ReturnsDifferentValue()
         {
-            var original = CreateProfile(0.10f, inputSourceWeight: 1.0f);
-            var changedWeight = CreateProfile(0.10f, inputSourceWeight: 0.5f);
-            var changedId = CreateProfile(0.10f, inputSourceWeight: 1.0f, inputSourceId: "timeline:emotion");
+            var original = CreateProfile(0.10f);
+            var changedId = CreateProfile(0.10f, inputSourceId: "timeline:emotion");
 
             ulong originalHash = FacialTimelineHashCalculator.ComputeProfileContentHash(original, NoGaze);
 
-            Assert.That(originalHash, Is.Not.EqualTo(FacialTimelineHashCalculator.ComputeProfileContentHash(changedWeight, NoGaze)));
             Assert.That(originalHash, Is.Not.EqualTo(FacialTimelineHashCalculator.ComputeProfileContentHash(changedId, NoGaze)));
         }
 
@@ -463,7 +461,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         private static FacialProfile CreateProfile(
             float transitionDuration,
             int layerPriority = 0,
-            float inputSourceWeight = 1.0f,
             string inputSourceId = "osc:analog-expression",
             bool includeAngry = false,
             bool angryFirst = false,
@@ -514,7 +511,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 expressions: expressions,
                 layerInputSources: new[]
                 {
-                    new[] { new InputSourceDeclaration(inputSourceId, inputSourceWeight, null) },
+                    new[] { new InputSourceDeclaration(inputSourceId, null) },
                 },
                 defaultOverlays: defaultOverlays,
                 slots: slots,

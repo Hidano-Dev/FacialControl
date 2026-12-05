@@ -250,7 +250,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             private readonly LiveExpressionSource _source;
             private readonly LayerInputSourceRegistry _registry;
-            private readonly LayerInputSourceWeightBuffer _weightBuffer;
             private readonly LayerInputSourceAggregator _aggregator;
             private readonly int[] _priorities = { 0 };
             private readonly float[] _layerWeights = { 1f };
@@ -272,9 +271,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     profile,
                     blendShapeCount: 1,
                     new[] { (0, 0, (IInputSource)_source) });
-                _weightBuffer = new LayerInputSourceWeightBuffer(_registry.LayerCount, _registry.MaxSourcesPerLayer);
-                _weightBuffer.SetWeight(0, 0, 1f);
-                _aggregator = new LayerInputSourceAggregator(_registry, _weightBuffer, blendShapeCount: 1);
+                _aggregator = new LayerInputSourceAggregator(_registry, blendShapeCount: 1);
                 _events = new[]
                 {
                     new TimelineStateEvent(ClipStartTime, TimelineStateEvent.KindOn, "smile", "Expressions"),
@@ -319,7 +316,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             private readonly TimelinePlayModeRig _rig;
             private readonly TimelineBakedValueSink _valueSink;
             private readonly LayerInputSourceRegistry _registry;
-            private readonly LayerInputSourceWeightBuffer _weightBuffer;
             private readonly LayerInputSourceAggregator _aggregator;
             private readonly int[] _priorities = { 0 };
             private readonly float[] _layerWeights = { 1f };
@@ -342,9 +338,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     {
                         (0, 0, (IInputSource)_valueSink),
                     });
-                _weightBuffer = new LayerInputSourceWeightBuffer(_registry.LayerCount, _registry.MaxSourcesPerLayer);
-                _weightBuffer.SetWeight(0, 0, 1f);
-                _aggregator = new LayerInputSourceAggregator(_registry, _weightBuffer, blendShapeCount: 1);
+                _aggregator = new LayerInputSourceAggregator(_registry, blendShapeCount: 1);
                 _aggregator.AggregateAndBlend(0f, _priorities, _layerWeights, _finalOutput);
             }
 
@@ -372,7 +366,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             public void Dispose()
             {
                 _registry.Dispose();
-                _weightBuffer.Dispose();
                 _rig.Dispose();
             }
         }

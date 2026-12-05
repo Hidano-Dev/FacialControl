@@ -251,7 +251,7 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
             var layerProp = layersProperty.GetArrayElementAtIndex(newIndex);
 
             string desiredName = string.IsNullOrEmpty(defaultLayer.DefaultLayerName)
-                ? defaultInputSources[0].id
+                ? defaultInputSources[0]
                 : defaultLayer.DefaultLayerName;
             string uniqueName = ResolveUniqueLayerName(layersProperty, desiredName, excludeIndex: newIndex);
 
@@ -273,9 +273,7 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
                     inputSourcesProp.InsertArrayElementAtIndex(i);
                     var declProp = inputSourcesProp.GetArrayElementAtIndex(i);
                     var idProp = declProp.FindPropertyRelative("id");
-                    if (idProp != null) idProp.stringValue = defaultInputSources[i].id;
-                    var weightProp = declProp.FindPropertyRelative("weight");
-                    if (weightProp != null) weightProp.floatValue = defaultInputSources[i].weight;
+                    if (idProp != null) idProp.stringValue = defaultInputSources[i];
                     var optionsProp = declProp.FindPropertyRelative("optionsJson");
                     if (optionsProp != null) optionsProp.stringValue = string.Empty;
                 }
@@ -292,10 +290,10 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
             return true;
         }
 
-        private static List<(string id, float weight)> ResolveDefaultInputSources(
+        private static List<string> ResolveDefaultInputSources(
             IAdapterBindingDefaultLayer defaultLayer)
         {
-            var result = new List<(string id, float weight)>();
+            var result = new List<string>();
             if (defaultLayer is not AdapterBindingBase binding)
             {
                 return result;
@@ -310,66 +308,20 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
                     continue;
                 }
 
-                result.Add((canonicalId, ResolveDefaultInputWeight(defaultLayer, canonicalId)));
+                result.Add(canonicalId);
             }
 
             return result;
         }
 
-        private static float ResolveDefaultInputWeight(
-            IAdapterBindingDefaultLayer defaultLayer,
-            string canonicalId)
-        {
-            if (defaultLayer is IAdapterBindingDefaultLayerInputs multipleInputs)
-            {
-                foreach ((string layerName, IEnumerable<(string id, float weight)> sources) in
-                    EnumerateDefaultLayerSources(defaultLayer, multipleInputs))
-                {
-                    if (sources == null)
-                    {
-                        continue;
-                    }
-
-                    foreach ((string id, float weight) in sources)
-                    {
-                        if (string.Equals(id, canonicalId, StringComparison.Ordinal))
-                        {
-                            return weight;
-                        }
-                    }
-                }
-            }
-
-            return string.Equals(defaultLayer.DefaultLayerInputSourceId, canonicalId, StringComparison.Ordinal)
-                ? 1f
-                : 1f;
-        }
-
-        private static IEnumerable<(string layerName, IEnumerable<(string id, float weight)> sources)>
-            EnumerateDefaultLayerSources(
-                IAdapterBindingDefaultLayer defaultLayer,
-                IAdapterBindingDefaultLayerInputs multipleInputs)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string layerName in new[] { defaultLayer.DefaultLayerName, "overlay" })
-            {
-                if (string.IsNullOrEmpty(layerName) || !seen.Add(layerName))
-                {
-                    continue;
-                }
-
-                yield return (layerName, multipleInputs.GetDefaultLayerInputSources(layerName));
-            }
-        }
-
         private static bool LayerContainsAnyInputSourceId(
             SerializedProperty layerProp,
-            IReadOnlyList<(string id, float weight)> inputSources)
+            IReadOnlyList<string> inputSources)
         {
             if (inputSources == null || inputSources.Count == 0) return false;
             for (int i = 0; i < inputSources.Count; i++)
             {
-                if (LayerContainsInputSourceId(layerProp, inputSources[i].id))
+                if (LayerContainsInputSourceId(layerProp, inputSources[i]))
                 {
                     return true;
                 }

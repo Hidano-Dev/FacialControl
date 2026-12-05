@@ -32,7 +32,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
     /// </summary>
     /// <remarks>
     /// <para>値 sink は registry に登録し、宣言経路で既に接続されていればそれに任せ（<see cref="TimelineDiagnosticCode.LayerConnectionSkippedDeclared"/>）、
-    /// 未接続なら weight 1 で後付け接続する。state sink はレイヤー入力源にも registry にも繋がず、状態入力源
+    /// 未接続なら後付け接続する。state sink はレイヤー入力源にも registry にも繋がず、状態入力源
     /// （overlay suppress の active provider と観測）としてだけ登録する。</para>
     /// <para>旧 <c>:state</c> 宣言は互換維持しない。Profile の宣言に 1 件でもあれば何も登録せずに中断し、
     /// 静的走査をすり抜けて state id がレイヤーに接続されていた場合も登録済みを全て戻して中断する。</para>
@@ -47,9 +47,9 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
             "Layer.inputSources から '{0}' を削除してください。Receiver Inspector の『旧 timeline 宣言を削除』で除去できます。";
         private const string FallbackDetail =
             "レイヤー名を id に使えないため index 形の id を使います（ASCII 英数字・_ . - のみの名前なら名前形になります）。";
-        private const string ConnectedDetail = "Timeline の値をこのレイヤーへ weight 1 で接続しました。";
+        private const string ConnectedDetail = "Timeline の値をこのレイヤーへ接続しました。";
         private const string SkippedDeclaredDetail =
-            "Layer.inputSources の宣言（値 sink）で接続済みのため、宣言の weight を使います。";
+            "Layer.inputSources の宣言（値 sink）で接続済みのため、宣言の接続を使います。";
         private const string FailedDetail =
             "このレイヤーへ接続できませんでした。FacialController の初期化状態とレイヤー名を確認してください。";
 
@@ -163,7 +163,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
                     items.Add(Item(TimelineDiagnosticCode.LayerConnectionSkippedDeclared, TimelineDiagnosticSeverity.Info, layer.LayerName, SkippedDeclaredDetail));
                     _connectedLayerNames.Add(layer.LayerName);
                 }
-                else if (_controller.TryBindLayerInputSource(layer.LayerName, connection.ValueId, sinks.ValueSink, 1f))
+                else if (_controller.TryBindLayerInputSource(layer.LayerName, connection.ValueId, sinks.ValueSink))
                 {
                     connection.ValueBoundBySelf = true;
                     items.Add(Item(TimelineDiagnosticCode.LayerConnected, TimelineDiagnosticSeverity.Info, layer.LayerName, ConnectedDetail));

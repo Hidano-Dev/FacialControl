@@ -80,15 +80,10 @@ namespace Hidano.FacialControl.Samples.MultiSourceBlendBasicSample
                     profile,
                     BlendShapeNames.Length,
                     sourceBindings);
-                using var weightBuffer = new LayerInputSourceWeightBuffer(
-                    layerRegistry.LayerCount,
-                    layerRegistry.MaxSourcesPerLayer);
 
-                ApplyDeclaredWeights(profile, weightBuffer);
-
+                // レイヤー内の入力源は 1 で足し合わされ、[0, 1] にクランプされる。
                 var aggregator = new LayerInputSourceAggregator(
                     layerRegistry,
-                    weightBuffer,
                     BlendShapeNames.Length);
                 Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
 
@@ -119,8 +114,8 @@ namespace Hidano.FacialControl.Samples.MultiSourceBlendBasicSample
             {
                 new[]
                 {
-                    new InputSourceDeclaration("mock-trigger", 0.5f, null),
-                    new InputSourceDeclaration("mock-analog", 0.75f, null),
+                    new InputSourceDeclaration("mock-trigger", null),
+                    new InputSourceDeclaration("mock-analog", null),
                 },
             };
 
@@ -152,21 +147,6 @@ namespace Hidano.FacialControl.Samples.MultiSourceBlendBasicSample
             }
 
             return result;
-        }
-
-        private static void ApplyDeclaredWeights(
-            FacialProfile profile,
-            LayerInputSourceWeightBuffer weightBuffer)
-        {
-            var layers = profile.LayerInputSources.Span;
-            for (int layerIdx = 0; layerIdx < layers.Length; layerIdx++)
-            {
-                var declarations = layers[layerIdx];
-                for (int sourceIdx = 0; sourceIdx < declarations.Length; sourceIdx++)
-                {
-                    weightBuffer.SetWeight(layerIdx, sourceIdx, declarations[sourceIdx].Weight);
-                }
-            }
         }
 
         private static string BuildResultMessage(

@@ -14,22 +14,20 @@ namespace Hidano.FacialControl.Rec.Domain.Models
         private static readonly ValueProviderEntry[] EmptyValueProviderEntries = Array.Empty<ValueProviderEntry>();
         private static readonly string[] EmptyExpressionEntries = Array.Empty<string>();
         private static readonly LayerWeightEntry[] EmptyLayerWeightEntries = Array.Empty<LayerWeightEntry>();
-        private static readonly InputSourceWeightEntry[] EmptyInputSourceWeightEntries = Array.Empty<InputSourceWeightEntry>();
 
-        public static RecBaselineState Empty { get; } = new RecBaselineState(null, null, null, null, null, null);
+        public static RecBaselineState Empty { get; } = new RecBaselineState(null, null, null, null, null);
 
         private readonly TriggerEntry[] _triggerEntries;
         private readonly AnalogEntry[] _analogEntries;
         private readonly ValueProviderEntry[] _valueProviderEntries;
         private readonly string[] _expressionEntries;
         private readonly LayerWeightEntry[] _layerWeightEntries;
-        private readonly InputSourceWeightEntry[] _inputSourceWeightEntries;
         private readonly string[] _blendShapeNames;
         private readonly string _leftEyeBonePath;
         private readonly string _rightEyeBonePath;
 
         public RecBaselineState(IEnumerable<TriggerEntry> triggerEntries, IEnumerable<AnalogEntry> analogEntries)
-            : this(triggerEntries, analogEntries, null, null, null, null)
+            : this(triggerEntries, analogEntries, null, null, null)
         {
         }
 
@@ -38,7 +36,7 @@ namespace Hidano.FacialControl.Rec.Domain.Models
             IEnumerable<AnalogEntry> analogEntries,
             IEnumerable<ValueProviderEntry> valueProviderEntries,
             IEnumerable<string> expressionEntries)
-            : this(triggerEntries, analogEntries, valueProviderEntries, expressionEntries, null, null)
+            : this(triggerEntries, analogEntries, valueProviderEntries, expressionEntries, null)
         {
         }
 
@@ -47,10 +45,8 @@ namespace Hidano.FacialControl.Rec.Domain.Models
             IEnumerable<AnalogEntry> analogEntries,
             IEnumerable<ValueProviderEntry> valueProviderEntries,
             IEnumerable<string> expressionEntries,
-            IEnumerable<LayerWeightEntry> layerWeightEntries,
-            IEnumerable<InputSourceWeightEntry> inputSourceWeightEntries)
-            : this(triggerEntries, analogEntries, valueProviderEntries, expressionEntries, layerWeightEntries,
-                inputSourceWeightEntries, null)
+            IEnumerable<LayerWeightEntry> layerWeightEntries)
+            : this(triggerEntries, analogEntries, valueProviderEntries, expressionEntries, layerWeightEntries, null)
         {
         }
 
@@ -63,10 +59,9 @@ namespace Hidano.FacialControl.Rec.Domain.Models
             IEnumerable<ValueProviderEntry> valueProviderEntries,
             IEnumerable<string> expressionEntries,
             IEnumerable<LayerWeightEntry> layerWeightEntries,
-            IEnumerable<InputSourceWeightEntry> inputSourceWeightEntries,
             IEnumerable<string> blendShapeNames)
             : this(triggerEntries, analogEntries, valueProviderEntries, expressionEntries, layerWeightEntries,
-                inputSourceWeightEntries, blendShapeNames, null, null)
+                blendShapeNames, null, null)
         {
         }
 
@@ -81,7 +76,6 @@ namespace Hidano.FacialControl.Rec.Domain.Models
             IEnumerable<ValueProviderEntry> valueProviderEntries,
             IEnumerable<string> expressionEntries,
             IEnumerable<LayerWeightEntry> layerWeightEntries,
-            IEnumerable<InputSourceWeightEntry> inputSourceWeightEntries,
             IEnumerable<string> blendShapeNames,
             string leftEyeBonePath,
             string rightEyeBonePath)
@@ -91,7 +85,6 @@ namespace Hidano.FacialControl.Rec.Domain.Models
             _valueProviderEntries = CopyValueProviders(valueProviderEntries);
             _expressionEntries = CopyStrings(expressionEntries, nameof(expressionEntries));
             _layerWeightEntries = CopyLayerWeights(layerWeightEntries);
-            _inputSourceWeightEntries = CopyInputSourceWeights(inputSourceWeightEntries);
             _blendShapeNames = CopyBlendShapeNames(blendShapeNames);
             _leftEyeBonePath = NormalizeEyeBonePath(leftEyeBonePath);
             _rightEyeBonePath = NormalizeEyeBonePath(rightEyeBonePath);
@@ -107,9 +100,6 @@ namespace Hidano.FacialControl.Rec.Domain.Models
 
         /// <summary>系1.5 基準: レイヤー weight（core の <see cref="LayerWeightEntry"/> を正本とする）。</summary>
         public IReadOnlyList<LayerWeightEntry> LayerWeightEntries => _layerWeightEntries;
-
-        /// <summary>系1.5 基準: 入力源 weight（core の <see cref="InputSourceWeightEntry"/> を正本とする）。</summary>
-        public IReadOnlyList<InputSourceWeightEntry> InputSourceWeightEntries => _inputSourceWeightEntries;
 
         /// <summary>
         /// 録画時のホスト（FacialController）の BlendShape 名。index が値提供型の BlendShape index（mask のビット位置）に
@@ -132,14 +122,14 @@ namespace Hidano.FacialControl.Rec.Domain.Models
         public RecBaselineState WithBlendShapeNames(IEnumerable<string> blendShapeNames)
         {
             return new RecBaselineState(_triggerEntries, _analogEntries, _valueProviderEntries, _expressionEntries,
-                _layerWeightEntries, _inputSourceWeightEntries, blendShapeNames, _leftEyeBonePath, _rightEyeBonePath);
+                _layerWeightEntries, blendShapeNames, _leftEyeBonePath, _rightEyeBonePath);
         }
 
         /// <summary>目線ボーンのパスだけを差し替えた基準を返す。null / 空白の側は記録しない。</summary>
         public RecBaselineState WithGazeEyeBonePaths(string leftEyeBonePath, string rightEyeBonePath)
         {
             return new RecBaselineState(_triggerEntries, _analogEntries, _valueProviderEntries, _expressionEntries,
-                _layerWeightEntries, _inputSourceWeightEntries, _blendShapeNames, leftEyeBonePath, rightEyeBonePath);
+                _layerWeightEntries, _blendShapeNames, leftEyeBonePath, rightEyeBonePath);
         }
 
         /// <summary>
@@ -173,25 +163,6 @@ namespace Hidano.FacialControl.Rec.Domain.Models
                     if (string.Equals(_layerWeightEntries[i].LayerName, layerName, StringComparison.Ordinal))
                     {
                         weight = _layerWeightEntries[i].Weight;
-                        return true;
-                    }
-                }
-            }
-
-            weight = 0f;
-            return false;
-        }
-
-        public bool TryGetInputSourceWeight(string layerName, string slotId, out float weight)
-        {
-            if (layerName != null && slotId != null)
-            {
-                for (int i = 0; i < _inputSourceWeightEntries.Length; i++)
-                {
-                    if (string.Equals(_inputSourceWeightEntries[i].LayerName, layerName, StringComparison.Ordinal)
-                        && string.Equals(_inputSourceWeightEntries[i].SlotId, slotId, StringComparison.Ordinal))
-                    {
-                        weight = _inputSourceWeightEntries[i].Weight;
                         return true;
                     }
                 }
@@ -405,39 +376,6 @@ namespace Hidano.FacialControl.Rec.Domain.Models
             }
 
             return list.Count == 0 ? EmptyLayerWeightEntries : list.ToArray();
-        }
-
-        private static InputSourceWeightEntry[] CopyInputSourceWeights(IEnumerable<InputSourceWeightEntry> entries)
-        {
-            if (entries == null)
-            {
-                return EmptyInputSourceWeightEntries;
-            }
-
-            var list = new List<InputSourceWeightEntry>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (InputSourceWeightEntry entry in entries)
-            {
-                if (string.IsNullOrWhiteSpace(entry.LayerName))
-                {
-                    throw new ArgumentException("Input-source weight entry requires a layer name.", nameof(entries));
-                }
-
-                if (string.IsNullOrWhiteSpace(entry.SlotId))
-                {
-                    throw new ArgumentException("Input-source weight entry requires a slot id.", nameof(entries));
-                }
-
-                string key = entry.LayerName + "\u001f" + entry.SlotId;
-                if (!seen.Add(key))
-                {
-                    throw new ArgumentException($"Duplicate input-source weight '{entry.LayerName}/{entry.SlotId}'.", nameof(entries));
-                }
-
-                list.Add(entry);
-            }
-
-            return list.Count == 0 ? EmptyInputSourceWeightEntries : list.ToArray();
         }
 
         private static string NormalizeEyeBonePath(string path)

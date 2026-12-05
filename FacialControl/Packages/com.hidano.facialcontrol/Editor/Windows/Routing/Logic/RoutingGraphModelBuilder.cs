@@ -169,7 +169,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                     new LayerInputData(
                         edge.CanonicalId,
                         ResolveLabel(labelByCanonicalId, edge.CanonicalId),
-                        edge.Weight,
                         edge.IsAutoDeclared));
             }
 
@@ -264,8 +263,7 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                     InputSourceDeclarationSerializable declaration = declarations[declarationIndex];
                     edges.Add(new WiringEdgeData(
                         layerIndex,
-                        declaration?.id ?? string.Empty,
-                        declaration?.weight ?? 0f));
+                        declaration?.id ?? string.Empty));
                 }
             }
 
@@ -320,7 +318,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                 edges.Add(new WiringEdgeData(
                     sourceIndices[assignment.LayerIndex],
                     assignment.InputSourceId,
-                    TargetLayerInputSourceResolver.AutoDeclarationWeight,
                     isAutoDeclared: true));
             }
         }

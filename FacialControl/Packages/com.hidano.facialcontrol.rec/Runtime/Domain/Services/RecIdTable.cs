@@ -61,11 +61,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 idTable.GetOrAddLayerId(baseline.LayerWeightEntries[i].LayerName);
             }
 
-            for (int i = 0; i < baseline.InputSourceWeightEntries.Count; i++)
-            {
-                idTable.GetOrAddLayerId(baseline.InputSourceWeightEntries[i].LayerName);
-            }
-
             for (int i = 0; i < baseline.TriggerEntries.Count; i++)
             {
                 RecBaselineState.TriggerEntry entry = baseline.TriggerEntries[i];
@@ -84,12 +79,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             for (int i = 0; i < baseline.ValueProviderEntries.Count; i++)
             {
                 idTable.GetOrAddSourceId(baseline.ValueProviderEntries[i].SourceId);
-            }
-
-            // 入力源 weight のスロット id は source id 表を共有する（系1 の予約 id も同じ表に入る）
-            for (int i = 0; i < baseline.InputSourceWeightEntries.Count; i++)
-            {
-                idTable.GetOrAddSourceId(baseline.InputSourceWeightEntries[i].SlotId);
             }
 
             idTable.GetOrAddSourceId(ExpressionActivationSource.ReservedId);

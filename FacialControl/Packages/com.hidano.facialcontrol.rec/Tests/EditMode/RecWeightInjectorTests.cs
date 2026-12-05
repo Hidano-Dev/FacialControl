@@ -43,11 +43,10 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             var injector = new RecWeightInjector(() => gate);
             var baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new LayerWeightEntry("emotion", 0.4f) },
-                new[] { new InputSourceWeightEntry("emotion", "mouth", 0.7f) });
+                new[] { new LayerWeightEntry("emotion", 0.4f) });
 
             Assert.That(injector.TryBeginInjection(baseline), Is.True);
-            Assert.That(gate.Calls, Is.EqualTo(new[] { "suspend", "reset", "baseline-layer:emotion:0.4", "baseline-slot:emotion:mouth:0.7" }));
+            Assert.That(gate.Calls, Is.EqualTo(new[] { "suspend", "reset", "baseline-layer:emotion:0.4" }));
         }
 
         [Test]
@@ -61,24 +60,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             injector.InjectLayerWeight("missing", 0.2f);
             injector.InjectLayerWeight("missing", 0.3f);
             Assert.That(gate.Calls.FindAll(call => call.StartsWith("inject-layer:missing", StringComparison.Ordinal)), Has.Count.EqualTo(2));
-            LogAssert.NoUnexpectedReceived();
-        }
-
-        [Test]
-        public void InjectUnknownSlot_WarnsOncePerLayerAndSlot()
-        {
-            var gate = new FakeGate();
-            var injector = new RecWeightInjector(() => gate);
-            Assert.That(injector.TryBeginInjection(RecBaselineState.Empty), Is.True);
-
-            LogAssert.Expect(LogType.Warning, new Regex("slot 'osc' in layer 'missing'"));
-            LogAssert.Expect(LogType.Warning, new Regex("slot 'pad' in layer 'missing'"));
-            injector.InjectInputSourceWeight("missing", "osc", 0.2f);
-            injector.InjectInputSourceWeight("missing", "osc", 0.3f);
-            injector.InjectInputSourceWeight("missing", "pad", 0.3f);
-            injector.InjectInputSourceWeight("missing", "pad", 0.4f);
-
-            Assert.That(gate.Calls.FindAll(call => call.StartsWith("inject-slot:missing", StringComparison.Ordinal)), Has.Count.EqualTo(4));
             LogAssert.NoUnexpectedReceived();
         }
 
@@ -103,8 +84,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             var injector = new RecWeightInjector(() => gate);
             var baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new LayerWeightEntry("emotion", 0.4f) },
-                null);
+                new[] { new LayerWeightEntry("emotion", 0.4f) });
 
             Assert.That(injector.TryBeginInjection(baseline), Is.False);
             injector.InjectLayerWeight("emotion", 0.5f);
@@ -120,11 +100,9 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             var injector = new RecWeightInjector(() => gate);
             var baseline = new RecBaselineState(
                 null, null, null, null,
-                new[] { new LayerWeightEntry("emotion", 0.4f), new LayerWeightEntry("missing", 0.1f) },
-                new[] { new InputSourceWeightEntry("missing", "osc", 0.2f) });
+                new[] { new LayerWeightEntry("emotion", 0.4f), new LayerWeightEntry("missing", 0.1f) });
 
             LogAssert.Expect(LogType.Warning, new Regex("weight baseline for 'missing'"));
-            LogAssert.Expect(LogType.Warning, new Regex("weight baseline for 'missing/osc'"));
             Assert.That(injector.TryBeginInjection(baseline), Is.True);
             LogAssert.NoUnexpectedReceived();
         }
@@ -154,11 +132,8 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             public bool ResumeLiveWeights() { Calls.Add("resume"); IsLiveWeightSuspended = false; return true; }
             public void ResetWeightsToDeclared() => Calls.Add("reset");
             public bool TrySetBaselineLayerWeight(string layerName, float weight) { Calls.Add($"baseline-layer:{layerName}:{weight}"); return layerName == "emotion"; }
-            public bool TrySetBaselineInputSourceWeight(string layerName, string slotId, float weight) { Calls.Add($"baseline-slot:{layerName}:{slotId}:{weight}"); return layerName == "emotion"; }
             public bool TryInjectLayerWeight(string layerName, float weight) { Calls.Add($"inject-layer:{layerName}:{weight}"); return layerName == "emotion"; }
-            public bool TryInjectInputSourceWeight(string layerName, string slotId, float weight) { Calls.Add($"inject-slot:{layerName}:{slotId}:{weight}"); return layerName == "emotion"; }
             public void CollectLayerWeights(List<LayerWeightEntry> buffer) { }
-            public void CollectInputSourceWeights(List<InputSourceWeightEntry> buffer) { }
         }
     }
 }

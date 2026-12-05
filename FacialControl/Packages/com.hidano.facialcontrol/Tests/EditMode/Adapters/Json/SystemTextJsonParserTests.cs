@@ -41,7 +41,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""rendererPaths"": [""Body""],
                 ""layers"": [
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"": [
@@ -94,9 +94,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             var profile = _parser.ParseProfile(@"{
                 ""schemaVersion"": ""1.0"",
                 ""layers"": [
-                    {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [{""id"": ""input"", ""weight"": 1}]},
-                    {""name"": ""emotion"", ""priority"": 1, ""exclusionMode"": ""blend"", ""inputSources"": [{""id"": ""input"", ""weight"": 0.5}]},
-                    {""name"": ""eye"", ""priority"": 2, ""exclusionMode"": ""lastWins"", ""inputSources"": [{""id"": ""input"", ""weight"": 1}]}
+                    {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [{""id"": ""input""}]},
+                    {""name"": ""emotion"", ""priority"": 1, ""exclusionMode"": ""blend"", ""inputSources"": [{""id"": ""input""}]},
+                    {""name"": ""eye"", ""priority"": 2, ""exclusionMode"": ""lastWins"", ""inputSources"": [{""id"": ""input""}]}
                 ],
                 ""expressions"": [], ""rendererPaths"": []
             }");
@@ -115,8 +115,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"": ""1.0"",
                 ""rendererPaths"": [""Body""],
                 ""layers"": [
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input"",""weight"":1.0}]},
-                    {""name"":""overlay"",""priority"":1,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input:overlay:blink"",""weight"":1.0}]}
+                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input""}]},
+                    {""name"":""overlay"",""priority"":1,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input:overlay:blink""}]}
                 ],
                 ""expressions"": [
                     {
@@ -149,7 +149,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"": ""2.0"",
                 ""layers"": [
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"": [],
@@ -170,7 +170,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             var json = @"{
                 ""layers"": [
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"": []
@@ -224,8 +224,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     ""schemaVersion"": ""1.0"",
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""input"", ""weight"": 0.5},
-            {""id"": ""osc"", ""weight"": 0.5}
+            {""id"": ""input""},
+            {""id"": ""osc""}
         ]}
     ],
     ""expressions"": [],
@@ -252,7 +252,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     ""schemaVersion"": ""1.0"",
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""osc"", ""weight"": 1.0, ""options"": {""stalenessSeconds"": 2.5}}
+            {""id"": ""osc"", ""options"": {""stalenessSeconds"": 2.5}}
         ]}
     ],
     ""expressions"": [],
@@ -282,9 +282,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     ""schemaVersion"": ""1.0"",
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""osc"", ""weight"": 0.3},
-            {""id"": ""input"", ""weight"": 0.3},
-            {""id"": ""analog-blendshape"", ""weight"": 0.4}
+            {""id"": ""osc""},
+            {""id"": ""input""},
+            {""id"": ""analog-blendshape""}
         ]}
     ],
     ""expressions"": [],
@@ -307,8 +307,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     ""schemaVersion"": ""1.0"",
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""osc"", ""weight"": 0.3},
-            {""id"": ""input"", ""weight"": 0.7}
+            {""id"": ""osc""},
+            {""id"": ""input""}
         ]}
     ],
     ""expressions"": [],
@@ -326,8 +326,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         }
 
         [Test]
-        public void SerializeProfile_WeightIsAlwaysEmittedConsistently()
+        public void SerializeProfile_InputSources_DoesNotEmitWeight()
         {
+            // 入力源ごとの weight は廃止済み（HID-535）。既定の入力源宣言にも weight を出力しない。
             var layers = new[]
             {
                 new LayerDefinition("emotion", 0, ExclusionMode.LastWins)
@@ -336,8 +337,36 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
 
             var serialized = _parser.SerializeProfile(profile);
 
-            StringAssert.Contains("\"weight\":", serialized);
-            StringAssert.Contains("1", serialized);
+            StringAssert.Contains("\"input\"", serialized);
+            StringAssert.DoesNotContain("\"weight\"", serialized);
+        }
+
+        [Test]
+        public void ParseProfile_LegacyInputSourceWeight_IsIgnoredAndDeclarationIdsRemain()
+        {
+            // 旧形式（HID-535 以前）の inputSources[].weight は未知フィールドとして読み飛ばされ、
+            // エラーにならずに宣言 id と options が残る。
+            var json = @"{
+    ""schemaVersion"": ""1.0"",
+    ""layers"": [
+        {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
+            {""id"": ""input"", ""weight"": 0.5},
+            {""id"": ""osc"", ""weight"": 0.25, ""options"": {""stalenessSeconds"": 2.5}}
+        ]}
+    ],
+    ""expressions"": [],
+    ""rendererPaths"": []
+}";
+
+            var profile = _parser.ParseProfile(json);
+
+            var span = profile.LayerInputSources.Span[0];
+            Assert.AreEqual(2, span.Length);
+            Assert.AreEqual("input", span[0].Id);
+            Assert.AreEqual("osc", span[1].Id);
+            StringAssert.Contains("2.5", span[1].OptionsJson);
+            StringAssert.DoesNotContain("\"weight\"", _parser.SerializeProfile(profile),
+                "再出力時に旧 weight は書き戻されない");
         }
 
         [Test]
@@ -373,8 +402,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             {
                 new[]
                 {
-                    new InputSourceDeclaration("input", 0.5f, null),
-                    new InputSourceDeclaration("osc", 0.5f, "{\"stalenessSeconds\":1.0}")
+                    new InputSourceDeclaration("input", null),
+                    new InputSourceDeclaration("osc", "{\"stalenessSeconds\":1.0}")
                 }
             };
             var profile = new FacialProfile(SystemTextJsonParser.SchemaVersionV2, layers, null, null, layerInputSources);
@@ -387,9 +416,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
 
             Assert.AreEqual(2, p2.LayerInputSources.Span[0].Length);
             Assert.AreEqual("input", p2.LayerInputSources.Span[0][0].Id);
-            Assert.AreEqual(0.5f, p2.LayerInputSources.Span[0][0].Weight);
             Assert.AreEqual("osc", p2.LayerInputSources.Span[0][1].Id);
-            Assert.AreEqual(0.5f, p2.LayerInputSources.Span[0][1].Weight);
             StringAssert.Contains("stalenessSeconds", p2.LayerInputSources.Span[0][1].OptionsJson);
         }
 
@@ -400,7 +427,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         private const string SuppressionProfileJson = @"{
             ""schemaVersion"": ""1.0"",
             ""layers"": [
-                {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input"",""weight"":1.0}]}
+                {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input""}]}
             ],
             ""expressions"": [
                 {""id"":""smile"",""name"":""Smile"",""layer"":""emotion"",""layerOverrideMask"":[""emotion""],
@@ -705,7 +732,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             var json = @"{
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input"",""weight"":1.0}]},
+                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input""}]},
                     {""name"":""lipsync"",""priority"":1,""exclusionMode"":""blend""}
                 ],
                 ""expressions"":[]
@@ -722,7 +749,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             var json = @"{
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input"",""weight"":1.0}]},
+                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input""}]},
                     {""name"":""lipsync"",""priority"":1,""exclusionMode"":""blend""}
                 ],
                 ""expressions"":[]
@@ -805,7 +832,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -821,7 +848,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":0.75}
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -832,7 +859,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             Assert.AreEqual(1, result.Length);
             Assert.AreEqual(1, result[0].Length);
             Assert.AreEqual("input", result[0][0].id);
-            Assert.AreEqual(0.75f, result[0][0].weight);
         }
 
         [Test]
@@ -841,8 +867,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             var json = @"{
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
-                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input"",""weight"":1.0}]},
-                    {""name"":""lipsync"",""priority"":1,""exclusionMode"":""blend"",""inputSources"":[{""id"":""lipsync"",""weight"":1.0}]}
+                    {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[{""id"":""input""}]},
+                    {""name"":""lipsync"",""priority"":1,""exclusionMode"":""blend"",""inputSources"":[{""id"":""lipsync""}]}
                 ],
                 ""expressions"":[]
             }";
@@ -861,8 +887,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":0.5},
-                        {""id"":""osc"",""weight"":0.5}
+                        {""id"":""input""},
+                        {""id"":""osc""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -887,7 +913,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""osc"",""weight"":1.0,""options"":{""stalenessSeconds"":2.5}}
+                        {""id"":""osc"",""options"":{""stalenessSeconds"":2.5}}
                     ]}
                 ],
                 ""expressions"":[]
@@ -917,7 +943,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""osc"",""weight"":1.0,""options"":{""stalenessSeconds"":2.5}}
+                        {""id"":""osc"",""options"":{""stalenessSeconds"":2.5}}
                     ]}
                 ],
                 ""expressions"":[]
@@ -941,7 +967,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""x-custom"",""weight"":1.0,""options"":{""outer"":1,""nested"":{""inner"":42}}}
+                        {""id"":""x-custom"",""options"":{""outer"":1,""nested"":{""inner"":42}}}
                     ]}
                 ],
                 ""expressions"":[]
@@ -963,7 +989,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -982,7 +1008,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""x-sensor"",""weight"":1.0,""options"":{""label"":""テスト""}}
+                        {""id"":""x-sensor"",""options"":{""label"":""テスト""}}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1013,8 +1039,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""invalid id with space"",""weight"":1.0},
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""invalid id with space""},
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1037,8 +1063,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""legacy"",""weight"":1.0},
-                        {""id"":""osc"",""weight"":1.0}
+                        {""id"":""legacy""},
+                        {""id"":""osc""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1062,7 +1088,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""legacy"",""weight"":1.0}
+                        {""id"":""legacy""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1100,8 +1126,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""" + tooLong + @""",""weight"":1.0},
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""" + tooLong + @"""},
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1124,9 +1150,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""input"",""weight"":0.5},
-                        {""id"":""x-custom-sensor"",""weight"":0.25},
-                        {""id"":""my-binding"",""weight"":0.25}
+                        {""id"":""input""},
+                        {""id"":""x-custom-sensor""},
+                        {""id"":""my-binding""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1148,9 +1174,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""osc"",""weight"":0.25,""options"":{""stalenessSeconds"":1.0}},
-                        {""id"":""input"",""weight"":1.0},
-                        {""id"":""osc"",""weight"":0.75,""options"":{""stalenessSeconds"":2.5}}
+                        {""id"":""osc"",""options"":{""stalenessSeconds"":1.0}},
+                        {""id"":""input""},
+                        {""id"":""osc"",""options"":{""stalenessSeconds"":2.5}}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1163,7 +1189,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             Assert.AreEqual(2, result[0].Length, "重複 id は 1 エントリに畳まれる (last-wins)");
 
             var oscEntry = result[0].Single(e => e.id == "osc");
-            Assert.AreEqual(0.75f, oscEntry.weight, "最後の出現の weight が採用される");
             Assert.IsTrue(oscEntry.optionsJson.Contains("2.5"),
                 $"最後の出現の options が採用される。実際: {oscEntry.optionsJson}");
         }
@@ -1176,10 +1201,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""osc"",""weight"":0.1},
-                        {""id"":""lipsync"",""weight"":0.2},
-                        {""id"":""osc"",""weight"":0.9},
-                        {""id"":""input"",""weight"":1.0}
+                        {""id"":""osc""},
+                        {""id"":""lipsync""},
+                        {""id"":""osc""},
+                        {""id"":""input""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1192,7 +1217,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             Assert.AreEqual(3, result[0].Length);
             Assert.AreEqual("lipsync", result[0][0].id);
             Assert.AreEqual("osc", result[0][1].id);
-            Assert.AreEqual(0.9f, result[0][1].weight);
             Assert.AreEqual("input", result[0][2].id);
         }
 
@@ -1204,10 +1228,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""osc"",""weight"":1.0}
+                        {""id"":""osc""}
                     ]},
                     {""name"":""lipsync"",""priority"":1,""exclusionMode"":""blend"",""inputSources"":[
-                        {""id"":""osc"",""weight"":1.0}
+                        {""id"":""osc""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1230,10 +1254,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 ""schemaVersion"":""1.0"",
                 ""layers"":[
                     {""name"":""emotion"",""priority"":0,""exclusionMode"":""lastWins"",""inputSources"":[
-                        {""id"":""bad id"",""weight"":1.0},
-                        {""id"":""unknown-thing"",""weight"":1.0},
-                        {""id"":""osc"",""weight"":0.3},
-                        {""id"":""osc"",""weight"":0.7}
+                        {""id"":""bad id""},
+                        {""id"":""unknown-thing""},
+                        {""id"":""osc""},
+                        {""id"":""osc""}
                     ]}
                 ],
                 ""expressions"":[]
@@ -1250,7 +1274,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             Assert.AreEqual(2, result[0].Length, "regex 違反のみ skip、その他は保持される");
             Assert.AreEqual("unknown-thing", result[0][0].id);
             Assert.AreEqual("osc", result[0][1].id);
-            Assert.AreEqual(0.7f, result[0][1].weight);
         }
 
         #endregion
@@ -1372,7 +1395,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             };
             var layerInputSources = new[]
             {
-                new[] { new InputSourceDeclaration("input", 1f, null) },
+                new[] { new InputSourceDeclaration("input", null) },
             };
             var expressionOverlays = new[]
             {
@@ -1480,7 +1503,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     ""slots"": [""blink""],
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""input"", ""weight"": 1.0}
+            {""id"": ""input""}
         ]}
     ],
     ""expressions"": [],
@@ -1495,7 +1518,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     ""slots"": [""blink""],
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""input"", ""weight"": 1.0}
+            {""id"": ""input""}
         ]}
     ],
     ""expressions"": [],
@@ -1683,7 +1706,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         public void JsonSchemaDefinition_InputSource_FieldNames_Correct()
         {
             Assert.AreEqual("id", JsonSchemaDefinition.Profile.InputSource.Id);
-            Assert.AreEqual("weight", JsonSchemaDefinition.Profile.InputSource.Weight);
             Assert.AreEqual("options", JsonSchemaDefinition.Profile.InputSource.Options);
         }
 

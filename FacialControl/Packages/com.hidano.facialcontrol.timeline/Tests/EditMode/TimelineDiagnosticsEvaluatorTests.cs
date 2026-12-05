@@ -507,8 +507,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 name = EmotionLayer,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "timeline:emotion:state", weight = 1f },
-                    new InputSourceDeclarationSerializable { id = "timeline:emotion", weight = 0.5f },
+                    new InputSourceDeclarationSerializable { id = "timeline:emotion:state" },
+                    new InputSourceDeclarationSerializable { id = "timeline:emotion" },
                 },
             });
             TimelineEditChangeWatcher watcher = CreateWatcher();

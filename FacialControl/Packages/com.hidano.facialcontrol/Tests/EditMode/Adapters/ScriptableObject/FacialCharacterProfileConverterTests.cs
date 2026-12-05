@@ -64,7 +64,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                 priority = priority,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {
-                    new InputSourceDeclarationSerializable { id = "input", weight = 1f },
+                    new InputSourceDeclarationSerializable { id = "input" },
                 },
             };
         }
