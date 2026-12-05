@@ -73,12 +73,12 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
         }
 
         [Test]
-        public void OscReceiver_VRChatAndARKitFormats_BothProcessed()
+        public void OscReceiver_VRChatAndCustomAddressFormats_BothProcessed()
         {
             var mappings = new OscMapping[]
             {
                 new OscMapping("/avatar/parameters/smile", "smile", "emotion"),
-                new OscMapping("/ARKit/eyeBlinkLeft", "eyeBlinkLeft", "eye")
+                new OscMapping("/custom/eyeBlinkLeft", "eyeBlinkLeft", "eye")
             };
             _buffer = new OscDoubleBuffer(mappings.Length);
 
@@ -88,8 +88,8 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
 
             // VRChat 形式
             receiver.HandleOscMessage(new uOSC.Message("/avatar/parameters/smile", 0.9f));
-            // ARKit 形式 — アドレス完全一致
-            receiver.HandleOscMessage(new uOSC.Message("/ARKit/eyeBlinkLeft", 0.7f));
+            // 任意アドレス — アドレス完全一致
+            receiver.HandleOscMessage(new uOSC.Message("/custom/eyeBlinkLeft", 0.7f));
 
             _buffer.Swap();
             var readBuf = _buffer.GetReadBuffer();

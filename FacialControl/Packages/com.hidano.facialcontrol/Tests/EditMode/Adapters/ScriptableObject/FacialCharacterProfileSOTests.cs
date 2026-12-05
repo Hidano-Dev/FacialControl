@@ -10,8 +10,8 @@ using UnityEngine;
 using Object = UnityEngine.Object;
 #if FACIALCONTROL_HAS_INPUTSYSTEM_MODULE && FACIALCONTROL_HAS_OSC_MODULE
 using Hidano.FacialControl.Adapters.AdapterBindings;
-using Hidano.FacialControl.Adapters.AdapterBindings.ARKit;
 using Hidano.FacialControl.Adapters.AdapterBindings.InputSystem;
+using Hidano.FacialControl.Adapters.OSC;
 using Hidano.FacialControl.Adapters.RuntimeSettings;
 #endif
 #if FACIALCONTROL_HAS_LIPSYNC_MODULE
@@ -29,7 +29,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
     /// <summary>
     /// <see cref="FacialCharacterProfileSO"/> のアセット永続化 round-trip テスト。
     /// <c>[SerializeReference] _adapterBindings</c> の具象型 identity / field 保存（Mock 型および
-    /// InputSystem + OSC + ARKit の実 binding）、<c>_baseExpression</c> の AnimationClip / cachedSnapshot 保存、
+    /// InputSystem + OSC Receiver + OSC Sender の実 binding）、<c>_baseExpression</c> の AnimationClip / cachedSnapshot 保存、
     /// 自動配線後の SO から export した profile.json の配線 / slots 保持を検証する。
     /// </summary>
     [TestFixture]
@@ -194,10 +194,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
         #endregion
 
 #if FACIALCONTROL_HAS_INPUTSYSTEM_MODULE && FACIALCONTROL_HAS_OSC_MODULE
-        #region AdapterBindings（InputSystem + OSC + ARKit の実 binding round-trip）
+        #region AdapterBindings（InputSystem + OSC Receiver + OSC Sender の実 binding round-trip）
 
         [Test]
-        public void AdapterBindings_InputSystemAndOscAndArKit_RoundTripPreservesConcreteTypeIdentity()
+        public void AdapterBindings_InputSystemAndOscReceiverAndSender_RoundTripPreservesConcreteTypeIdentity()
         {
             // 単一 SO に 3 種 binding を同時保持できることを round-trip で検証する。
             // OscReceiverAdapterBinding は受信ポートを本体に、上級設定を OscReceiverRuntimeSettingsSO sub-asset に保持する。
@@ -222,15 +222,15 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
             };
             so.WritableAdapterBindings.Add(osc);
 
-            var arkit = new ArKitOscAdapterBinding
+            var sender = new OscSenderAdapterBinding
             {
-                Slug = "arkit",
-                Endpoint = "192.168.1.20",
-                Port = 39540,
-                StalenessSeconds = 0.5f,
-                ArKitParameterNames = new[] { "jawOpen", "eyeBlinkLeft", "eyeBlinkRight" },
+                Slug = "osc-sender",
+                Endpoints = new List<OscSenderEndpointConfig>
+                {
+                    new OscSenderEndpointConfig("192.168.1.20", 39540),
+                },
             };
-            so.WritableAdapterBindings.Add(arkit);
+            so.WritableAdapterBindings.Add(sender);
 
             AssetDatabase.CreateAsset(so, _assetPath);
             AssetDatabase.AddObjectToAsset(oscSettings, so);
@@ -248,8 +248,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                 "Index 0 は InputSystemAdapterBinding として round-trip するはず");
             Assert.That(loaded.AdapterBindings[1], Is.InstanceOf<OscReceiverAdapterBinding>(),
                 "Index 1 は OscReceiverAdapterBinding として round-trip するはず");
-            Assert.That(loaded.AdapterBindings[2], Is.InstanceOf<ArKitOscAdapterBinding>(),
-                "Index 2 は ArKitOscAdapterBinding として round-trip するはず");
+            Assert.That(loaded.AdapterBindings[2], Is.InstanceOf<OscSenderAdapterBinding>(),
+                "Index 2 は OscSenderAdapterBinding として round-trip するはず");
 
             var loadedInput = (InputSystemAdapterBinding)loaded.AdapterBindings[0];
             Assert.That(loadedInput.Slug, Is.EqualTo("input-system"));
@@ -262,13 +262,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
             Assert.That(loadedOsc.Port, Is.EqualTo(39539));
             Assert.That(loadedOsc.StalenessSeconds, Is.EqualTo(0.25f).Within(1e-6f));
 
-            var loadedArKit = (ArKitOscAdapterBinding)loaded.AdapterBindings[2];
-            Assert.That(loadedArKit.Slug, Is.EqualTo("arkit"));
-            Assert.That(loadedArKit.Endpoint, Is.EqualTo("192.168.1.20"));
-            Assert.That(loadedArKit.Port, Is.EqualTo(39540));
-            Assert.That(loadedArKit.StalenessSeconds, Is.EqualTo(0.5f).Within(1e-6f));
-            Assert.That(loadedArKit.ArKitParameterNames,
-                Is.EqualTo(new[] { "jawOpen", "eyeBlinkLeft", "eyeBlinkRight" }));
+            var loadedSender = (OscSenderAdapterBinding)loaded.AdapterBindings[2];
+            Assert.That(loadedSender.Slug, Is.EqualTo("osc-sender"));
+            Assert.That(loadedSender.Endpoints.Count, Is.EqualTo(1));
+            Assert.That(loadedSender.Endpoints[0].endpoint, Is.EqualTo("192.168.1.20"));
+            Assert.That(loadedSender.Endpoints[0].port, Is.EqualTo(39540));
 
             // 3 instance が独立した参照であること（[SerializeReference] が
             // polymorphic instance を共有してしまわないことを確認）。
@@ -292,9 +290,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
                 Assert.That(elemOsc.managedReferenceFullTypename,
                     Does.Contain(typeof(OscReceiverAdapterBinding).FullName));
 
-                var elemArKit = listProp.GetArrayElementAtIndex(2);
-                Assert.That(elemArKit.managedReferenceFullTypename,
-                    Does.Contain(typeof(ArKitOscAdapterBinding).FullName));
+                var elemSender = listProp.GetArrayElementAtIndex(2);
+                Assert.That(elemSender.managedReferenceFullTypename,
+                    Does.Contain(typeof(OscSenderAdapterBinding).FullName));
             }
         }
 

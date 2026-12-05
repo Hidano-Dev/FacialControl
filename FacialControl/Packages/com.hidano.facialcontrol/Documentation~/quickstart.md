@@ -12,7 +12,7 @@ FacialControl で 3D キャラクターの表情をリアルタイム制御す�
 | `com.hidano.facialcontrol.expression-creator` | Expression 作成ツール（Editor のみ） | `com.hidano.scene-view-style-camera-controller` |
 | `com.hidano.facialcontrol.routing-editor` | ルーティングエディタ（Editor のみ） | なし |
 | `com.hidano.facialcontrol.inputsystem` | キーボード / コントローラ入力 | `com.unity.inputsystem` |
-| `com.hidano.facialcontrol.osc` | OSC 送受信（VRChat / ARKit 互換） | `com.hidano.uosc` |
+| `com.hidano.facialcontrol.osc` | OSC 送受信（FacialControl 同士の独自プロトコル） | `com.hidano.uosc` |
 | `com.hidano.facialcontrol.lipsync` | uLipSync 連携（Windows） | `com.hidano.ulipsync-asio` |
 | `com.hidano.facialcontrol.ifacialmocap` | iFacialMocap 受信 | `com.hidano.facialcontrol.osc` |
 | `com.hidano.facialcontrol.rec` | 入力の記録・再生 | なし |
@@ -93,7 +93,7 @@ public class MyExpressionController : MonoBehaviour
 
 ## 6. ARKit / PerfectSync
 
-ARKit 52 / PerfectSync 命名の BlendShape を持つモデルは、キャプチャ入力の binding が BlendShape 名で直接駆動する。iFacialMocap などのキャプチャアプリから受け取る場合は `com.hidano.facialcontrol.ifacialmocap` を使う。`com.hidano.facialcontrol.osc` は FacialControl 同士の送受信専用で、外部の OSC 送信元は受けない。命名の判定には core の `ARKitDetector`（ARKit 52 + PerfectSync 13 の名前表と完全一致検出）を使う。
+ARKit 52 / PerfectSync 命名の BlendShape を持つモデルは、キャプチャ入力の binding が BlendShape 名で直接駆動する。iFacialMocap などのキャプチャアプリから受け取る場合は `com.hidano.facialcontrol.ifacialmocap` を使う。`com.hidano.facialcontrol.osc` は FacialControl 同士の送受信専用で、外部の OSC 送信元は受けない。
 
 ## トラブルシューティング
 

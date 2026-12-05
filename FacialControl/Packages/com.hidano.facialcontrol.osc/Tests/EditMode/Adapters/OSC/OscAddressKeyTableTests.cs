@@ -19,7 +19,9 @@ namespace Hidano.FacialControl.Adapters.OSC.Tests
             {
                 new OscMapping("/avatar/parameters/Smile", "Smile", "layer"),
                 new OscMapping("/custom/Smile", "Smile", "layer"),
-                new OscMapping("/custom/Smile", "Smile", "layer")
+                new OscMapping("/custom/Smile", "Smile", "layer"),
+                new OscMapping("/custom/Frown", "Frown", "layer"),
+                new OscMapping("/custom/Frown2", "Frown", "layer")
             };
 
             var table = new OscAddressKeyTable.Builder(pool)
@@ -28,10 +30,22 @@ namespace Hidano.FacialControl.Adapters.OSC.Tests
 
             Assert.That(table.TryResolve(Utf8("/custom/Smile"), out var exact), Is.True);
             Assert.That(exact.MappingIndex, Is.EqualTo(2));
-            Assert.That(table.TryResolve(Utf8("/ARKit/Smile"), out var fallback), Is.True);
-            Assert.That(fallback.MappingIndex, Is.EqualTo(2));
+            Assert.That(table.TryResolve(Utf8("/avatar/parameters/Frown"), out var fallback), Is.True);
+            Assert.That(fallback.MappingIndex, Is.EqualTo(4));
             Assert.That(table.TryResolve(Utf8("/avatar/parameters/Smile"), out var exactPrefix), Is.True);
             Assert.That(exactPrefix.MappingIndex, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Builder_ARKitAddress_IsNotResolved()
+        {
+            // ARKit / PerfectSync binding の廃止（HID-537）で /ARKit/{name} の自動対応も外した。
+            var pool = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            var table = new OscAddressKeyTable.Builder(pool)
+                .SetMappings(new[] { new OscMapping("/custom/Smile", "Smile", "layer") })
+                .Build(1);
+
+            Assert.That(table.TryResolve(Utf8("/ARKit/Smile"), out _), Is.False);
         }
 
         [Test]
@@ -100,20 +114,18 @@ namespace Hidano.FacialControl.Adapters.OSC.Tests
                 {
                     "/avatar/parameters/GazePatternX",
                     "/avatar/parameters/GazePatternY",
-                    "/ARKit/eyeLookUpLeft"
+                    "/custom/eyeLookUpLeft"
                 })
                 .Build(3);
 
             Assert.That(table.TryResolve(Utf8("/avatar/parameters/笑顔.special"), out var vrChat), Is.True);
             Assert.That(vrChat.MappingIndex, Is.EqualTo(0));
-            Assert.That(table.TryResolve(Utf8("/ARKit/笑顔.special"), out var arKit), Is.True);
-            Assert.That(arKit.MappingIndex, Is.EqualTo(0));
 
             Assert.That(table.TryResolve(Utf8("/avatar/parameters/GazePatternX"), out var gazeX), Is.True);
             Assert.That(gazeX.GazeRouteSet, Is.EqualTo(0));
             Assert.That(table.TryResolve(Utf8("/avatar/parameters/GazePatternY"), out var gazeY), Is.True);
             Assert.That(gazeY.GazeRouteSet, Is.EqualTo(1));
-            Assert.That(table.TryResolve(Utf8("/ARKit/eyeLookUpLeft"), out var eyeLook), Is.True);
+            Assert.That(table.TryResolve(Utf8("/custom/eyeLookUpLeft"), out var eyeLook), Is.True);
             Assert.That(eyeLook.GazeRouteSet, Is.EqualTo(2));
         }
 

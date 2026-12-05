@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Hidano.FacialControl.Adapters.AdapterBindings;
-using Hidano.FacialControl.Adapters.AdapterBindings.ARKit;
 using Hidano.FacialControl.Adapters.OSC;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Osc.Editor.AdapterBindings;
@@ -69,16 +68,6 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.AdapterBindings
 
             Assert.AreEqual("192.168.0.20:9010 他 1 件", summary.Text);
             StringAssert.Contains("192.168.0.22:9012" + OscAdapterBindingHeaderSummaryFormatter.InvalidMark, summary.Tooltip);
-        }
-
-        [Test]
-        public void ArKitDrawer_GetHeaderSummary_ReadsPortField()
-        {
-            var property = CreateProperty(new ArKitOscAdapterBinding { Port = 9200 });
-
-            var summary = new ArKitOscAdapterBindingDrawer().GetHeaderSummary(property);
-
-            Assert.AreEqual(":9200", summary.Text);
         }
     }
 }

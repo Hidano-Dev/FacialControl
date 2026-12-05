@@ -84,7 +84,7 @@ pwsh ./scripts/check-test-sizes.ps1
 - FBX: プロトタイプから標準対応
 - VRM: リリース後の早期マイルストーン
 - ブレンドシェイプ命名規則は固定しない（2 バイト文字・特殊記号を正しく扱う）
-- ARKit 52 / PerfectSync: 初回プレリリースから完全対応。命名検出（`ARKitDetector` の完全一致）で対応。未対応パラメータは警告なしでスキップ（Expression 自動生成ツールは 2026-09 に廃止。HID-34）
+- ARKit 52 / PerfectSync: iFacialMocap 経由で対応（`com.hidano.facialcontrol.ifacialmocap`）。OSC の ARKit / PerfectSync binding と core の `ARKitDetector` は 2026-12 に廃止（HID-537）
 
 ### パッケージ情報
 
@@ -247,7 +247,7 @@ Tests/
 ### リリース計画
 - 機能単位リリース: preview.1 → preview.2 → ... → 1.0.0
 - 2026 年 2 月末までにプレリリース目標
-- プレリリーススコープ: コア + Editor 拡張 + OSC 通信 + ARKit/PerfectSync 完全対応
+- プレリリーススコープ: コア + Editor 拡張 + OSC 通信 + ARKit/PerfectSync 対応（iFacialMocap 経由）
 - プレリリース同梱物: ドキュメント + `com.hidano.facialcontrol.inputsystem` の `Multi Source Blend Demo` サンプル（Scene / FacialProfileSO / InputBindingProfileSO / JSON / HUD 一式。モデルはユーザー持ち込み）
 
 ## Claude Code 実行ルール

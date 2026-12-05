@@ -10,7 +10,7 @@ namespace Hidano.FacialControl.Adapters.OSC
     /// <summary>
     /// 自前 UDP 受信ループ・データグラムリング・アドレス解決テーブルを所有し、
     /// 受信した OSC メッセージをメインスレッドで OscDoubleBuffer に書き込む。
-    /// VRChat / ARKit アドレスパターンを解析し、マッピングテーブルに基づいてバッファインデックスに変換する。
+    /// VRChat アドレスパターンを解析し、マッピングテーブルに基づいてバッファインデックスに変換する。
     /// </summary>
     public class OscReceiver : MonoBehaviour
     {
@@ -18,11 +18,6 @@ namespace Hidano.FacialControl.Adapters.OSC
         /// VRChat OSC アドレスプレフィックス
         /// </summary>
         public const string VRChatAddressPrefix = "/avatar/parameters/";
-
-        /// <summary>
-        /// ARKit OSC アドレスプレフィックス
-        /// </summary>
-        public const string ARKitAddressPrefix = "/ARKit/";
 
         [SerializeField]
         private int _port = OscConfiguration.DefaultReceivePort;
@@ -458,7 +453,7 @@ namespace Hidano.FacialControl.Adapters.OSC
 
         /// <summary>
         /// OSC アドレスから BlendShape 名を抽出する。
-        /// VRChat 形式（/avatar/parameters/{name}）または ARKit 形式（/ARKit/{name}）に対応。
+        /// VRChat 形式（/avatar/parameters/{name}）に対応。
         /// </summary>
         /// <param name="address">OSC アドレス。</param>
         /// <returns>抽出された BlendShape 名。パターンに一致しない場合は null。</returns>
@@ -470,12 +465,6 @@ namespace Hidano.FacialControl.Adapters.OSC
             if (address.StartsWith(VRChatAddressPrefix, StringComparison.Ordinal))
             {
                 string name = address.Substring(VRChatAddressPrefix.Length);
-                return name.Length > 0 ? name : null;
-            }
-
-            if (address.StartsWith(ARKitAddressPrefix, StringComparison.Ordinal))
-            {
-                string name = address.Substring(ARKitAddressPrefix.Length);
                 return name.Length > 0 ? name : null;
             }
 

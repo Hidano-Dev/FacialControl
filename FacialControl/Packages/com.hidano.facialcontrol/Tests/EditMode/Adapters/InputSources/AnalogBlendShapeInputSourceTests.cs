@@ -259,40 +259,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
             AssertMaskMatchesIndexes(inputSource.ContributeMask, blendShapeNames.Length, 0, 3);
         }
 
-        [Test]
-        public void ContributeMask_ArKitBindingScenario_MatchesBoundBlendShapeIndexes()
-        {
-            OscReceiver receiver = CreateReceiver();
-            var arkitNames = new[] { "jawOpen", "eyeBlinkLeft", "mouthSmileLeft", "browInnerUp" };
-            using var arkitSource = new ArKitOscAnalogSource(
-                InputSourceId.Parse("arkit"),
-                receiver,
-                arkitNames,
-                stalenessSeconds: 0f);
-            var sources = new Dictionary<string, IAnalogInputSource>(StringComparer.Ordinal)
-            {
-                { arkitSource.Id, arkitSource },
-            };
-            var blendShapeNames = new[]
-            {
-                "JawOpen",
-                "EyeBlinkLeft",
-                "MouthSmileLeft",
-                "BrowInnerUp",
-                "NoseSneerLeft",
-            };
-            var bindings = new[]
-            {
-                new AnalogBindingEntry("arkit", 0, AnalogBindingTargetKind.BlendShape, "JawOpen", AnalogTargetAxis.X),
-                new AnalogBindingEntry("arkit", 2, AnalogBindingTargetKind.BlendShape, "MouthSmileLeft", AnalogTargetAxis.X),
-                new AnalogBindingEntry("arkit", 3, AnalogBindingTargetKind.BlendShape, "BrowInnerUp", AnalogTargetAxis.X),
-            };
-
-            var inputSource = BuildSource(blendShapeNames, sources, bindings);
-
-            AssertMaskMatchesIndexes(inputSource.ContributeMask, blendShapeNames.Length, 0, 2, 3);
-        }
-
         private OscReceiver CreateReceiver()
         {
             _receiverObject = new GameObject("AnalogBlendShapeInputSourceTests_OscReceiver");
