@@ -1095,7 +1095,8 @@ namespace Hidano.FacialControl.LipSync.Adapters
 
         /// <summary>
         /// Profile の Expression の <see cref="Expression.PhonemeOverrides"/> のうち、この音素を差し替えるものを
-        /// BlendShape index 空間へ解決する。差し替えを持つ表情のレイヤーの priority が高い順に並べる。
+        /// BlendShape index 空間へ解決する。差し替えを持つ表情の有効レイヤー（<see cref="FacialProfile.GetEffectiveLayer"/>）の
+        /// priority が高い順に並べる。
         /// </summary>
         private List<PhonemeOverrideShape> BuildOverrideShapes(
             in AdapterBuildContext ctx,
@@ -1134,7 +1135,10 @@ namespace Hidano.FacialControl.LipSync.Adapters
                     continue;
                 }
 
-                int priority = FindLayerPriority(ctx.Profile, trigger.Layer);
+                // 削除・改名済みのレイヤーを指す表情は emotion / 先頭レイヤーへフォールバックして動くので、
+                // 差し替えの判定も同じ有効レイヤーで行う。
+                string triggerLayer = ctx.Profile.GetEffectiveLayer(trigger);
+                int priority = FindLayerPriority(ctx.Profile, triggerLayer);
                 shapes ??= new List<PhonemeOverrideShape>();
                 priorities ??= new List<int>();
                 int insertAt = shapes.Count;
@@ -1143,7 +1147,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
                     insertAt--;
                 }
 
-                shapes.Insert(insertAt, new PhonemeOverrideShape(trigger.Id, trigger.Layer, target.Value.Id, weights));
+                shapes.Insert(insertAt, new PhonemeOverrideShape(trigger.Id, triggerLayer, target.Value.Id, weights));
                 priorities.Insert(insertAt, priority);
             }
 

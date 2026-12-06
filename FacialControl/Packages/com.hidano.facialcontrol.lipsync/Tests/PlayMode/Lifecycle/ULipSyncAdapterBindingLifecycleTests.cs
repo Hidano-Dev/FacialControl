@@ -611,6 +611,26 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
             Assert.That(output[1], Is.GreaterThan(0f));
         }
 
+        [Test]
+        public void OnStart_TriggerExpressionOnMissingLayer_UsesEffectiveLayerForOverride()
+        {
+            // 削除・改名済みのレイヤーを指す表情は GetEffectiveLayer で emotion にフォールバックして動く。
+            // 差し替えもそのフォールバック先のレイヤーで判定しないと、表情がアクティブでも口形が変わらない。
+            _binding = CreateAiueoBinding(new PhonemeEntryBase[] { ExpressionEntry("A", "mouth_a") });
+            var activeProvider = new StubActiveExpressionProvider();
+            AdapterBuildContext ctx = CreateOverrideContext(activeProvider, "deleted_layer", out Expression smile);
+
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+            Assert.That(_registry.TryResolve("lipsync:a", out IInputSource source), Is.True);
+
+            var output = new float[BlendShapeNames.Length];
+            activeProvider.Active = smile;
+            WriteSpeakingFrame(source, output);
+            Assert.That(output[0], Is.EqualTo(0f), "フォールバック先の emotion で smile がアクティブなら差し替え先の口形。");
+            Assert.That(output[1], Is.GreaterThan(0f));
+        }
+
         [UnityTest]
         public IEnumerator Dispose_AfterStart_UnregistersAllPhonemeSourcesAndClearsRuntimeTargetLayerInputs()
         {
@@ -814,10 +834,18 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
         /// </summary>
         private AdapterBuildContext CreateOverrideContext(IActiveExpressionProvider activeProvider, out Expression smile)
         {
+            return CreateOverrideContext(activeProvider, "emotion", out smile);
+        }
+
+        private AdapterBuildContext CreateOverrideContext(
+            IActiveExpressionProvider activeProvider,
+            string smileLayer,
+            out Expression smile)
+        {
             smile = new Expression(
                 "smile",
                 "Smile",
-                "emotion",
+                smileLayer,
                 phonemeOverrides: new[] { new PhonemeOverride("A", "mouth_a_smile") });
             var profile = new FacialProfile(
                 "1.0",
