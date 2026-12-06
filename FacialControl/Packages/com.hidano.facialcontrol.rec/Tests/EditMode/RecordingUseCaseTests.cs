@@ -393,6 +393,29 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void ValueProviderSample_WithCoverage_AppendsCoverageAfterValuesInMaskOrder()
+        {
+            // 下から寄せるソース（HID-544）は値の後ろに同じ並びの補間率を続け、HasCoverage を立てる。
+            var bus = new FakeObservationBus();
+            var sink = new FakeRecEventSink();
+            using var useCase = new RecordingUseCase(bus, new FakeClock(), sink);
+            useCase.StartRecording(RecBaselineState.Empty, 4);
+
+            var mask = new BitArray(4);
+            mask[1] = true;
+            mask[3] = true;
+            var sample = new ValueProviderSample(true, true, true, true,
+                new[] { 0f, 0.1f, 0f, 0.2f }, mask, new[] { 0f, 0.25f, 0f, 0.5f });
+            bus.PublishValueProviderSample("input-system:overlay.overlay", in sample);
+
+            RecEvent evt = sink.AppendedEvents[1].evt;
+            Assert.That(evt.Flags, Is.EqualTo(RecValueProviderFlags.IsValid | RecValueProviderFlags.HasMask
+                | RecValueProviderFlags.HasValues | RecValueProviderFlags.HasCoverage));
+            Assert.That(evt.ValueCount, Is.EqualTo(4));
+            Assert.That(sink.AppendedEvents[1].payload, Is.EqualTo(new[] { 0.1f, 0.2f, 0.25f, 0.5f }));
+        }
+
+        [Test]
         public void ValueProviderSample_ValidityOnly_OmitsMaskAndValues()
         {
             var bus = new FakeObservationBus();

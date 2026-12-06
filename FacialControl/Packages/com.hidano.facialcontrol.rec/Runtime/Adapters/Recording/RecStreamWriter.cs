@@ -405,7 +405,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 float[] values = CopyValues(entry.Values);
                 byte[] maskBytes = CopyMaskBytes(entry.MaskBytes);
                 RecEvent evt = RecEvent.CreateBaselineValueProvider(sourceIndex, entry.IsValid,
-                    checked((ushort)values.Length), checked((ushort)maskBytes.Length));
+                    checked((ushort)values.Length), checked((ushort)maskBytes.Length), entry.HasCoverage);
                 WriteRecord(stream, ref buffer, in evt, values, maskBytes, null);
             }
 

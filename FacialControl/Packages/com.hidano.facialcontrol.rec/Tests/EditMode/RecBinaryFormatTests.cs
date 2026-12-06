@@ -457,7 +457,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         [TestCase(0x00)]
         [TestCase(0x01)]
         [TestCase(0x02)]
-        [TestCase(0x0F)]
+        [TestCase(0x17)]
         public void TryRead_BaselineValueProviderWithInvalidFlags_ReturnsError(int rawFlags)
         {
             var baseline = new RecBaselineState(
@@ -495,7 +495,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(result.Timeline.Baseline.ExpressionEntries, Is.EqualTo(new[] { "smile" }));
         }
 
-        [TestCase(0x08)]
+        [TestCase(0x10)]
         [TestCase(0x87)]
         public void TryRead_ValueProviderSampleWithUnknownFlags_ReturnsErrorInsteadOfTruncatedRecovery(int rawFlags)
         {
@@ -628,6 +628,31 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(result.Timeline.Events.ToArray(), Is.EqualTo(events));
             Assert.That(result.Timeline.GetMaskBytesSpan(0).ToArray(), Is.EqualTo(new byte[] { 0x05, 0x90 }));
             Assert.That(result.Timeline.GetAnalogAxes(1).ToArray(), Is.EqualTo(new[] { 1f, -2f }));
+        }
+
+        [Test]
+        public void SerializeThenRead_ValueProviderWithCoverage_RoundTripsFlagAndPayload()
+        {
+            // 下から寄せるソース（HID-544）の記録: 値の後ろに補間率が続き、基準でも時刻付きでも HasCoverage を保つ。
+            var baseline = new RecBaselineState(
+                null, null,
+                new[] { new RecBaselineState.ValueProviderEntry("vp", true, new byte[] { 0x05 }, new[] { 0.1f, 0.2f, 0.25f, 0.5f }) },
+                null);
+            RecValueProviderFlags flags = RecValueProviderFlags.IsValid | RecValueProviderFlags.HasMask
+                | RecValueProviderFlags.HasValues | RecValueProviderFlags.HasCoverage;
+            var events = new[] { RecEvent.CreateValueProviderSample(0.1d, 0, flags, 2, 1) };
+            var timeline = new RecTimeline(baseline, events, new[] { "vp" }, Array.Empty<string>(), 0.1d,
+                new IReadOnlyList<float>[] { new[] { 0.3f, 0.75f } },
+                new IReadOnlyList<byte>[] { new byte[] { 0x01 } });
+
+            byte[] bytes = RecBinaryFormat.Serialize(timeline, 123L);
+            Assert.That(RecBinaryFormat.TryRead(bytes, out RecBinaryFormat.ReadResult result, out string error), Is.True, error);
+
+            RecBaselineState.ValueProviderEntry entry = result.Timeline.Baseline.ValueProviderEntries[0];
+            Assert.That(entry.HasCoverage, Is.True);
+            Assert.That(entry.Values.ToArray(), Is.EqualTo(new[] { 0.1f, 0.2f, 0.25f, 0.5f }));
+            Assert.That(result.Timeline.Events[0].Flags, Is.EqualTo(flags));
+            Assert.That(result.Timeline.GetAnalogAxes(0).ToArray(), Is.EqualTo(new[] { 0.3f, 0.75f }));
         }
 
         [Test]

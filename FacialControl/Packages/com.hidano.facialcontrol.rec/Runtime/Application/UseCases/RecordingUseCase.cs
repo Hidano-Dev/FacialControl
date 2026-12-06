@@ -206,17 +206,26 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
             // 拒否するため、省略する成分の count は 0 にする。
             int fullMaskByteCount = (sample.ContributeMask.Length + 7) / 8;
             int maskByteCount = sample.MaskChanged ? fullMaskByteCount : 0;
-            int valueCount = 0;
+            int setBitCount = 0;
             if (sample.ValuesChanged)
             {
                 for (int i = 0; i < sample.ContributeMask.Length; i++)
                 {
                     if (sample.ContributeMask[i])
                     {
-                        valueCount++;
+                        setBitCount++;
                     }
                 }
             }
+
+            // 下から寄せるソース（HID-544）は、値の後ろに同じ並びの補間率を続ける。
+            bool hasCoverage = sample.ValuesChanged && sample.BlendCoverage.Length != 0;
+            if (hasCoverage)
+            {
+                flags |= RecValueProviderFlags.HasCoverage;
+            }
+
+            int valueCount = hasCoverage ? setBitCount * 2 : setBitCount;
 
             EnsureScratchCapacity(sample.ContributeMask.Length, fullMaskByteCount, valueCount);
             if ((flags & RecValueProviderFlags.HasMask) != 0)
@@ -239,6 +248,17 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
                     if (sample.ContributeMask[i])
                     {
                         _valueScratch[packedIndex++] = sample.Values[i];
+                    }
+                }
+
+                if (hasCoverage)
+                {
+                    for (int i = 0; i < sample.ContributeMask.Length; i++)
+                    {
+                        if (sample.ContributeMask[i])
+                        {
+                            _valueScratch[packedIndex++] = i < sample.BlendCoverage.Length ? sample.BlendCoverage[i] : 1f;
+                        }
                     }
                 }
             }

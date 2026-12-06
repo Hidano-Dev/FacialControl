@@ -38,6 +38,45 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void ComputeHash_WhenValueClipCoveragesChange_ReturnsDifferentValue()
+        {
+            // 補間率カーブ（HID-544）は再生結果を変えるのでハッシュに入れる。空なら従来のハッシュのまま。
+            var profile = CreateProfile(0.10f);
+            var original = CreateTimeline("Expressions", 0.0d, 1.0d, 0.25f);
+            var emptyCoverages = CreateTimeline("Expressions", 0.0d, 1.0d, 0.25f);
+            var withCoverages = CreateTimeline("Expressions", 0.0d, 1.0d, 0.25f);
+            SetValueClipCoverages(emptyCoverages, System.Array.Empty<AnimationCurve>());
+            SetValueClipCoverages(withCoverages, new[] { AnimationCurve.Constant(0f, 1f, 0.5f) });
+
+            try
+            {
+                ulong originalHash = FacialTimelineHashCalculator.ComputeHash(original, profile);
+                Assert.That(FacialTimelineHashCalculator.ComputeHash(emptyCoverages, profile), Is.EqualTo(originalHash));
+                Assert.That(FacialTimelineHashCalculator.ComputeHash(withCoverages, profile), Is.Not.EqualTo(originalHash));
+            }
+            finally
+            {
+                Object.DestroyImmediate(original);
+                Object.DestroyImmediate(emptyCoverages);
+                Object.DestroyImmediate(withCoverages);
+            }
+        }
+
+        private static void SetValueClipCoverages(TimelineAsset timeline, AnimationCurve[] coverages)
+        {
+            foreach (TrackAsset track in timeline.GetOutputTracks())
+            {
+                foreach (TimelineClip clip in track.GetClips())
+                {
+                    if (clip.asset is FacialValueClip valueClip)
+                    {
+                        valueClip.Coverages = coverages;
+                    }
+                }
+            }
+        }
+
+        [Test]
         public void ComputeHash_WhenClipTimingChanges_ReturnsDifferentValue()
         {
             var profile = CreateProfile(0.10f);

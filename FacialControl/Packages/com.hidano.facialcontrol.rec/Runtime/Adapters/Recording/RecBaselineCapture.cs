@@ -108,7 +108,16 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
 
                     // 記録・再生とも値は「mask が立っている位置だけを mask 順に詰めた」形式。
                     // 全長で保存すると疎な入力源（OSC 等）の基準注入が値数不一致で拒否される。
-                    var packedValues = new float[setBitCount];
+                    // 下から寄せるソース（HID-544）は、値の後ろに同じ並びの補間率を続ける。
+                    float[] coverageScratch = null;
+                    if (isValid && setBitCount > 0
+                        && valueProvider is IBlendCoverageSource coverageSource && coverageSource.ProvidesBlendCoverage)
+                    {
+                        coverageScratch = new float[blendShapeCount];
+                        coverageSource.WriteBlendCoverage(coverageScratch);
+                    }
+
+                    var packedValues = new float[coverageScratch != null ? setBitCount * 2 : setBitCount];
                     int packedIndex = 0;
                     if (mask != null)
                     {
@@ -117,6 +126,11 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                         {
                             if (mask[maskIndex])
                             {
+                                if (coverageScratch != null)
+                                {
+                                    packedValues[setBitCount + packedIndex] = coverageScratch[maskIndex];
+                                }
+
                                 packedValues[packedIndex++] = valueScratch[maskIndex];
                             }
                         }

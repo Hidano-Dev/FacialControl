@@ -1044,7 +1044,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                         clip.Contributes,
                         clip.Validity,
                         _hostIndexMaps[i],
-                        clipTime);
+                        clipTime,
+                        clip.Coverages);
                     return;
                 }
 

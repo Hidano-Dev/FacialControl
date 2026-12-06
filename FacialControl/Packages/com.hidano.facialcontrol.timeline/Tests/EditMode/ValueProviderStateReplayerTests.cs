@@ -26,6 +26,33 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void Apply_ValuesWithCoverage_ReadsSecondHalfAsCoverage()
+        {
+            // 値が set-bit 数の 2 倍なら後半は補間率（HID-544）。
+            var replayer = new ValueProviderStateReplayer(8);
+
+            Assert.That(replayer.Apply(true, new byte[] { 0b0000_0101 }, new[] { 0.1f, 0.2f, 0.25f, 0.5f }), Is.True);
+
+            Assert.That(replayer.HasCoverage, Is.True);
+            Assert.That(replayer.GetValue(0), Is.EqualTo(0.1f));
+            Assert.That(replayer.GetValue(2), Is.EqualTo(0.2f));
+            Assert.That(replayer.GetCoverage(0), Is.EqualTo(0.25f));
+            Assert.That(replayer.GetCoverage(1), Is.EqualTo(0f));
+            Assert.That(replayer.GetCoverage(2), Is.EqualTo(0.5f));
+        }
+
+        [Test]
+        public void GetCoverage_WithoutCoverage_ReturnsOneForContributingBits()
+        {
+            var replayer = new ValueProviderStateReplayer(8);
+            replayer.Apply(true, new byte[] { 0b0000_0001 }, new[] { 0.5f });
+
+            Assert.That(replayer.HasCoverage, Is.False);
+            Assert.That(replayer.GetCoverage(0), Is.EqualTo(1f));
+            Assert.That(replayer.GetCoverage(1), Is.EqualTo(0f));
+        }
+
+        [Test]
         public void Apply_ValuesOnly_KeepsMaskAndUpdatesValues()
         {
             var replayer = new ValueProviderStateReplayer(8);
@@ -72,7 +99,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             var replayer = new ValueProviderStateReplayer(8);
             replayer.Apply(true, new byte[] { 0b0000_0001 }, new[] { 0.3f });
 
-            bool applied = replayer.Apply(false, ReadOnlySpan<byte>.Empty, new[] { 0.1f, 0.2f });
+            // set-bit 数（1）とも、その 2 倍（値 + 補間率。HID-544）とも合わない数。
+            bool applied = replayer.Apply(false, ReadOnlySpan<byte>.Empty, new[] { 0.1f, 0.2f, 0.3f });
 
             Assert.That(applied, Is.False);
             Assert.That(replayer.IsValid, Is.True);

@@ -12,7 +12,8 @@ namespace Hidano.FacialControl.Domain.Adapters
             bool valuesChanged,
             bool maskChanged,
             ReadOnlySpan<float> values,
-            BitArray contributeMask)
+            BitArray contributeMask,
+            ReadOnlySpan<float> blendCoverage = default)
         {
             IsValid = isValid;
             ValidityChanged = validityChanged;
@@ -20,7 +21,14 @@ namespace Hidano.FacialControl.Domain.Adapters
             MaskChanged = maskChanged;
             Values = values;
             ContributeMask = contributeMask ?? throw new ArgumentNullException(nameof(contributeMask));
+            BlendCoverage = blendCoverage;
         }
+
+        /// <summary>
+        /// BlendShape ごとの補間率（<see cref="Interfaces.IBlendCoverageSource"/>。HID-544）。補間率を出さないソースは空。
+        /// 長さは <see cref="Values"/> と同じ。補間率の変化は <see cref="ValuesChanged"/> に含める。
+        /// </summary>
+        public ReadOnlySpan<float> BlendCoverage { get; }
 
         public bool IsValid { get; }
         public bool ValidityChanged { get; }

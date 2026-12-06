@@ -305,7 +305,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 }
 
                 RecEvent evt = RecEvent.CreateBaselineValueProvider(sourceIndex, entry.IsValid,
-                    checked((ushort)entry.Values.Count), checked((ushort)entry.MaskBytes.Count));
+                    checked((ushort)entry.Values.Count), checked((ushort)entry.MaskBytes.Count), entry.HasCoverage);
                 offset += WriteRecord(destination.Slice(offset), evt, entry.Values.ToArray(), entry.MaskBytes.ToArray());
                 recordCount++;
             }
@@ -991,7 +991,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
             // 未知の flag bit は破損・外部生成の兆候。例外を握りつぶして false を返すと外側が末尾切れ復旧と解釈し、
             // 後続の正常なイベントや footer を捨てた短い timeline の読込に「成功」してしまうため、明示エラーにする。
-            const RecValueProviderFlags supported = RecValueProviderFlags.IsValid | RecValueProviderFlags.HasMask | RecValueProviderFlags.HasValues;
+            const RecValueProviderFlags supported = RecValueProviderFlags.IsValid | RecValueProviderFlags.HasMask
+                | RecValueProviderFlags.HasValues | RecValueProviderFlags.HasCoverage;
             if ((flags & ~supported) != 0)
             {
                 error = $"Value-provider record flags 0x{(byte)flags:X2} contain unknown bits.";
@@ -1036,7 +1037,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             try
             {
                 evt = baseline
-                    ? RecEvent.CreateBaselineValueProvider(sourceIndex, (flags & RecValueProviderFlags.IsValid) != 0, valueCount, maskCount)
+                    ? RecEvent.CreateBaselineValueProvider(sourceIndex, (flags & RecValueProviderFlags.IsValid) != 0, valueCount, maskCount,
+                        (flags & RecValueProviderFlags.HasCoverage) != 0)
                     : RecEvent.CreateValueProviderSample(timestampSeconds, sourceIndex, flags, valueCount, maskCount);
             }
             catch (ArgumentException ex)
@@ -1075,7 +1077,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             if (source.Length >= 4)
             {
                 const RecValueProviderFlags required = RecValueProviderFlags.HasMask | RecValueProviderFlags.HasValues;
-                const RecValueProviderFlags supported = required | RecValueProviderFlags.IsValid;
+                const RecValueProviderFlags supported = required | RecValueProviderFlags.IsValid | RecValueProviderFlags.HasCoverage;
                 var rawFlags = (RecValueProviderFlags)source[3];
                 if ((rawFlags & required) != required || (rawFlags & ~supported) != 0)
                 {

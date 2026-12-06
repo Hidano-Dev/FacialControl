@@ -351,6 +351,68 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void CreateTimelineAsset_ValueProviderWithCoverage_BuildsCoverageCurves()
+        {
+            // 下から寄せるソース（HID-544）の記録は値の後ろに補間率を持つ。Clip にも補間率カーブを残す。
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    RecordedEvent.CreateValueProviderSample(0d, "overlay", true, new byte[] { 0b0000_0011 },
+                        new[] { 0.1f, 0.2f, 0.25f, 0.5f }),
+                    RecordedEvent.CreateValueProviderSample(0.5d, "overlay", true, null,
+                        new[] { 0.1f, 0.2f, 1f, 0.75f }),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(sequence, CreateProfile());
+
+                var track = FindTrack<FacialValueTrack>(timeline, "overlay");
+                var valueClip = (FacialValueClip)ToArray(track.GetClips())[0].asset;
+                Assert.That(valueClip.Coverages.Length, Is.EqualTo(2));
+                AssertCurve(valueClip.Coverages[0], (0.25f, 0.25f), (0.5f, 1f));
+                AssertCurve(valueClip.Coverages[1], (0.25f, 0.5f), (0.5f, 0.75f));
+                AssertCurve(valueClip.Axes[0], (0.25f, 0.1f), (0.75f, 0.1f));
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        [Test]
+        public void CreateTimelineAsset_ValueProviderWithoutCoverage_LeavesCoveragesEmpty()
+        {
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    RecordedEvent.CreateValueProviderSample(0d, "ifm", true, new byte[] { 0b0000_0001 }, new[] { 0.1f }),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(sequence, CreateProfile());
+
+                var valueClip = (FacialValueClip)ToArray(FindTrack<FacialValueTrack>(timeline, "ifm").GetClips())[0].asset;
+                Assert.That(valueClip.Coverages, Is.Empty, "補間率を持たない記録は従来どおり（ハッシュも変えない）");
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        [Test]
         public void CreateTimelineAsset_ValueProviderWithoutBaseline_StartsAtFirstRecordAndSkipsSourcesWithoutMask()
         {
             var sequence = new FakeRecordedEventSequence(

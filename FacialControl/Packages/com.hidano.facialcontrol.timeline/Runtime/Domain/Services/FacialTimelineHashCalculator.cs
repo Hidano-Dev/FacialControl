@@ -231,7 +231,8 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             AnimationCurve[] contributes = asset.Contributes ?? Array.Empty<AnimationCurve>();
             AnimationCurve validity = asset.Validity;
             bool hasValidity = validity != null && validity.length > 0;
-            if (names.Length == 0 && indices.Length == 0 && contributes.Length == 0 && !hasValidity)
+            AnimationCurve[] coverages = asset.Coverages ?? Array.Empty<AnimationCurve>();
+            if (names.Length == 0 && indices.Length == 0 && contributes.Length == 0 && !hasValidity && coverages.Length == 0)
             {
                 return;
             }
@@ -256,6 +257,17 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             }
 
             WriteCurve(ref writer, hasValidity ? validity : null);
+
+            // 補間率（HID-544）は持つ Clip だけ書き、既存 Clip のハッシュを変えない。
+            if (coverages.Length > 0)
+            {
+                writer.WriteString("coverages");
+                writer.WriteInt32(coverages.Length);
+                for (int i = 0; i < coverages.Length; i++)
+                {
+                    WriteCurve(ref writer, coverages[i]);
+                }
+            }
         }
 
         private static void WriteProfile(ref Fnv1A64Writer writer, in FacialProfile profile)

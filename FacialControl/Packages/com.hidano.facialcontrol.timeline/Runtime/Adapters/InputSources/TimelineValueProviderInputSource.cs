@@ -15,14 +15,18 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
     /// <para>BlendShape 数・<see cref="ContributeMask"/> の長さはホスト（FacialController）の BlendShape 数に合わせる。
     /// 書き込みは REC 再生の注入ソースと同じく、寄与 mask が立つ位置だけ（無効なら何も書かない）。</para>
     /// <para>Clip の軸（BlendShape）からホストの index への対応は <see cref="ResolveHostIndex"/> で名前優先・index 次点で解決する。</para>
+    /// <para>Clip が補間率カーブ（HID-544。下から寄せるソースを REC から取り込んだもの）を持てば、
+    /// <see cref="IBlendCoverageSource"/> として補間率も出し、REC 再生と同じ合成にする。</para>
     /// <para>メインスレッド専用。<see cref="PublishClip"/> はヒープ確保しない。</para>
     /// </remarks>
-    public sealed class TimelineValueProviderInputSource : ValueProviderInputSourceBase, ITimelineTakeoverSink
+    public sealed class TimelineValueProviderInputSource : ValueProviderInputSourceBase, ITimelineTakeoverSink, IBlendCoverageSource
     {
         private readonly float[] _values;
+        private readonly float[] _coverage;
         private readonly BitArray _contributeMask;
         private readonly Dictionary<string, int> _hostIndexByName;
         private bool _isValid;
+        private bool _hasCoverage;
 
         /// <param name="id">乗っ取り先の registry id（REC の source id）。</param>
         /// <param name="hostBlendShapeNames">ホストの BlendShape 名列（FacialController と同じ並び）。</param>
@@ -30,6 +34,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
             : base(id, hostBlendShapeNames?.Count ?? 0)
         {
             _values = new float[BlendShapeCount];
+            _coverage = new float[BlendShapeCount];
             _contributeMask = new BitArray(BlendShapeCount, false);
             _hostIndexByName = new Dictionary<string, int>(BlendShapeCount, StringComparer.Ordinal);
             for (int i = 0; i < BlendShapeCount; i++)
@@ -99,19 +104,44 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
             return unmapped;
         }
 
+        /// <inheritdoc />
+        public bool ProvidesBlendCoverage => _hasCoverage;
+
+        /// <inheritdoc />
+        public void WriteBlendCoverage(Span<float> coverage)
+        {
+            if (!_hasCoverage)
+            {
+                return;
+            }
+
+            int count = Math.Min(coverage.Length, BlendShapeCount);
+            for (int index = 0; index < count; index++)
+            {
+                if (_contributeMask[index])
+                {
+                    coverage[index] = _coverage[index];
+                }
+            }
+        }
+
         /// <summary>
         /// Clip 内時刻 <paramref name="clipTime"/> の状態を書く。<paramref name="validity"/> が無い / キー無しなら有効、
-        /// <paramref name="contributes"/> の軸カーブが無い / キー無しなら寄与ありとして扱う。確保しない。
+        /// <paramref name="contributes"/> の軸カーブが無い / キー無しなら寄与ありとして扱う。
+        /// <paramref name="coverages"/> が空でなければ軸ごとの補間率も書く（HID-544。軸カーブが無ければ補間率 1）。確保しない。
         /// </summary>
         public void PublishClip(
             AnimationCurve[] values,
             AnimationCurve[] contributes,
             AnimationCurve validity,
             int[] hostIndexMap,
-            float clipTime)
+            float clipTime,
+            AnimationCurve[] coverages = null)
         {
             _contributeMask.SetAll(false);
             Array.Clear(_values, 0, _values.Length);
+            Array.Clear(_coverage, 0, _coverage.Length);
+            _hasCoverage = coverages != null && coverages.Length > 0;
 
             int axisCount = values != null && hostIndexMap != null ? Math.Min(values.Length, hostIndexMap.Length) : 0;
             for (int axis = 0; axis < axisCount; axis++)
@@ -131,6 +161,11 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
                 AnimationCurve valueCurve = values[axis];
                 _contributeMask[host] = true;
                 _values[host] = valueCurve != null ? valueCurve.Evaluate(clipTime) : 0f;
+                if (_hasCoverage)
+                {
+                    AnimationCurve coverageCurve = axis < coverages.Length ? coverages[axis] : null;
+                    _coverage[host] = coverageCurve != null && coverageCurve.length > 0 ? coverageCurve.Evaluate(clipTime) : 1f;
+                }
             }
 
             _isValid = validity == null || validity.length == 0 || validity.Evaluate(clipTime) >= 0.5f;

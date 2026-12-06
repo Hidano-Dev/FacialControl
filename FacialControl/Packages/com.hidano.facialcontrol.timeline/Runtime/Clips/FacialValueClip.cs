@@ -16,6 +16,7 @@ namespace Hidano.FacialControl.Timeline.Clips
         [SerializeField] private int[] blendShapeIndices = Array.Empty<int>();
         [SerializeField] private AnimationCurve[] contributes = Array.Empty<AnimationCurve>();
         [SerializeField] private AnimationCurve validity = new AnimationCurve();
+        [SerializeField] private AnimationCurve[] coverages = Array.Empty<AnimationCurve>();
 
         /// <summary>
         /// 軸ごとのカーブ。Analog / Gaze は軸値、値提供型は BlendShape ごとの値（0..1）。
@@ -60,6 +61,16 @@ namespace Hidano.FacialControl.Timeline.Clips
         {
             get => validity;
             set => validity = value ?? new AnimationCurve();
+        }
+
+        /// <summary>
+        /// 値提供型のみ。軸ごとの補間率（0..1 の階段カーブ。HID-544）。下から寄せるソース（InputSystem の Overlay 行等）を
+        /// REC から取り込んだときだけ持つ。空なら、寄与する BlendShape を値で置き換える（従来どおり）。
+        /// </summary>
+        public AnimationCurve[] Coverages
+        {
+            get => coverages;
+            set => coverages = value ?? Array.Empty<AnimationCurve>();
         }
 
         public ClipCaps clipCaps => ClipCaps.None;

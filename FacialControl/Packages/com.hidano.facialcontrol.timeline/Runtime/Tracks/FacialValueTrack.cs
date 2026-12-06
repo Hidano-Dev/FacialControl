@@ -102,7 +102,8 @@ namespace Hidano.FacialControl.Timeline.Tracks
                     valueClip.BlendShapeNames,
                     valueClip.BlendShapeIndices,
                     valueClip.Contributes,
-                    valueClip.Validity));
+                    valueClip.Validity,
+                    valueClip.Coverages));
             }
 
             return clips.Count == 0
