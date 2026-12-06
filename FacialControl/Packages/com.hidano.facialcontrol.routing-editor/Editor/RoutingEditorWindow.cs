@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.RoutingEditor.Graph;
+using Hidano.FacialControl.Editor.Variant;
 using Hidano.FacialControl.Editor.Windows.Routing.Logic;
 using UnityEditor;
 using UnityEngine;
@@ -31,11 +32,29 @@ namespace Hidano.FacialControl.RoutingEditor
         private int _lastObservedStateHash;
         private bool _isClosingForMissingProfile;
 
+        /// <summary>Profile Variant から開いて base を編集しているときの注意書きの要素名。</summary>
+        public const string VariantNoticeName = "routing-editor-variant-notice";
+
+        // Profile Variant (HID-540) から開いて base を編集しているときの注意書き。
+        [SerializeField] private string _variantNotice;
+
         public static RoutingEditorWindow Open(ScriptableObject profile)
         {
-            if (!TryResolveProfile(profile, out FacialCharacterProfileSO facialProfile))
+            if (!TryResolveProfile(profile, out FacialCharacterProfileSO requestedProfile))
             {
                 Debug.LogWarning(InvalidProfileWarning);
+                return null;
+            }
+
+            // Profile Variant (HID-540) のレイヤー構成は base のもの。Variant を開かれたら base を編集する。
+            if (!FacialCharacterProfileVariantEditing.TryResolveEditTarget(
+                    requestedProfile, out FacialCharacterProfileSO facialProfile, out string variantNotice, out string error))
+            {
+                Debug.LogWarning("[RoutingEditorWindow] " + error);
+                if (!UnityEngine.Application.isBatchMode)
+                {
+                    EditorUtility.DisplayDialog(WindowTitle, error, "OK");
+                }
                 return null;
             }
 
@@ -43,6 +62,7 @@ namespace Hidano.FacialControl.RoutingEditor
             RoutingEditorWindow existingWindow = FindOpenWindow(profileKey);
             if (existingWindow != null)
             {
+                existingWindow._variantNotice = variantNotice;
                 existingWindow.BindProfile(facialProfile);
                 existingWindow.Focus();
                 return existingWindow;
@@ -53,6 +73,7 @@ namespace Hidano.FacialControl.RoutingEditor
                 : CreateWindow<RoutingEditorWindow>();
             window.titleContent = new GUIContent(WindowTitle);
             window.minSize = new Vector2(640f, 360f);
+            window._variantNotice = variantNotice;
             window.BindProfile(facialProfile);
             if (!UnityEngine.Application.isBatchMode)
             {
@@ -110,6 +131,12 @@ namespace Hidano.FacialControl.RoutingEditor
             if (_profile == null)
             {
                 return;
+            }
+
+            if (!string.IsNullOrEmpty(_variantNotice))
+            {
+                var notice = new HelpBox(_variantNotice, HelpBoxMessageType.Info) { name = VariantNoticeName };
+                root.Add(notice);
             }
 
             _graphView = new RoutingGraphView();

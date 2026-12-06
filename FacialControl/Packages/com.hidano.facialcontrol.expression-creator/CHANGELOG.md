@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- FacialController の Profile が Profile Variant（HID-540）のとき、「登録済み Expression から編集」に注意書きを出すようにした（上書きしていない表情の Clip は base と共有なので、編集は base とその Clip を上書きしていない Variant に効く）
+
 ### Changed
 
 - **Breaking**: `FaceTrackTargetResolver` を core の `Hidano.FacialControl.Editor.Common` へ移動した（Inspector の Expression サムネイルと共用するため）。`Hidano.FacialControl.ExpressionCreator.FaceTrackTargetResolver` を参照していたコードは名前空間を `Hidano.FacialControl.Editor.Common` に変更する
