@@ -5,7 +5,7 @@
 - `schemaVersion` は `"1.0"` 固定。それ以外は `NotSupportedException` で拒否される
 - パーサは `JsonUtility` 互換。未知キーは無視され、欠落したセクションは既定値で補完される
 - Adapter Bindings は JSON に含まれない（SO にのみ保存される）
-- 旧形式のキー（`overlays[].expressionId`、`gazeConfigs` 等）は自動変換されない。`expressionId` は `FormatException`、`gazeConfigs` は警告のうえ読み捨て
+- 旧形式のキーは自動変換されない。`gazeConfigs` と、撤去した `slots` / `defaultOverlays` / `expressions[].snapshot.overlays`（HID-533）は、要素があれば警告のうえ読み捨てる。移行手順は `com.hidano.facialcontrol.lipsync` の `Documentation~/migration-slots-to-expressions.md`
 
 ## ルート
 
@@ -13,12 +13,10 @@
 |---|---|---|
 | `schemaVersion` | string | `"1.0"` |
 | `layers` | Layer[] | レイヤー定義（必須） |
-| `slots` | string[] | Overlay slot 名の宣言。Expression / defaultOverlays / binding が参照できる slot はここに列挙したものだけ |
 | `expressions` | Expression[] | 表情定義 |
 | `baseExpression` | Snapshot | どのレイヤーも寄与しない BlendShape に残る基準値。省略時は全 0 |
 | `rendererPaths` | string[] | 各 snapshot が参照する rendererPath の和集合（エクスポート時に自動生成） |
 | `gaze` | `{ "channels": GazeChannel[] }` | Gaze チャネル。省略時は既定チャネル `gaze` が補完される |
-| `defaultOverlays` | OverlayBinding[] | Expression が slot を指定しなかったときのフォールバック |
 
 ## Layer
 
@@ -27,7 +25,7 @@
 | `name` | string | レイヤー名（空不可） |
 | `priority` | int | 0 以上。大きいほど後から合成される |
 | `exclusionMode` | string | `"lastWins"`（クロスフェード）または `"blend"`（加算して 0〜1 にクランプ）。大文字小文字は区別しない |
-| `inputSources` | InputSource[] | 必須。空配列は `FormatException` |
+| `inputSources` | InputSource[] | 手で選んだソース。空・省略可（binding が起動時に自動で足すソースは書かなくてよい） |
 
 ### InputSource
 
@@ -48,9 +46,18 @@
 | `name` | string | 表示名 |
 | `layer` | string | 所属レイヤー名 |
 | `layerOverrideMask` | string[] | この表情がアクティブな間に抑制するレイヤー名 |
+| `suppressedExpressions` | string[] | この表情がアクティブな間、出力を止める Expression の id（任意） |
+| `phonemeOverrides` | PhonemeOverride[] | この表情がそのレイヤーで一番上にアクティブな間、リップシンクの音素の口形を差し替える（任意） |
 | `snapshot` | ExpressionSnapshot | BlendShape / ボーン値と遷移設定 |
 
-### Snapshot（`baseExpression` / `overlays[].snapshot` / `defaultOverlays[].snapshot` 共通）
+### PhonemeOverride
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `phoneme` | string | uLipSync の音素 id（`A` / `I` 等。大文字小文字は区別しない） |
+| `expression` | string | 差し替え先の口形 Expression の id |
+
+### Snapshot（`baseExpression` / `expressions[].snapshot` 共通）
 
 | フィールド | 型 | 説明 |
 |---|---|---|
@@ -59,18 +66,6 @@
 | `blendShapes` | `{ rendererPath, name, value }[]` | value は正規化 0〜1（ランタイムで ×100 して適用） |
 | `bones` | `{ bonePath, position, rotationEuler, scale }[]` | ボーンポーズ |
 | `rendererPaths` | string[] | この snapshot が参照する rendererPath |
-
-`ExpressionSnapshot` は上記に加えて `overlays: OverlayBinding[]` を持つ。
-
-### OverlayBinding
-
-| suppress | snapshot | 意味 |
-|---|---|---|
-| `false` | `null` | `defaultOverlays` にフォールバック |
-| `true` | `null` | この slot を抑制 |
-| `false` | Snapshot | この表情専用の snapshot で上書き |
-
-`suppress: true` と非 null の `snapshot` を同時に指定すると `FormatException`。`slot` は `slots[]` に宣言済みであること。
 
 ## GazeChannel
 
@@ -92,7 +87,6 @@
 ```json
 {
     "schemaVersion": "1.0",
-    "slots": ["blink"],
     "rendererPaths": ["Face"],
     "layers": [
         {
@@ -102,10 +96,10 @@
             "inputSources": [{ "id": "input-system" }]
         },
         {
-            "name": "overlay",
+            "name": "lipsync",
             "priority": 10,
             "exclusionMode": "blend",
-            "inputSources": [{ "id": "overlay:blink" }]
+            "inputSources": []
         }
     ],
     "expressions": [
@@ -114,27 +108,38 @@
             "name": "Smile",
             "layer": "emotion",
             "layerOverrideMask": [],
+            "suppressedExpressions": ["mouth_o"],
+            "phonemeOverrides": [{ "phoneme": "A", "expression": "mouth_a_smile" }],
             "snapshot": {
                 "transitionDuration": 0.0667,
                 "transitionCurvePreset": "EaseInOut",
                 "blendShapes": [{ "rendererPath": "Face", "name": "Fcl_ALL_Joy", "value": 1.0 }],
                 "bones": [],
-                "rendererPaths": ["Face"],
-                "overlays": [{ "slot": "blink", "suppress": false, "snapshot": null }]
+                "rendererPaths": ["Face"]
             }
-        }
-    ],
-    "defaultOverlays": [
+        },
         {
-            "slot": "blink",
-            "suppress": false,
+            "id": "mouth_a_smile",
+            "name": "A_smile",
+            "layer": "lipsync",
+            "layerOverrideMask": [],
             "snapshot": {
-                "transitionDuration": 0.08,
+                "transitionDuration": 0.0667,
                 "transitionCurvePreset": "Linear",
-                "blendShapes": [
-                    { "rendererPath": "Face", "name": "Fcl_EYE_Close_L", "value": 1.0 },
-                    { "rendererPath": "Face", "name": "Fcl_EYE_Close_R", "value": 1.0 }
-                ],
+                "blendShapes": [{ "rendererPath": "Face", "name": "Fcl_MTH_A_Joy", "value": 1.0 }],
+                "bones": [],
+                "rendererPaths": ["Face"]
+            }
+        },
+        {
+            "id": "mouth_o",
+            "name": "O",
+            "layer": "lipsync",
+            "layerOverrideMask": [],
+            "snapshot": {
+                "transitionDuration": 0.0667,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [{ "rendererPath": "Face", "name": "Fcl_MTH_O", "value": 1.0 }],
                 "bones": [],
                 "rendererPaths": ["Face"]
             }

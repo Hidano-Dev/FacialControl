@@ -25,6 +25,11 @@
 
 ### Changed
 
+- **（破壊的変更）Overlay slot の仕組みを撤去した（HID-533）。** リップシンクの口形は Expression で扱う
+  - データ: `FacialProfile.Slots` / `DefaultOverlays`、`Expression.Overlays`、`OverlaySlotBinding` / `PhonemeOverlaySlots`、JSON の `slots` / `defaultOverlays` / `expressions[].snapshot.overlays`、SO の `_slots` / `_defaultOverlays` / `ExpressionSerializable.overlays` を削除した。旧フィールドに要素がある JSON は読み捨てて警告を 1 回出す
+  - 追加: `PhonemeOverride`、`Expression.PhonemeOverrides` / `TryGetPhonemeOverride`、JSON `expressions[].phonemeOverrides: [{ "phoneme", "expression" }]`、SO `ExpressionSerializable.phonemeOverrides`。Profile Inspector の Expression の詳細設定に「リップシンクの口形の差し替え」欄を追加した
+  - 撤去: `OverlayInputSource`（`overlay:<slot>` ソース）、`PhonemeOverlayInputSourceRegistration`、`PhonemeSlotInitializer`（「Phoneme slots を初期化」ボタン）、Inspector の Slots / Default Overlays / Overlays 欄。Timeline の Profile 内容ハッシュから slots / default overlays を外し、口形の差し替えを含めた
+  - 移行は `com.hidano.facialcontrol.lipsync` の `Documentation~/migration-slots-to-expressions.md`
 - **（破壊的変更）ソース id を読みやすい形に改め、表示名を「入力源」から「ソース」にした（HID-536）。** 移行処理は無い
   - Analog 表情のソース id を `<slug>:analog-expression` から `<slug>:analog` にした（`AnalogExpressionInputSource.ReservedId`）
   - 1 つの binding が複数レイヤーへソースを自動で足す契約 `IAdapterBindingTargetLayerInputs` / `TargetLayerInput` を追加した。`TargetLayerInputSourceResolver` は `IAdapterBindingTargetLayerInput`（OSC Receiver 等）と同じ規則で扱う

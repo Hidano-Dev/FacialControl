@@ -1,6 +1,6 @@
 # FacialControl uLipSync Adapter
 
-`com.hidano.facialcontrol` と `com.hidano.ulipsync-asio`（uLipSync の ASIO 対応フォーク）を橋渡しする Windows 向けアダプタ。uLipSync の音素解析結果（A / I / U / E / O の比率と音量）を、FacialControl の **音素 Overlay slot** へのソースに変換する。キャラクター Prefab に uLipSync 系コンポーネントを事前に付ける必要はなく、再生時に binding が動的に構築・破棄する。
+`com.hidano.facialcontrol` と `com.hidano.ulipsync-asio`（uLipSync の ASIO 対応フォーク）を橋渡しする Windows 向けアダプタ。uLipSync の音素解析結果（A / I / U / E / O の比率と音量）を、音素ごとの口形 Expression を駆動するソースに変換する。キャラクター Prefab に uLipSync 系コンポーネントを事前に付ける必要はなく、再生時に binding が動的に構築・破棄する。
 
 ## 対応範囲
 
@@ -16,24 +16,22 @@
 |---|---|
 | **入力デバイス** | マイクまたは ASIO ドライバ名。PlayerPrefs に保存され、アセットには残らない。空なら先頭のマイクにフォールバック |
 | **Analyzer Profile** | uLipSync の解析 Profile。未指定なら同梱の既定 Profile（`Resources/FacialControl/LipSync/Default uLipSync Profile`）を使う |
-| **音素エントリ** | 音素ごとの口形状。形式は Expression / AnimationClip / BlendShape から選ぶ（新規追加時は A〜O の Expression 形式 5 件がプリセットされる） |
+| **対象レイヤー** | 音素ソースを起動時に自動でつなぐレイヤー（既定 `lipsync`。未指定なら先頭レイヤー） |
+| **音素エントリ** | 音素ごとの既定の口形を Expression で指定する（新規追加時は A〜O の 5 件がプリセットされる） |
 | **Max Weight Scale** | 全エントリの MaxWeight に掛ける倍率 |
 | **Voice Gate** | 発話ゲート（下記「iFacialMocap との相互排他」）。On / Off / Hold / Attack / Release / Stale Timeout |
 | **Suppress Blend Shape Names** | 発話中に 0 で押さえ込む BlendShape 名（キャプチャの口まわり） |
 
-登録するソース id は `<binding の slug>:{a|i|u|e|o}`（既定 slug なら `lipsync:a` 〜 `lipsync:o`）。Profile の **Slots** に `a / i / u / e / o` が宣言されている slot だけ登録される（表情ライブラリタブの **Phoneme slots を初期化** ボタンで一括宣言できる）。binding を Add すると `overlay` レイヤー（`blend`、`overlay:{slot}` と `<slug>:{slot}` の 10 ソース）が自動追加される。ソース id は binding の slug に追従するので、slug を変えた場合はレイヤーのソースを選び直す。
+登録するソース id は `<binding の slug>:<音素 id の小文字>`（既定 slug なら `lipsync:a` 〜 `lipsync:o`）。口形を解決できた音素だけを登録し、binding の **対象レイヤー** へ起動時に自動で足す（レイヤーのソース欄で選ばなくてよい）。
 
 ## 使い方
 
 1. `com.hidano.facialcontrol.lipsync` を追加する（`com.hidano.ulipsync-asio` は依存として解決される）
-2. `FacialCharacterProfileSO` の表情ライブラリタブで **Phoneme slots を初期化** を押し、slot `a / i / u / e / o` を宣言
-3. **Adapter Bindings** で **uLipSync** を Add。入力デバイスを選び、音素エントリの口形状を設定する
-   - **Expression 形式**（推奨）: Profile に登録した口形 Expression を参照。id か名前が A〜O と一致すれば自動リンク
-   - **AnimationClip 形式**: Clip の **終端**（`length` が 0 なら先頭）の BlendShape 値をサンプリング
-   - **BlendShape 形式**: BlendShape 名 1 つと最大 weight
+2. `FacialCharacterProfileSO` にリップシンク用のレイヤー（例: `lipsync`、`blend`）と、口形の Expression（A〜O）を作る
+3. **Adapter Bindings** で **uLipSync** を Add。対象レイヤーと入力デバイスを選び、音素エントリで口形 Expression を指定する（id か名前が A〜O と一致すれば未指定でも自動で使う）
 4. Play。binding が `AudioSource` / `uLipSync` / マイクまたは ASIO 入力を Host GameObject に追加し、停止時に取り外す
 
-表情側で音素の口形状を差し替えたい場合は、各 Expression の **Overlays** で slot `a〜o` を Override（専用の口形状）または Suppress（口を動かさない）にする。優先順位は Expression の Override / Suppress → Default Overlays → uLipSync の既定出力。Override 中も駆動 weight（音素比率 × 音量）は同じなので、無音時に口が開いたままになることはない。
+表情によって口形を変えたい場合は表情側で指定する。差し替え（笑顔の間は「あ」を別の口形にする）は Expression の **リップシンクの口形の差し替え**（JSON `phonemeOverrides`）、抑止（口を開けている表情の間は「お」を出さない）は **抑止する表情** に口形 Expression を入れる（JSON `suppressedExpressions`）。差し替え中も駆動 weight（音素比率 × 音量）は同じなので、無音時に口が開いたままになることはない。slot 方式（`slots` / `defaultOverlays` / `overlays`）からの移行は [Documentation~/migration-slots-to-expressions.md](Documentation~/migration-slots-to-expressions.md)。
 
 ## iFacialMocap との相互排他（発話ゲート）
 
@@ -44,9 +42,9 @@ iFacialMocap などのフェイシャルキャプチャと同じキャラクタ�
 | レイヤー | priority | inputSources |
 |---|---|---|
 | `capture` | 1 | iFacialMocap Receiver の slug |
-| `lipsync` | 2 | `lipsync:a` 〜 `lipsync:o`（uLipSync binding の slug が既定の `lipsync` の場合）のみ |
+| `lipsync` | 2 | uLipSync binding の対象レイヤー（`lipsync:a` 〜 `lipsync:o` が自動で足される）。他のソースは入れない |
 
-`lipsync` レイヤーには他のソースを入れない（ゲートがレイヤー weight を書き換えるため一緒に消える）。OSC Receiver の対象レイヤーを未指定にすると先頭レイヤーへ補われるので、`lipsync` を先頭にする場合は対象レイヤーを `capture` に指定する。priority は同値にしない。binding 追加時に自動で作られる `overlay` レイヤーのように他のソース（`overlay:{slot}` 等）と同居するレイヤーは weight を書かず、ソースの有効 / 無効だけで制御する（Attack / Release は効かない）。
+`lipsync` レイヤーには他のソースを入れない（ゲートがレイヤー weight を書き換えるため一緒に消える）。OSC Receiver の対象レイヤーを未指定にすると先頭レイヤーへ補われるので、`lipsync` を先頭にする場合は対象レイヤーを `capture` に指定する。priority は同値にしない。他のソースと同居するレイヤーは weight を書かず、ソースの有効 / 無効だけで制御する（Attack / Release は効かない）。
 
 - **発話の判定**: uLipSync の正規化済み音量（activity、0〜1）が `On` 以上で発話開始。発話中は `Off` 以上の間続き、下回った状態が `Hold` 秒続くと発話終了。`Off` が `On` より大きい設定は `On` と同じ扱い。しきい値 0 は `activity > 0` で判定する
 - **gate weight**: 発話中は 1、無言は 0 へ、`Attack` / `Release` 秒で線形に近づく（0 以下なら即時）。uLipSync のソースだけを宣言した全レイヤーの weight に毎フレーム書く。weight 0 の間はソースも止めて下位レイヤーをそのまま通す
@@ -77,13 +75,14 @@ iFacialMocap などのフェイシャルキャプチャと同じキャラクタ�
 
 | Sample | 内容 |
 |---|---|
-| `MicLipSyncDemo` | マイク入力の最小構成。BlendShape 形式のエントリで A〜O を直接指定 |
-| `AnimationClipLipSyncDemo` | BlendShape 形式と AnimationClip 形式の混在例 |
+| `MicLipSyncDemo` | マイク入力の最小構成。口形 Expression A〜O と、笑顔中の「あ」の差し替え例 |
+| `AnimationClipLipSyncDemo` | 口形 Expression の一部を AnimationClip から作る例 |
 
 ## ドキュメント
 
-- [使い方の詳細](Documentation~/usage.md) — slot 宣言、Override / Suppress、ASIO の手順
-- [音素エントリ形式ガイド](Documentation~/phoneme-entry-format-guide.md)
+- [使い方の詳細](Documentation~/usage.md) — レイヤー、口形の差し替え / 抑止、ASIO の手順
+- [音素エントリガイド](Documentation~/phoneme-entry-format-guide.md)
+- [slot 方式からの移行（HID-533）](Documentation~/migration-slots-to-expressions.md)
 - [手結線 uLipSync からの移行](Documentation~/migration-guide.md)
 
 ## ライセンス

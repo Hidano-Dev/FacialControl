@@ -18,11 +18,12 @@
             "name": "overlay",
             "priority": 1,
             "exclusionMode": "lastWins",
-            "inputSources": []
+            "inputSources": [
+                {
+                    "id": "input"
+                }
+            ]
         }
-    ],
-    "slots": [
-        "blink"
     ],
     "expressions": [
         {
@@ -33,6 +34,7 @@
                 "emotion"
             ],
             "suppressedExpressions": [],
+            "phonemeOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -51,19 +53,6 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ],
-                "overlays": [
-                    {
-                        "slot": "blink",
-                        "suppress": false,
-                        "snapshot": {
-                            "transitionDuration": 0.06666667014360428,
-                            "transitionCurvePreset": "Linear",
-                            "blendShapes": [],
-                            "bones": [],
-                            "rendererPaths": []
-                        }
-                    }
                 ]
             }
         },
@@ -75,6 +64,7 @@
                 "emotion"
             ],
             "suppressedExpressions": [],
+            "phonemeOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -98,8 +88,7 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ],
-                "overlays": []
+                ]
             }
         },
         {
@@ -110,6 +99,7 @@
                 "emotion"
             ],
             "suppressedExpressions": [],
+            "phonemeOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -128,8 +118,7 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ],
-                "overlays": []
+                ]
             }
         },
         {
@@ -140,6 +129,7 @@
                 "emotion"
             ],
             "suppressedExpressions": [],
+            "phonemeOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -153,8 +143,7 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ],
-                "overlays": []
+                ]
             }
         },
         {
@@ -167,6 +156,7 @@
             "suppressedExpressions": [
                 "blink"
             ],
+            "phonemeOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.10000000149011612,
                 "transitionCurvePreset": "Linear",
@@ -190,19 +180,6 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ],
-                "overlays": [
-                    {
-                        "slot": "blink",
-                        "suppress": true,
-                        "snapshot": {
-                            "transitionDuration": 0.06666667014360428,
-                            "transitionCurvePreset": "Linear",
-                            "blendShapes": [],
-                            "bones": [],
-                            "rendererPaths": []
-                        }
-                    }
                 ]
             }
         },
@@ -212,6 +189,7 @@
             "layer": "overlay",
             "layerOverrideMask": [],
             "suppressedExpressions": [],
+            "phonemeOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.05000000074505806,
                 "transitionCurvePreset": "Linear",
@@ -225,8 +203,7 @@
                 "bones": [],
                 "rendererPaths": [
                     "Body"
-                ],
-                "overlays": []
+                ]
             }
         }
     ],
@@ -235,8 +212,7 @@
         "transitionCurvePreset": "Linear",
         "blendShapes": [],
         "bones": [],
-        "rendererPaths": [],
-        "overlays": []
+        "rendererPaths": []
     },
     "rendererPaths": [
         "Body"
@@ -254,18 +230,5 @@
                 "expressionBiases": []
             }
         ]
-    },
-    "defaultOverlays": [
-        {
-            "slot": "blink",
-            "suppress": false,
-            "snapshot": {
-                "transitionDuration": 0.06666667014360428,
-                "transitionCurvePreset": "Linear",
-                "blendShapes": [],
-                "bones": [],
-                "rendererPaths": []
-            }
-        }
-    ]
+    }
 }

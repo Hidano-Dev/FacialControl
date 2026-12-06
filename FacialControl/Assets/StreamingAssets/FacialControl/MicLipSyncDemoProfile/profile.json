@@ -1,94 +1,187 @@
-{
+﻿{
     "schemaVersion": "1.0",
     "layers": [
         {
-            "name": "overlay",
+            "name": "lipsync",
             "priority": 10,
             "exclusionMode": "blend",
             "inputSources": [
                 {
-                    "id": "overlay:a",
-                    "weight": 1.0
-                },
-                {
-                    "id": "lipsync:a",
-                    "weight": 1.0
-                },
-                {
-                    "id": "overlay:i",
-                    "weight": 1.0
-                },
-                {
-                    "id": "lipsync:i",
-                    "weight": 1.0
-                },
-                {
-                    "id": "overlay:u",
-                    "weight": 1.0
-                },
-                {
-                    "id": "lipsync:u",
-                    "weight": 1.0
-                },
-                {
-                    "id": "overlay:e",
-                    "weight": 1.0
-                },
-                {
-                    "id": "lipsync:e",
-                    "weight": 1.0
-                },
-                {
-                    "id": "overlay:o",
-                    "weight": 1.0
-                },
-                {
-                    "id": "lipsync:o",
-                    "weight": 1.0
+                    "id": "input"
                 }
             ]
         }
-    ],
-    "slots": [
-        "a",
-        "i",
-        "u",
-        "e",
-        "o"
     ],
     "expressions": [
         {
             "id": "smile",
             "name": "Smile",
-            "layer": "overlay",
-            "layerOverrideMask": [],
+            "layer": "lipsync",
+            "layerOverrideMask": [
+                "lipsync"
+            ],
+            "suppressedExpressions": [],
+            "phonemeOverrides": [
+                {
+                    "phoneme": "A",
+                    "expression": "mouth_a_smile"
+                }
+            ],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",
                 "blendShapes": [],
                 "bones": [],
-                "rendererPaths": [],
-                "overlays": [
+                "rendererPaths": []
+            }
+        },
+        {
+            "id": "mouth_a",
+            "name": "A",
+            "layer": "lipsync",
+            "layerOverrideMask": [
+                "lipsync"
+            ],
+            "suppressedExpressions": [],
+            "phonemeOverrides": [],
+            "snapshot": {
+                "transitionDuration": 0.06666667014360428,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [
                     {
-                        "slot": "a",
-                        "suppress": false,
-                        "snapshot": {
-                            "transitionDuration": 0.06666667014360428,
-                            "transitionCurvePreset": "Linear",
-                            "blendShapes": [
-                                {
-                                    "rendererPath": "Face",
-                                    "name": "あ_smile",
-                                    "value": 1.0
-                                }
-                            ],
-                            "bones": [],
-                            "rendererPaths": [
-                                "Face"
-                            ],
-                            "overlays": []
-                        }
+                        "rendererPath": "Face",
+                        "name": "A",
+                        "value": 1.0
                     }
+                ],
+                "bones": [],
+                "rendererPaths": [
+                    "Face"
+                ]
+            }
+        },
+        {
+            "id": "mouth_i",
+            "name": "I",
+            "layer": "lipsync",
+            "layerOverrideMask": [
+                "lipsync"
+            ],
+            "suppressedExpressions": [],
+            "phonemeOverrides": [],
+            "snapshot": {
+                "transitionDuration": 0.06666667014360428,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [
+                    {
+                        "rendererPath": "Face",
+                        "name": "I",
+                        "value": 1.0
+                    }
+                ],
+                "bones": [],
+                "rendererPaths": [
+                    "Face"
+                ]
+            }
+        },
+        {
+            "id": "mouth_u",
+            "name": "U",
+            "layer": "lipsync",
+            "layerOverrideMask": [
+                "lipsync"
+            ],
+            "suppressedExpressions": [],
+            "phonemeOverrides": [],
+            "snapshot": {
+                "transitionDuration": 0.06666667014360428,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [
+                    {
+                        "rendererPath": "Face",
+                        "name": "U",
+                        "value": 1.0
+                    }
+                ],
+                "bones": [],
+                "rendererPaths": [
+                    "Face"
+                ]
+            }
+        },
+        {
+            "id": "mouth_e",
+            "name": "E",
+            "layer": "lipsync",
+            "layerOverrideMask": [
+                "lipsync"
+            ],
+            "suppressedExpressions": [],
+            "phonemeOverrides": [],
+            "snapshot": {
+                "transitionDuration": 0.06666667014360428,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [
+                    {
+                        "rendererPath": "Face",
+                        "name": "E",
+                        "value": 1.0
+                    }
+                ],
+                "bones": [],
+                "rendererPaths": [
+                    "Face"
+                ]
+            }
+        },
+        {
+            "id": "mouth_o",
+            "name": "O",
+            "layer": "lipsync",
+            "layerOverrideMask": [
+                "lipsync"
+            ],
+            "suppressedExpressions": [],
+            "phonemeOverrides": [],
+            "snapshot": {
+                "transitionDuration": 0.06666667014360428,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [
+                    {
+                        "rendererPath": "Face",
+                        "name": "O",
+                        "value": 1.0
+                    }
+                ],
+                "bones": [],
+                "rendererPaths": [
+                    "Face"
+                ]
+            }
+        },
+        {
+            "id": "mouth_a_smile",
+            "name": "A_smile",
+            "layer": "lipsync",
+            "layerOverrideMask": [
+                "lipsync"
+            ],
+            "suppressedExpressions": [],
+            "phonemeOverrides": [],
+            "snapshot": {
+                "transitionDuration": 0.06666667014360428,
+                "transitionCurvePreset": "Linear",
+                "blendShapes": [
+                    {
+                        "rendererPath": "Face",
+                        "name": "A_smile",
+                        "value": 1.0
+                    }
+                ],
+                "bones": [],
+                "rendererPaths": [
+                    "Face"
                 ]
             }
         }
@@ -98,12 +191,23 @@
         "transitionCurvePreset": "Linear",
         "blendShapes": [],
         "bones": [],
-        "rendererPaths": [],
-        "overlays": []
+        "rendererPaths": []
     },
     "rendererPaths": [
         "Face"
     ],
-    "gaze_configs": [],
-    "defaultOverlays": []
+    "gaze": {
+        "channels": [
+            {
+                "id": "gaze",
+                "leftEyeBonePath": "",
+                "rightEyeBonePath": "",
+                "lookUpAngle": 15.0,
+                "lookDownAngle": 9.0,
+                "outerYawAngle": 15.0,
+                "innerYawAngle": 18.0,
+                "expressionBiases": []
+            }
+        ]
+    }
 }

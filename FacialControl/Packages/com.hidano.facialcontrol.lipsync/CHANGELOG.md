@@ -12,6 +12,7 @@
 
 ### Changed
 
+- **（破壊的変更）音素 overlay slot をやめ、口形を Expression で扱うようにした（HID-533）。** 音素エントリは Expression 形式だけになり、BlendShape / AnimationClip 形式（`BlendShapePhonemeEntry` / `AnimationClipPhonemeEntry`）は撤去した。表情ごとの差し替えは Expression の `phonemeOverrides`、抑止は `suppressedExpressions` で指定する。音素ソース `<slug>:<音素 id の小文字>` は binding の **対象レイヤー**（`_targetLayer`、既定 `lipsync`）へ起動時に自動で足され、Profile の Slots 宣言や `overlay` レイヤーの自動追加は無くなった。`_targetMeshHint` は撤去。移行は `Documentation~/migration-slots-to-expressions.md`
 - **（破壊的変更）ソース id を `lipsync-overlay:{a|i|u|e|o}` から `<binding の slug>:{a|i|u|e|o}` にし、既定 slug を `ulipsync` から `lipsync` にした（HID-536）。** 移行処理は無い。slug を変えたらレイヤーのソースを選び直す。同梱サンプルは `lipsync:a`〜`lipsync:o`
 - 発話ゲートが既定 ON のため、発話と判定されるまで（音量が Voice On Threshold 未満の間や Release 後）は phoneme overlay 入力源が出力しない。従来どおりの挙動にするには binding の Voice Gate Enabled を OFF にする（Suppress Blend Shape Names は OFF でも常に効くため、空にしておく）。フィールド追加前に保存した binding は既定値（ON）で読み込む
 

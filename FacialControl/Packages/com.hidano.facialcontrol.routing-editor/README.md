@@ -29,7 +29,7 @@
 
 ## core との境界
 
-配線の列挙・検証・書き込みロジック（`SourcePortEnumerator` / `RoutingGraphModelBuilder` / `WiringSerializedMapper` / `AutoWireService` / `InvalidIdValidator` / `LayerPriorityNormalizer` / `PhonemeSlotInitializer`）は core の Inspector も使うため core 側に残している。本パッケージは GraphView の描画とイベント処理だけを担い、書き込みは core の `IWiringSerializedMapper` に委譲する。
+配線の列挙・検証・書き込みロジック（`SourcePortEnumerator` / `RoutingGraphModelBuilder` / `WiringSerializedMapper` / `AutoWireService` / `InvalidIdValidator` / `LayerPriorityNormalizer`）は core の Inspector も使うため core 側に残している。本パッケージは GraphView の描画とイベント処理だけを担い、書き込みは core の `IWiringSerializedMapper` に委譲する。
 
 core Editor は本パッケージを参照しない（参照すると asmdef が循環する）。起動経路は本パッケージが `[InitializeOnLoad]` で `RoutingEditorLauncher.OpenHandler` に `RoutingEditorWindow.Open` を登録することで繋がる。
 

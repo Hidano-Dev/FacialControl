@@ -1,55 +1,43 @@
 # uLipSync Adapter 使用手順
 
-## 1. slot とレイヤー
+## 1. レイヤー
 
-uLipSync の出力は、FacialControl の **音素 Overlay slot**（`a / i / u / e / o`）へのソースとして流れる。まず Profile に slot を宣言する。
+uLipSync の出力は、音素ごとのソース `<binding の slug>:<音素 id の小文字>`（既定 slug `lipsync` なら `lipsync:a` 〜 `lipsync:o`）として流れる。ソースは binding の **対象レイヤー** へ起動時に自動でつながるので、レイヤーのソース欄で選ぶ必要はない。
 
-1. `FacialCharacterProfileSO` の **表情ライブラリ** タブで **Phoneme slots を初期化 (a/i/u/e/o)** を押す（小文字 5 つ。別名や追加音素は対象外）
-2. **Adapter Bindings** で **uLipSync** を Add する。`overlay` レイヤー（優先度 10、`blend`）が自動追加され、ソース id に `overlay:{slot}` と `<binding の slug>:{slot}`（既定 slug `lipsync` なら `lipsync:{slot}`）の 10 件が並ぶ
+1. `FacialCharacterProfileSO` の **レイヤー** タブで、リップシンク専用のレイヤー（例: `lipsync`、`exclusionMode` は `blend`）を作る。キャプチャ（iFacialMocap / OSC）より高い priority にする
+2. **Adapter Bindings** で **uLipSync** を Add し、**対象レイヤー** で 1 のレイヤーを選ぶ（既定値は `lipsync`。未指定なら先頭レイヤー）
 
-手で書く場合の JSON は次のとおり（binding の slug が既定の `lipsync` の場合）。
+対象レイヤーに uLipSync のソースだけがつながっている場合、発話ゲートはそのレイヤーの weight を書く。他のソースが同居するレイヤーでは、ソースの有効 / 無効だけで制御する。
 
-```json
-{
-  "slots": ["a", "i", "u", "e", "o"],
-  "layers": [
-    {
-      "name": "overlay", "priority": 10, "exclusionMode": "blend",
-      "inputSources": [
-        { "id": "overlay:a" }, { "id": "lipsync:a" },
-        { "id": "overlay:i" }, { "id": "lipsync:i" },
-        { "id": "overlay:u" }, { "id": "lipsync:u" },
-        { "id": "overlay:e" }, { "id": "lipsync:e" },
-        { "id": "overlay:o" }, { "id": "lipsync:o" }
-      ]
-    }
-  ]
-}
-```
+Analyzer Profile に存在しない音素、ソース id に使えない文字（英数字と `_ . -` 以外）を含む音素は登録されない。1 件も登録できない場合は警告が出る。
 
-音素ソースの id の prefix は binding の slug に追従する。slug を変えた場合は、レイヤーのソースを新しい id で選び直す。Slots に宣言されていない音素、または Analyzer Profile に存在しない音素は登録されず、1 件も登録できない場合は警告が出る。
+## 2. 音素エントリ（既定の口形）
 
-## 2. 音素エントリ
+音素エントリは、音素ごとに **既定の口形** を Expression で指定する（`ExpressionPhonemeEntry`）。
 
-| 形式 | 設定 | サンプリング |
-|---|---|---|
-| Expression | Profile の Expression id。未割当で PhonemeId が A〜O なら id / 名前が一致する Expression に自動リンク | Expression の snapshot |
-| AnimationClip | AnimationClip | Clip の **終端時刻**（`length` が 0 なら先頭）を `SampleAnimation` して BlendShape 値を採取。全値 0 なら同名 Expression にフォールバック |
-| BlendShape | BlendShape 名 | 名前一致の 1 BlendShape |
-
-MaxWeight は 0〜100 で指定し、`Max Weight Scale` を掛けたうえで 0〜1 に正規化される。AnimationClip 形式は Host GameObject 配下の renderer path と Clip の curve binding が一致している必要がある。詳しい比較は [phoneme-entry-format-guide.md](phoneme-entry-format-guide.md)。
-
-## 3. 表情側の Override / Suppress
-
-各 Expression の **Overlays** で slot `a〜o` を指定すると、その表情がアクティブな間の口形状を切り替えられる。
-
-| 状態 | 動き |
+| 項目 | 内容 |
 |---|---|
-| Default | uLipSync の既定出力（音素エントリ）を使う |
-| Override | 指定した snapshot を既定の代わりに使う。駆動 weight（音素比率 × 音量）は同じなので、無音時は何も出力しない |
-| Suppress | その slot は出力しない（すでに口を開けている表情など） |
+| 音素 ID | uLipSync の Analyzer Profile の音素名（A / I / U / E / O 等） |
+| Expression | 既定の口形を持つ Expression。未割り当てで音素 ID が A〜O なら、id / 名前が音素 ID と一致する Expression を自動で使う |
+| Max Weight | 0〜100。`Max Weight Scale` を掛けたうえで 0〜1 に正規化し、口形の BlendShape 値に掛ける |
 
-解決順は Expression の Override / Suppress → Profile の Default Overlays → uLipSync 既定出力。合計 weight が閾値（1e-4）未満のフレームは出力せず、下位レイヤーを上書きしない。
+口形は Expression で作る（AnimationClip を Expression に割り当てて Profile の表情ライブラリに登録する）。BlendShape / AnimationClip を直接指定する形式は廃止した。詳しくは [phoneme-entry-format-guide.md](phoneme-entry-format-guide.md)。
+
+## 3. 表情ごとの口形の差し替えと抑止
+
+表情によって口の形を変えたい場合は、表情側で指定する。
+
+| やりたいこと | 設定 |
+|---|---|
+| 笑顔の間だけ「あ」の口形を別の形にする（Override） | 笑顔の Expression の **詳細設定 → リップシンクの口形の差し替え** で、音素 `A` → 差し替え先の Expression を追加する。JSON では `expressions[].phonemeOverrides: [{ "phoneme": "A", "expression": "<差し替え先の id>" }]` |
+| 口を開けている表情の間は「お」の口形を出さない（Suppress） | その表情の **抑止する表情** に、「お」の口形の Expression を入れる。JSON では `expressions[].suppressedExpressions: ["<口形の id>"]` |
+
+- 差し替えは、差し替えを持つ表情がそのレイヤーで一番上にアクティブな間だけ効く。駆動 weight（音素 weight × 音量）は既定の口形と同じなので、無音時は何も出力しない
+- 抑止は、口形として使っている Expression（差し替え中なら差し替え先、そうでなければ既定の口形）に効く。抑止元の表情の適用度に比例して弱まり、完全に適用されている間は出力しない
+- 差し替え先の口形にも、その音素エントリの Max Weight と `Max Weight Scale` を掛ける
+- 合計 weight が閾値（1e-4）未満のフレームは出力せず、下位レイヤーを上書きしない
+
+slot 方式（`slots` / `defaultOverlays` / Expression の `overlays`、`overlay:{slot}` ソース）からの移行は [migration-slots-to-expressions.md](migration-slots-to-expressions.md) を参照。
 
 ## 4. 入力デバイス
 

@@ -1,43 +1,31 @@
-# Phoneme Entry 形式ガイド
+# Phoneme Entry ガイド
 
-`ULipSyncAdapterBinding` の phoneme entry は、A / I / U / E / O などの phoneme を FacialControl の BlendShape snapshot に変換するための設定です。現在選べる形式は `ExpressionPhonemeEntry`、`AnimationClipPhonemeEntry`、`BlendShapePhonemeEntry` の 3 種類です。
+`ULipSyncAdapterBinding` の phoneme entry は、A / I / U / E / O などの音素ごとに **既定の口形** を決める設定です。口形は Profile の Expression で指定します（`ExpressionPhonemeEntry`）。
 
-新しく設定する場合は、まず `ExpressionPhonemeEntry` を選んでください。`FacialProfile` に登録済みの Expression を参照するため、AnimationClip の renderer path や BlendShape curve の構造に依存せず、最も確実に動作します。
+| 項目 | 内容 |
+|---|---|
+| `PhonemeId` | uLipSync の Analyzer Profile の音素名。ソース id は `<binding の slug>:<PhonemeId の小文字>`（既定なら `lipsync:a`） |
+| `ExpressionId` | 既定の口形を持つ Expression の id。空で `PhonemeId` が A〜O なら、id / 名前が `PhonemeId` と一致する Expression を自動で使う |
+| `MaxWeight` | 0〜100。`Max Weight Scale` を掛けたうえで 0〜1 に正規化し、口形の BlendShape 値に掛ける。表情ごとの差し替え先の口形にも同じ値を掛ける |
 
-## 形式比較
+参照先の Expression が見つからない、または BlendShape 値を持たない場合は警告が出て、その音素はスキップされます。
 
-| 形式 | 向いている用途 | 強み | 注意点 |
-|---|---|---|---|
-| `ExpressionPhonemeEntry` | Profile に A / I / U / E / O などの口形 Expression がある場合 | 既存の Expression snapshot を参照するため、renderer path 不一致の影響を受けません。Inspector の既定追加形式です。 | 参照先 Expression の割り当てが必要です。未割り当ての場合は HelpBox と warning が表示され、該当 phoneme はスキップされます。 |
-| `AnimationClipPhonemeEntry` | 1 phoneme に複数 BlendShape をまとめて設定したい場合、または既存の口形 AnimationClip を流用したい場合 | Clip の終端フレームに置いた複数 BlendShape 値をまとめて snapshot 化できます。 | `AnimationClip.SampleAnimation` は Host GameObject 配下の renderer path と curve binding が一致する必要があります。Clip の終端時刻（`length` が 0 なら先頭）の値だけを読むため、Clip の時間再生、途中キー、ループ、イージングは使われません。 |
-| `BlendShapePhonemeEntry` | 1 phoneme が単一 BlendShape 名だけで表せる場合 | 最も単純で、BlendShape 名と最大 weight だけで設定できます。 | 単一 BlendShape しか出力できません。複数 BlendShape を組み合わせる口形には不向きです。BlendShape 名が対象 mesh と一致しない場合は動作しません。 |
+## 口形 Expression の作り方
 
-選択の目安は次のとおりです。
+1. 口形ごとの AnimationClip を用意する（各 BlendShape の値をキーにした Clip。表情ライブラリはサンプリングした値を使う）
+2. Profile の **表情ライブラリ** で Expression を追加し、Clip を割り当てる。レイヤーはリップシンク用のもの（例: `lipsync`）にする
+3. phoneme entry の **Expression** で、その Expression を選ぶ
 
-1. Profile に口形 Expression を作れる場合は `ExpressionPhonemeEntry` を使います。
-2. 複数 BlendShape の組み合わせを Clip として管理したい場合だけ `AnimationClipPhonemeEntry` を使います。
-3. 口形が単一 BlendShape で十分な場合は `BlendShapePhonemeEntry` を使います。
+単一の BlendShape だけを動かす口形も、その BlendShape だけを持つ Clip から Expression を作ります。
 
-`AnimationClipPhonemeEntry` の sample 結果がすべて 0 で、同じ `PhonemeId` の Expression が Profile に存在する場合は、Expression 参照の snapshot が fallback として使われます。この fallback は既存データの救済用です。新規設定では、より確実な代替として `ExpressionPhonemeEntry` を直接使ってください。
+## 廃止した形式（HID-533）
 
-## Migration Notes
+`BlendShapePhonemeEntry`（BlendShape 名を直接指定）と `AnimationClipPhonemeEntry`（Clip を直接指定）は廃止しました。表情ごとの差し替えと抑止を、すべて Expression の単位で扱うためです（抑止リストは Expression に対してだけ働きます）。
 
-この変更以降、Inspector で uLipSync binding を新規追加したときの既定 phoneme entry は `ExpressionPhonemeEntry` になります。以前の既定である `AnimationClipPhonemeEntry` は、renderer path の不一致や BlendShape curve 未設定によって snapshot が空になりやすいため、新規作成時の第一候補から外れました。
-
-既存の `[SerializeReference]` データはそのままロードできます。保存済みの `BlendShapePhonemeEntry` と `AnimationClipPhonemeEntry` は削除も変換もされません。すでに動作している Profile は、急いで移行する必要はありません。
-
-既存の `AnimationClipPhonemeEntry` が「動かない」場合は、次の順に確認してください。
-
-1. Clip の終端フレームに必要な BlendShape weight が入っているか確認します。
-2. Clip の curve binding の renderer path が Host GameObject 配下の実際の階層と一致しているか確認します。
-3. Profile に同じ phoneme の Expression を作成し、`ExpressionPhonemeEntry` へ置き換えます。
-
-移行時に迷う場合は、Profile の Expression 一覧に `A` / `I` / `U` / `E` / `O` 相当の口形を登録し、各 phoneme entry からそれらを参照する構成にしてください。これにより、LipSync 以外の overlay や表情制御と同じ口形定義を共有できます。
+保存済みのアセットにこれらの entry が残っている場合、型が見つからないため null として読み込まれ、Inspector に「使えない形式」と表示されます。起動時はその entry をスキップして警告を出します。置き換え手順は [migration-slots-to-expressions.md](migration-slots-to-expressions.md) を参照してください。
 
 ## サンプル方針
 
-`MicLipSyncDemo` は、モデル側に `A / I / U / E / O` という名前の BlendShape がある前提で `BlendShapePhonemeEntry` を使う最小構成です。モデルの BlendShape 名が異なる場合は、各 entry の BlendShape 名を合わせるか、Profile に口形 Expression を登録して `ExpressionPhonemeEntry` に切り替えてください。
-
-`AnimationClipLipSyncDemo` は、`BlendShapePhonemeEntry` と `AnimationClipPhonemeEntry` の混在例です。Clip の終端フレームの BlendShape 値だけが使われること、renderer path が一致しないと snapshot が空になることを確認できます。
-
-`Multi Source Blend Demo` は、LipSync 専用の phoneme entry 形式ではなく、FacialControl の Expression / overlay / input source の合成を示すサンプルです。LipSync と組み合わせる場合は、同じ口形 Expression を `ExpressionPhonemeEntry` から参照し、必要に応じて overlay 側で Override / Suppress を設定してください。
+- `MicLipSyncDemo`: `A / I / U / E / O` の口形 Expression を Profile に持ち、各 phoneme entry から参照する最小構成
+- `MicLipSyncDemo` の Expression `smile` は、笑顔中の「あ」の口形を `mouth_a_smile` に差し替える例（`phonemeOverrides`）
+- `AnimationClipLipSyncDemo`: 口形 Expression の一部（I / U / O）を AnimationClip から作る例
