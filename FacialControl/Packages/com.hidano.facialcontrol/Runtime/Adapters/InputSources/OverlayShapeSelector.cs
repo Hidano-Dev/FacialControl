@@ -29,8 +29,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
         private readonly string[] _triggerLayers;
         private readonly IActiveExpressionProvider _activeProvider;
 
-        private readonly float[] _values;
-        private readonly float[] _presence;
+        // クロスフェードの遷移元の形（割り込まれた遷移では、割り込み時点の混ざった形）。
         private readonly float[] _fromValues;
         private readonly float[] _fromPresence;
 
@@ -54,18 +53,10 @@ namespace Hidano.FacialControl.Adapters.InputSources
             _candidatesByTriggerId = candidatesByTriggerId;
             _triggerLayers = triggerLayers;
             _activeProvider = activeProvider;
-            _values = new float[blendShapeCount];
-            _presence = new float[blendShapeCount];
             _fromValues = new float[blendShapeCount];
             _fromPresence = new float[blendShapeCount];
             _target = defaultShape;
         }
-
-        /// <summary>今の形の値（BlendShape index 順）。</summary>
-        public float[] Values => _values;
-
-        /// <summary>今の形に各 BlendShape が含まれる度合い（0..1。BlendShape index 順）。</summary>
-        public float[] Presence => _presence;
 
         /// <summary>今向かっている形の Expression id（既定なら Overlay 行の Expression の id）。</summary>
         public string TargetExpressionId => _target.ExpressionId;
@@ -204,15 +195,29 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 _target = desired;
                 _targetDuration = desiredDuration;
                 _fading = false;
-                Array.Copy(desired.Values, _values, _values.Length);
-                Array.Copy(desired.Presence, _presence, _presence.Length);
+                _progress = 1f;
                 return;
             }
 
             if (!ReferenceEquals(desired, _target))
             {
-                Array.Copy(_values, _fromValues, _values.Length);
-                Array.Copy(_presence, _fromPresence, _presence.Length);
+                // 今の混ざった形を遷移元として残す（クロスフェード中でなければ今の遷移先の形そのもの）。
+                float[] toValues = _target.Values;
+                float[] toPresence = _target.Presence;
+                for (int i = 0; i < _fromValues.Length; i++)
+                {
+                    if (_fading)
+                    {
+                        _fromValues[i] += (toValues[i] - _fromValues[i]) * _progress;
+                        _fromPresence[i] += (toPresence[i] - _fromPresence[i]) * _progress;
+                    }
+                    else
+                    {
+                        _fromValues[i] = toValues[i];
+                        _fromPresence[i] = toPresence[i];
+                    }
+                }
+
                 // 差し替えに入るときは入る表情の、既定に戻るときは抜けた表情の遷移時間。
                 _duration = ReferenceEquals(desired, _default) ? _targetDuration : desiredDuration;
                 _from = _target;
@@ -237,14 +242,48 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 _from = null;
             }
             _progress = t;
+        }
+
+        /// <summary>クロスフェード中の遷移元の Expression id。クロスフェード中でなければ null。</summary>
+        public string FromExpressionId => _fading && _from != null ? _from.ExpressionId : null;
+
+        /// <summary>
+        /// 今の形を <paramref name="values"/> / <paramref name="coverage"/> に足す。遷移元の寄与には
+        /// <paramref name="fromScale"/>、遷移先の寄与には <paramref name="targetScale"/> を掛ける（抑止をそれぞれに効かせるため）。
+        /// 寄与が残らなければ false。
+        /// </summary>
+        public bool Accumulate(Span<float> values, Span<float> coverage, float fromScale, float targetScale)
+        {
+            float targetWeight = (_fading ? _progress : 1f) * targetScale;
+            float fromWeight = _fading ? (1f - _progress) * fromScale : 0f;
+            if (targetWeight <= 0f && fromWeight <= 0f)
+            {
+                return false;
+            }
 
             float[] toValues = _target.Values;
             float[] toPresence = _target.Presence;
-            for (int i = 0; i < _values.Length; i++)
+            int length = values.Length < toValues.Length ? values.Length : toValues.Length;
+            bool writeCoverage = coverage.Length >= length;
+            for (int i = 0; i < length; i++)
             {
-                _values[i] = _fromValues[i] + (toValues[i] - _fromValues[i]) * t;
-                _presence[i] = _fromPresence[i] + (toPresence[i] - _fromPresence[i]) * t;
+                float v = toValues[i] * targetWeight;
+                float p = toPresence[i] * targetWeight;
+                if (fromWeight > 0f)
+                {
+                    // 割り込まれた遷移の遷移元は、割り込み時点の混ざった形（_fromValues）を使う。
+                    v += _fromValues[i] * fromWeight;
+                    p += _fromPresence[i] * fromWeight;
+                }
+
+                values[i] += v;
+                if (writeCoverage)
+                {
+                    coverage[i] += p;
+                }
             }
+
+            return true;
         }
 
         /// <summary>まだ一度も <see cref="Advance"/> していなければ、今の状態に合わせる。</summary>

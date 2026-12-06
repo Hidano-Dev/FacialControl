@@ -292,37 +292,28 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
                 OverlayShapeSelector selector = rb.Selector;
 
-                // 抑止リスト (HID-531): 止められているぶんだけ弱める。
-                // 差し替え中（HID-544）は、Overlay 行の Expression と差し替え先のどちらを止める抑止も効かせる。
-                if (_suppression != null && _suppression.HasAny)
+                // 抑止リスト (HID-531): 止められているぶんだけ弱める。Overlay 行の Expression を止める抑止は全体に効く。
+                bool hasSuppression = _suppression != null && _suppression.HasAny;
+                if (hasSuppression)
                 {
-                    float factor = _suppression.GetFactor(rb.ExpressionId);
-                    if (selector != null)
-                    {
-                        float targetFactor = _suppression.GetFactor(selector.TargetExpressionId);
-                        if (targetFactor > factor) factor = targetFactor;
-                    }
-                    scalar *= 1f - factor;
+                    scalar *= 1f - _suppression.GetFactor(rb.ExpressionId);
                     if (scalar <= 0f) continue;
                 }
 
-                anyContribution = true;
                 if (selector != null)
                 {
+                    // 表情ごとの Overlay の差し替え（HID-544）: クロスフェードの遷移元と遷移先に、それぞれの抑止を効かせる。
                     selector.EnsureInitialized();
-                    float[] shapeValues = selector.Values;
-                    float[] shapePresence = selector.Presence;
-                    int shapeLength = shapeValues.Length < cache.Length ? shapeValues.Length : cache.Length;
-                    for (int k = 0; k < shapeLength; k++)
+                    float fromScale = scalar * SuppressionScale(hasSuppression, selector.FromExpressionId, rb.ExpressionId);
+                    float targetScale = scalar * SuppressionScale(hasSuppression, selector.TargetExpressionId, rb.ExpressionId);
+                    if (selector.Accumulate(cache, coverage, fromScale, targetScale))
                     {
-                        cache[k] += shapeValues[k] * scalar;
-                        if (_blendFromLower)
-                        {
-                            coverage[k] += shapePresence[k] * scalar;
-                        }
+                        anyContribution = true;
                     }
                     continue;
                 }
+
+                anyContribution = true;
 
                 var indices = rb.BlendShapeIndices;
                 var values = rb.BlendShapeValues;
@@ -352,6 +343,19 @@ namespace Hidano.FacialControl.Adapters.InputSources
             }
 
             return true;
+        }
+
+        // 差し替えの形 expressionId に効く抑止の残り (1 - factor)。Overlay 行の Expression 自身は呼び出し側で掛け済みなので 1。
+        private float SuppressionScale(bool hasSuppression, string expressionId, string overlayExpressionId)
+        {
+            if (!hasSuppression
+                || expressionId == null
+                || string.Equals(expressionId, overlayExpressionId, StringComparison.Ordinal))
+            {
+                return 1f;
+            }
+
+            return 1f - _suppression.GetFactor(expressionId);
         }
 
         /// <inheritdoc />

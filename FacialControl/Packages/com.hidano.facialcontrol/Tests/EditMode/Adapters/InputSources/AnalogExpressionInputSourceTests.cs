@@ -496,6 +496,41 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
         }
 
         [Test]
+        public void TryWriteValues_ReturningFromSuppressedReplacement_DoesNotLeakSuppressedShape()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting("smile_alt", 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+
+            active.Set("emotion", null);
+            sut.Tick(0.05f);
+
+            // 遷移元（抑止中の smile_alt）の寄与は止め、遷移先（既定の smile）だけを進行率ぶん出す。
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.25f, 0f }).Within(1e-5f));
+            Assert.That(Coverage(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.5f, 0f }).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryWriteValues_ReplacementSuppressed_WritesNothingWhileReplaced()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting("smile_alt", 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+
+            sut.Tick(0f);
+
+            Assert.That(sut.TryWriteValues(new float[BlendShapeNames.Length]), Is.False,
+                "差し替え先が抑止されていれば、差し替え中は何も出さない。");
+        }
+
+        [Test]
         public void TryWriteValues_AnalogMode_IgnoresOverlayOverrides()
         {
             var active = new FakeActiveExpressionProvider();
