@@ -127,6 +127,26 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
+        public void Blend_LowestLayerWithNullMaskAndCoverage_LerpsFromLowerOutput()
+        {
+            // mask が null でも、補間率があれば最低優先度のレイヤーも下の値から寄せる。
+            var layers = new[]
+            {
+                new LayerBlender.LayerInput(
+                    priority: 0,
+                    weight: 1f,
+                    blendShapeValues: new[] { 0f },
+                    contributeMask: null,
+                    blendCoverage: new[] { 0.25f }),
+            };
+            var output = new[] { 1f };
+
+            LayerBlender.Blend(layers, output);
+
+            Assert.That(output, Is.EqualTo(new[] { 0.75f }).Within(Tolerance));
+        }
+
+        [Test]
         public void Blend_WithCoverageAndLayerWeight_ScalesLerpByLayerWeight()
         {
             // out = 下 + (V − 下×a) × w = 1 + (0 − 0.5) × 0.5 = 0.75（lerp(1, 0, 0.5×0.5) と同じ）
