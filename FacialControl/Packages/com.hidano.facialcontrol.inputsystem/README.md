@@ -23,7 +23,7 @@
 |---|---|---|
 | `Normal` | Button | 表情の on/off。トリガモード `Hold`（押している間だけ ON、既定）/ `Toggle`（押すたび切替） |
 | `Analog` | Axis (float) | 押し込み量で Expression の重みを 0〜1 で駆動 |
-| `Overlay` | Axis (float) | 選んだ Expression に押し込み量を掛けて、重ね先レイヤー（`overlayTargetLayer`、既定 `overlay`）へ出す（例: RT で「まばたき」を重ねる）。`Analog` との違いは出力先のレイヤーだけで、レイヤー重みは変えない。Expression が空の行は警告を出して無効になる |
+| `Overlay` | Axis (float) | 重ね先レイヤー（`overlayTargetLayer`、既定 `overlay`）で、下のレイヤーまでの顔から選んだ Expression へ押し込み量の割合で寄せる（例: RT で「まばたき」を重ねる。押し込み 100% で Expression の形そのもの、Expression の値 0 のキーも 0 へ寄る）。合成は BlendShape ごとの補間率で行い、レイヤー重みは変えない。アクティブな表情に「Overlay の差し替え」（`overlayOverrides`）があれば、差し替え先の Expression で重ねる。Expression が空の行は警告を出して無効になる |
 | `Gaze` | Vector2 | 目線チャネルへ Vector2 を流す。左右別 Action も指定可能 |
 
 Value 型の Action を `Normal` に割り当てた場合は、値が 0 より大きい間 ON になる。

@@ -115,12 +115,17 @@ namespace Hidano.FacialControl.Rec.Domain.Models
         }
 
         public static RecEvent CreateBaselineValueProvider(ushort sourceIdIndex, bool isValid,
-            ushort valueCount, ushort maskByteCount)
+            ushort valueCount, ushort maskByteCount, bool hasCoverage = false)
         {
             RecValueProviderFlags flags = RecValueProviderFlags.HasMask | RecValueProviderFlags.HasValues;
             if (isValid)
             {
                 flags |= RecValueProviderFlags.IsValid;
+            }
+
+            if (hasCoverage)
+            {
+                flags |= RecValueProviderFlags.HasCoverage;
             }
 
             ValidateValueProvider(flags, valueCount, maskByteCount);
@@ -213,10 +218,17 @@ namespace Hidano.FacialControl.Rec.Domain.Models
 
         private static void ValidateValueProvider(RecValueProviderFlags flags, ushort valueCount, ushort maskByteCount)
         {
-            const RecValueProviderFlags supported = RecValueProviderFlags.IsValid | RecValueProviderFlags.HasMask | RecValueProviderFlags.HasValues;
+            const RecValueProviderFlags supported = RecValueProviderFlags.IsValid | RecValueProviderFlags.HasMask
+                | RecValueProviderFlags.HasValues | RecValueProviderFlags.HasCoverage;
             if ((flags & ~supported) != 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(flags));
+            }
+
+            if ((flags & RecValueProviderFlags.HasCoverage) != 0
+                && ((flags & RecValueProviderFlags.HasValues) == 0 || valueCount % 2 != 0))
+            {
+                throw new ArgumentException("HasCoverage requires HasValues and an even value count.", nameof(flags));
             }
 
             if ((flags & RecValueProviderFlags.HasValues) == 0 && valueCount != 0)

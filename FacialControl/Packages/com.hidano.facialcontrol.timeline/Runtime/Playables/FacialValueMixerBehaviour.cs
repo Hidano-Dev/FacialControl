@@ -266,7 +266,7 @@ namespace Hidano.FacialControl.Timeline.Playables
                 _mappedSink = _valueProviderSink;
             }
 
-            _valueProviderSink.PublishClip(clip.Axes, clip.Contributes, clip.Validity, _hostIndexMaps[clipIndex], clipTime);
+            _valueProviderSink.PublishClip(clip.Axes, clip.Contributes, clip.Validity, _hostIndexMaps[clipIndex], clipTime, clip.Coverages);
         }
 
         private void EnsureAxisBuffer(int axisCount)
@@ -335,7 +335,8 @@ namespace Hidano.FacialControl.Timeline.Playables
                 string[] blendShapeNames,
                 int[] blendShapeIndices,
                 AnimationCurve[] contributes,
-                AnimationCurve validity)
+                AnimationCurve validity,
+                AnimationCurve[] coverages = null)
             {
                 StartTime = startTime;
                 EndTime = endTime;
@@ -344,7 +345,11 @@ namespace Hidano.FacialControl.Timeline.Playables
                 BlendShapeIndices = blendShapeIndices ?? Array.Empty<int>();
                 Contributes = contributes ?? Array.Empty<AnimationCurve>();
                 Validity = validity;
+                Coverages = coverages ?? Array.Empty<AnimationCurve>();
             }
+
+            /// <summary>値提供型のみ。軸ごとの補間率カーブ（HID-544。空なら置き換え）。</summary>
+            public AnimationCurve[] Coverages { get; }
 
             public double StartTime { get; }
 

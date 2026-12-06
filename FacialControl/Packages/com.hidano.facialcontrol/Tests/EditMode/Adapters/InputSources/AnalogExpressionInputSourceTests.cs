@@ -380,6 +380,366 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
 
         #endregion
 
+        #region 下から寄せるモード (HID-544)
+
+        [Test]
+        public void ProvidesBlendCoverage_DefaultMode_IsFalse()
+        {
+            AnalogExpressionInputSource sut = Build();
+
+            Assert.That(sut.ProvidesBlendCoverage, Is.False, "Analog 行（置き換え）は補間率を出さない。");
+        }
+
+        [Test]
+        public void WriteBlendCoverage_BlendFromLower_WritesScalarOnExpressionBlendShapes()
+        {
+            AnalogExpressionInputSource sut = Build(
+                new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f), blendFromLower: true);
+
+            Assert.That(sut.ProvidesBlendCoverage, Is.True);
+            AssertOutput(sut, OriginalValue);
+            float[] coverage = new float[BlendShapeNames.Length];
+            sut.WriteBlendCoverage(coverage);
+
+            Assert.That(coverage, Is.EqualTo(new[] { OriginalValue, OriginalValue, 0f }).Within(1e-6f),
+                "Expression の BlendShape（値 0 のキーも含む）にトリガー値の補間率を書き、それ以外は 0。");
+        }
+
+        [Test]
+        public void WriteBlendCoverage_BlendFromLowerAndSuppressed_UsesSuppressedScalar()
+        {
+            AnalogExpressionInputSource sut = Build(
+                new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f), blendFromLower: true);
+            var suppression = CreateSuppression();
+            suppression.SetFactorForTesting(ExpressionId, 0.25f);
+            sut.SetExpressionSuppression(suppression);
+
+            AssertOutput(sut, OriginalValue * 0.75f);
+            float[] coverage = new float[BlendShapeNames.Length];
+            sut.WriteBlendCoverage(coverage);
+
+            Assert.That(coverage[0], Is.EqualTo(OriginalValue * 0.75f).Within(1e-6f));
+        }
+
+        #endregion
+
+        #region 表情ごとの Overlay の差し替え (HID-544)
+
+        // BlendShape: MouthSmile(0) / CheekPuff(1) / JawOpen(2)。
+        // smile = MouthSmile 1 / CheekPuff 0.5、smile_alt = JawOpen 1。
+        // jitome（emotion レイヤー、遷移 0.1 秒）がアクティブな間は smile を smile_alt に差し替える。
+
+        [Test]
+        public void TryWriteValues_TriggerExpressionActiveFromStart_UsesReplacementShape()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+
+            sut.Tick(0f);
+            float[] output = Write(sut);
+            float[] coverage = Coverage(sut);
+
+            Assert.That(output, Is.EqualTo(new[] { 0f, 0f, OriginalValue }).Within(1e-6f), "smile_alt の形 × 入力値。");
+            Assert.That(coverage, Is.EqualTo(new[] { 0f, 0f, OriginalValue }).Within(1e-6f),
+                "差し替え先の BlendShape にだけ補間率を付け、元の smile の BlendShape は下の値のまま。");
+        }
+
+        [Test]
+        public void TryWriteValues_TriggerExpressionBecomesActive_CrossfadesOverTriggerTransitionDuration()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            sut.Tick(0f);
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue, OriginalValue * 0.5f, 0f }).Within(1e-6f), "最初は既定の smile。");
+
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0.05f);
+
+            // jitome の遷移時間 0.1 秒の半分: smile と smile_alt を半分ずつ。
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.25f, OriginalValue * 0.5f }).Within(1e-5f));
+            Assert.That(Coverage(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.5f, OriginalValue * 0.5f }).Within(1e-5f));
+
+            sut.Tick(0.05f);
+            Assert.That(Write(sut), Is.EqualTo(new[] { 0f, 0f, OriginalValue }).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryWriteValues_TriggerExpressionEnds_CrossfadesBackToDefaultShape()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+
+            active.Set("emotion", null);
+            sut.Tick(0.1f);
+
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue, OriginalValue * 0.5f, 0f }).Within(1e-5f),
+                "差し替えを持つ表情が終われば、その表情の遷移時間で既定の形に戻る。");
+        }
+
+        [Test]
+        public void TryWriteValues_Replaced_SuppressionOfOverlayExpressionStillApplies()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting(ExpressionId, 1f);
+            sut.SetExpressionSuppression(suppression);
+
+            sut.Tick(0f);
+
+            Assert.That(sut.TryWriteValues(new float[BlendShapeNames.Length]), Is.False,
+                "Overlay 行の Expression（smile）を止める抑止は、差し替え中も効く。");
+        }
+
+        [Test]
+        public void TryWriteValues_ReturningFromSuppressedReplacement_DoesNotLeakSuppressedShape()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting("smile_alt", 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+
+            active.Set("emotion", null);
+            sut.Tick(0.05f);
+
+            // 遷移元（抑止中の smile_alt）の寄与は止め、遷移先（既定の smile）だけを進行率ぶん出す。
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.25f, 0f }).Within(1e-5f));
+            Assert.That(Coverage(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.5f, 0f }).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_CrossfadeInterrupted_KeepsEachShapeShare()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            sut.Tick(0f);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0.05f); // smile 0.5 / smile_alt 0.5
+
+            active.Set("emotion", null);
+            sut.Tick(0f); // 割り込んで既定へ戻り始めた直後
+
+            sut.TryGetExpressionWeight("smile_alt", out float alt);
+            sut.TryGetExpressionWeight(ExpressionId, out float smile);
+            Assert.That(alt, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f), "割り込みの瞬間に寄与率が跳ねない。");
+            Assert.That(smile, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryWriteValues_CrossfadeInterrupted_SuppressesRemainingReplacementShape()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting("smile_alt", 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+            active.Set("emotion", null);
+            sut.Tick(0.05f); // smile 0.5 / smile_alt 0.5
+
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f); // 割り込んで再び差し替え先へ向かい始めた直後
+
+            // 残っている smile_alt の寄与は抑止で止まり、smile の寄与だけが出る。
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.25f, 0f }).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryWriteValues_ReplacementSuppressed_WritesNothingWhileReplaced()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting("smile_alt", 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+
+            sut.Tick(0f);
+
+            Assert.That(sut.TryWriteValues(new float[BlendShapeNames.Length]), Is.False,
+                "差し替え先が抑止されていれば、差し替え中は何も出さない。");
+        }
+
+        [Test]
+        public void TryGetSuppressedExpressionWeight_ReplacementOriginSuppressed_ReturnsZeroForReplacement()
+        {
+            // Overlay の A（smile）を B（smile_alt）に差し替え中に A が止められたら、B の公開適用度（目線バイアス等）も 0。
+            // 抑止係数の計算に使う生の適用度（TryGetExpressionWeight）は変えない。
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting(ExpressionId, 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+
+            Assert.That(sut.TryGetSuppressedExpressionWeight("smile_alt", suppression, out float suppressed), Is.True);
+            Assert.That(suppressed, Is.EqualTo(0f).Within(1e-6f));
+            Assert.That(sut.TryGetExpressionWeight("smile_alt", out float raw), Is.True);
+            Assert.That(raw, Is.GreaterThan(0f), "生の適用度は抑止を差し引かない。");
+        }
+
+        [Test]
+        public void TryGetSuppressedExpressionWeight_OwnExpression_DoesNotApplyOwnSuppression()
+        {
+            // 自分自身の抑止は呼び出し側（LayerUseCase）が掛けるので、ここでは差し引かない（二重に掛けない）。
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting(ExpressionId, 0.5f);
+            sut.SetExpressionSuppression(suppression);
+            sut.Tick(0f);
+
+            Assert.That(sut.TryGetSuppressedExpressionWeight(ExpressionId, suppression, out float suppressed), Is.True);
+            sut.TryGetExpressionWeight(ExpressionId, out float raw);
+            Assert.That(suppressed, Is.EqualTo(raw).Within(1e-6f));
+        }
+
+        [Test]
+        public void TryWriteValues_AnalogMode_IgnoresOverlayOverrides()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile, blendFromLower: false);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+
+            sut.Tick(0f);
+
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue, OriginalValue * 0.5f, 0f }).Within(1e-6f),
+                "Overlay の差し替えは Overlay 行（下から寄せるモード）だけに効く。");
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_DuringCrossfade_SplitsWeightByCrossfadeProgress()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            sut.Tick(0f);
+
+            Assert.That(sut.TryGetExpressionWeight("smile_alt", out float altBefore), Is.True);
+            Assert.That(altBefore, Is.EqualTo(0f).Within(1e-6f), "差し替え前の差し替え先は 0。");
+            Assert.That(sut.TryGetExpressionWeight(ExpressionId, out float smileBefore), Is.True);
+            Assert.That(smileBefore, Is.EqualTo(OriginalValue).Within(1e-6f));
+
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0.05f);
+
+            // 目線バイアス等が形と同じ速さで動くよう、クロスフェードの進行率で分ける。
+            Assert.That(sut.TryGetExpressionWeight("smile_alt", out float altMid), Is.True);
+            Assert.That(altMid, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f));
+            Assert.That(sut.TryGetExpressionWeight(ExpressionId, out float smileMid), Is.True);
+            Assert.That(smileMid, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f));
+
+            sut.Tick(0.05f);
+            sut.TryGetExpressionWeight("smile_alt", out float altAfter);
+            Assert.That(altAfter, Is.EqualTo(OriginalValue).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_ReturningToDefault_ReplacementFadesOutGradually()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+
+            active.Set("emotion", null);
+            sut.Tick(0.05f);
+
+            sut.TryGetExpressionWeight("smile_alt", out float altMid);
+            Assert.That(altMid, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f),
+                "戻りの遷移中は、差し替え先の形が残っているぶんだけ適用度を残す。");
+        }
+
+        [Test]
+        public void ContributeMask_WithOverride_CoversDefaultAndReplacementBlendShapes()
+        {
+            AnalogExpressionInputSource sut = BuildWithOverride(new FakeActiveExpressionProvider(), out _);
+
+            Assert.That(SnapshotMask(sut), Is.EqualTo(new[] { true, true, true }));
+        }
+
+        private AnalogExpressionInputSource BuildWithOverride(
+            IActiveExpressionProvider active,
+            out FacialProfile profile,
+            bool blendFromLower = true)
+        {
+            var layers = new[]
+            {
+                new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                new LayerDefinition("overlay", 1, ExclusionMode.Blend),
+            };
+            var expressions = new[]
+            {
+                new Expression(ExpressionId, "Smile", "overlay",
+                    blendShapeValues: new[]
+                    {
+                        new BlendShapeMapping("MouthSmile", 1f),
+                        new BlendShapeMapping("CheekPuff", 0.5f),
+                    }),
+                new Expression("smile_alt", "SmileAlt", "overlay",
+                    blendShapeValues: new[] { new BlendShapeMapping("JawOpen", 1f) }),
+                new Expression("jitome", "Jitome", "emotion", 0.1f, TransitionCurve.Linear,
+                    new[] { new BlendShapeMapping("CheekPuff", 0.2f) },
+                    overlayOverrides: new[] { new OverlayOverride(ExpressionId, "smile_alt") }),
+            };
+            profile = new FacialProfile("1.0", layers, expressions);
+
+            var sources = new Dictionary<string, IAnalogInputSource>(StringComparer.Ordinal)
+            {
+                { SourceId, _original },
+            };
+
+            return new AnalogExpressionInputSource(
+                InputSourceId.Parse("overlay.overlay"),
+                BlendShapeNames.Length,
+                BlendShapeNames,
+                profile,
+                sources,
+                new[] { new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f) },
+                blendFromLower,
+                active);
+        }
+
+        private static float[] Write(AnalogExpressionInputSource sut)
+        {
+            var output = new float[BlendShapeNames.Length];
+            Assert.That(sut.TryWriteValues(output), Is.True);
+            return output;
+        }
+
+        private static float[] Coverage(AnalogExpressionInputSource sut)
+        {
+            var coverage = new float[BlendShapeNames.Length];
+            sut.WriteBlendCoverage(coverage);
+            return coverage;
+        }
+
+        /// <summary>レイヤーごとのアクティブな表情を外から決める <see cref="IActiveExpressionProvider"/> フェイク。</summary>
+        private sealed class FakeActiveExpressionProvider : IActiveExpressionProvider
+        {
+            private readonly Dictionary<string, Expression?> _byLayer = new Dictionary<string, Expression?>(StringComparer.Ordinal);
+
+            public void Set(string layer, Expression? expression)
+            {
+                _byLayer[layer] = expression;
+            }
+
+            public Expression? TryGetTopActiveExpression(string layerName)
+            {
+                return layerName != null && _byLayer.TryGetValue(layerName, out var e) ? e : null;
+            }
+        }
+
+        #endregion
+
         private AnalogExpressionInputSource Build(UnityEngine.AnimationCurve responseCurve)
         {
             return Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f, responseCurve));
@@ -390,7 +750,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
             return Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f));
         }
 
-        private AnalogExpressionInputSource Build(AnalogExpressionBinding binding)
+        private AnalogExpressionInputSource Build(AnalogExpressionBinding binding, bool blendFromLower = false)
         {
             var layers = new[] { new LayerDefinition("emotion", 0, ExclusionMode.LastWins) };
             var smile = new Expression(
@@ -416,7 +776,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
                 BlendShapeNames,
                 profile,
                 sources,
-                bindings);
+                bindings,
+                blendFromLower);
         }
 
         private static void AssertOutput(AnalogExpressionInputSource sut, float scalar)

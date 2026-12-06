@@ -133,6 +133,8 @@ namespace Hidano.FacialControl.Adapters.Json
                     expr.suppressedExpressions = new List<string>();
                 if (expr.phonemeOverrides == null)
                     expr.phonemeOverrides = new List<PhonemeOverrideDto>();
+                if (expr.overlayOverrides == null)
+                    expr.overlayOverrides = new List<OverlayOverrideDto>();
 
                 expr.snapshot = NormalizeExpressionSnapshotDto(expr.snapshot);
             }
@@ -719,6 +721,20 @@ namespace Hidano.FacialControl.Adapters.Json
             return result;
         }
 
+        private static OverlayOverride[] ConvertOverlayOverrides(List<OverlayOverrideDto> dtos)
+        {
+            if (dtos == null || dtos.Count == 0)
+                return null;
+
+            var result = new OverlayOverride[dtos.Count];
+            for (int i = 0; i < dtos.Count; i++)
+            {
+                var d = dtos[i];
+                result[i] = d == null ? default : new OverlayOverride(d.overlay, d.expression);
+            }
+            return result;
+        }
+
         private static BlendShapeSnapshot[] ConvertBlendShapeSnapshots(List<BlendShapeSnapshotDto> dtos)
         {
             if (dtos == null || dtos.Count == 0)
@@ -822,7 +838,8 @@ namespace Hidano.FacialControl.Adapters.Json
                     blendShapes,
                     phonemeOverrides,
                     overrideMask,
-                    d.suppressedExpressions?.ToArray());
+                    d.suppressedExpressions?.ToArray(),
+                    ConvertOverlayOverrides(d.overlayOverrides));
             }
             return expressions;
         }
@@ -988,6 +1005,7 @@ namespace Hidano.FacialControl.Adapters.Json
                 layerOverrideMask = new List<string>(),
                 suppressedExpressions = new List<string>(expr.SuppressedExpressionIds.ToArray()),
                 phonemeOverrides = BuildPhonemeOverrideDtoList(expr.PhonemeOverrides.Span),
+                overlayOverrides = BuildOverlayOverrideDtoList(expr.OverlayOverrides.Span),
                 snapshot = new ExpressionSnapshotDto
                 {
                     transitionDuration = expr.TransitionDuration,
@@ -1020,6 +1038,20 @@ namespace Hidano.FacialControl.Adapters.Json
                 list.Add(new PhonemeOverrideDto
                 {
                     phoneme = overrides[i].Phoneme,
+                    expression = overrides[i].ExpressionId,
+                });
+            }
+            return list;
+        }
+
+        private static List<OverlayOverrideDto> BuildOverlayOverrideDtoList(ReadOnlySpan<OverlayOverride> overrides)
+        {
+            var list = new List<OverlayOverrideDto>(overrides.Length);
+            for (int i = 0; i < overrides.Length; i++)
+            {
+                list.Add(new OverlayOverrideDto
+                {
+                    overlay = overrides[i].OverlayExpressionId,
                     expression = overrides[i].ExpressionId,
                 });
             }

@@ -513,6 +513,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 valueClip.BlendShapeIndices = trackInfo.RecordedIndices;
                 valueClip.Contributes = trackInfo.Contributes;
                 valueClip.Validity = trackInfo.Validity;
+                valueClip.Coverages = trackInfo.Coverages;
             }
         }
 

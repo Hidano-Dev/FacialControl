@@ -10,6 +10,8 @@
 
 ### Added
 
+- 値提供型レコード（kind 7 / 8）に flag `HasCoverage`（0x08）を追加した。下から寄せる入力源（core の `IBlendCoverageSource`。InputSystem の Overlay 行等）は、値の後ろに同じ並び（mask の set bit 順）の補間率を続けて記録し、value count は set bit 数 × 2 になる。録画開始時の基準も同じ形で捕捉し、再生中の `RecPlaybackValueProviderSource` は補間率も出して録画時と同じ合成にする（従来は補間率を落とし、再生時は置き換えの合成に戻っていた）。formatVersion は 1 のまま。補間率を持たない既存の `.fcrec` はそのまま読める。補間率を記録した `.fcrec` は、flag 0x08 を知らない以前の REC では読めない（HID-544）
+
 - 録画開始時に、目線ボーン（目線メニューのジョイント名 → Avatar の目線ボーンの順で解決したもの）の Animator のルートからの相対パスを IdDefine（id 種別 `GazeEyeBonePath` = 5、id index 0 = 左目 / 1 = 右目）として記録するようにした。`RecBaselineState.LeftEyeBonePath` / `RightEyeBonePath` で読める（`WithGazeEyeBonePaths` / 9 引数コンストラクタ。`WithBlendShapeNames` はパスを保つ）。timeline の REC Export はこのパスで目線ボーンを解決し、Body が Generic の書き出し環境でも目線を再現できる。formatVersion は 1 のまま。パスを持たない既存の `.fcrec` もそのまま読める（パスは null）。パスを記録した `.fcrec` は、id 種別 5 を知らない以前の REC では読めない（HID-192）
 
 - 録画開始時に、ホスト（FacialController）の BlendShape 名を IdDefine（id 種別 `BlendShape` = 4、id index = 値提供型の BlendShape index）として記録するようにした。`RecBaselineState.BlendShapeNames` で読める（`WithBlendShapeNames` / 7 引数コンストラクタ）。timeline の REC Export はこの名前で値提供型の BlendShape を保存する。名前がコントローラの BlendShape 数と 1 対 1 に対応しない（空白・重複を含む）ときは記録せず 1 回 Warning を出す。formatVersion は 1 のまま。名前を持たない既存の `.fcrec` もそのまま読める（名前は空）。名前を記録した `.fcrec` は、id 種別 4 を知らない以前の REC では読めない（HID-180）

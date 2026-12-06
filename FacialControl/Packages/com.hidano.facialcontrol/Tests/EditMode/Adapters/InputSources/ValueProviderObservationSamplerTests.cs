@@ -130,9 +130,65 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
             Assert.That(observer.Ids, Is.EqualTo(new[] { "oscA", "oscB" }));
         }
 
+        // ====================================================================
+        // 補間率（HID-544）: 下から寄せるソースは補間率も publish する
+        // ====================================================================
+
+        [Test]
+        public void Sample_CoverageSource_PublishesCoverage()
+        {
+            var bus = new FacialInputObservationBus();
+            var observer = new RecordingObserver();
+            bus.Subscribe(observer);
+            var sampler = new ValueProviderObservationSampler(bus);
+            var source = new FakeCoverageProvider("input-system:overlay.overlay", 2) { Coverage = new[] { 0f, 0.25f } };
+
+            sampler.OnSourceValuesObserved(0, 0, source, InputSourceId.Parse("input-system:overlay.overlay"), true,
+                new float[] { 0f, 0f });
+
+            Assert.That(observer.Coverages.Count, Is.EqualTo(1));
+            Assert.That(observer.Coverages[0], Is.EqualTo(new[] { 0f, 0.25f }));
+        }
+
+        [Test]
+        public void Sample_CoverageOnlyChange_PublishesAsValueChange()
+        {
+            // 値 0 のキーだけの Expression は、入力が変わっても値が 0 のまま補間率だけが変わる。
+            var bus = new FacialInputObservationBus();
+            var observer = new RecordingObserver();
+            bus.Subscribe(observer);
+            var sampler = new ValueProviderObservationSampler(bus);
+            var source = new FakeCoverageProvider("input-system:overlay.overlay", 1) { Coverage = new[] { 0.25f } };
+            var id = InputSourceId.Parse("input-system:overlay.overlay");
+
+            sampler.OnSourceValuesObserved(0, 0, source, id, true, new float[] { 0f });
+            source.Coverage = new[] { 0.5f };
+            sampler.OnSourceValuesObserved(0, 0, source, id, true, new float[] { 0f });
+
+            Assert.That(observer.Samples.Count, Is.EqualTo(2));
+            Assert.That(observer.Samples[1].ValuesChanged, Is.True);
+            Assert.That(observer.Coverages[1], Is.EqualTo(new[] { 0.5f }));
+        }
+
+        [Test]
+        public void Sample_NonCoverageSource_PublishesEmptyCoverage()
+        {
+            var bus = new FacialInputObservationBus();
+            var observer = new RecordingObserver();
+            bus.Subscribe(observer);
+            var sampler = new ValueProviderObservationSampler(bus);
+
+            sampler.OnSourceValuesObserved(0, 0, new FakeValueProvider("osc:face", 1), InputSourceId.Parse("osc:face"), true,
+                new float[] { 0.5f });
+
+            Assert.That(observer.Coverages[0], Is.Empty);
+        }
+
         private sealed class RecordingObserver : IFacialInputObserver
         {
             public List<ValueProviderSampleRecord> Samples { get; } = new List<ValueProviderSampleRecord>();
+
+            public List<float[]> Coverages { get; } = new List<float[]>();
 
             public List<string> Ids { get; } = new List<string>();
 
@@ -149,6 +205,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
                 Ids.Add(sourceId);
                 Samples.Add(new ValueProviderSampleRecord(
                     sample.IsValid, sample.ValidityChanged, sample.ValuesChanged, sample.MaskChanged));
+                Coverages.Add(sample.BlendCoverage.ToArray());
             }
         }
 
@@ -179,6 +236,27 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
             public BitArray Mask { get; }
             public override BitArray ContributeMask => Mask;
             public override bool TryWriteValues(Span<float> output) => false;
+        }
+
+        private sealed class FakeCoverageProvider : ValueProviderInputSourceBase, Hidano.FacialControl.Domain.Interfaces.IBlendCoverageSource
+        {
+            private readonly BitArray _mask;
+
+            public FakeCoverageProvider(string id, int count)
+                : base(InputSourceId.Parse(id), count)
+            {
+                _mask = new BitArray(count, true);
+            }
+
+            public float[] Coverage { get; set; }
+            public override BitArray ContributeMask => _mask;
+            public override bool TryWriteValues(Span<float> output) => false;
+            public bool ProvidesBlendCoverage => true;
+
+            public void WriteBlendCoverage(Span<float> coverage)
+            {
+                Coverage.AsSpan().CopyTo(coverage);
+            }
         }
     }
 }

@@ -86,6 +86,16 @@ namespace Hidano.FacialControl.Domain.Models
         public ReadOnlyMemory<string> SuppressedExpressionIds { get; }
 
         /// <summary>
+        /// この表情の間だけ、InputSystem の Overlay 行で重ねる Expression を別の Expression に差し替える対応表（HID-544）。
+        /// </summary>
+        /// <remarks>
+        /// 例: ジト目の表に <c>blink → blink_jitome</c> があれば、ジト目がそのレイヤーで一番上にアクティブな間、
+        /// Overlay 行の blink は blink_jitome の形で重ねる（重ねる強さは Overlay 行の入力値のまま）。
+        /// 空の値の要素は取り除き、同じ Overlay Expression が重なれば先の要素を使う。
+        /// </remarks>
+        public ReadOnlyMemory<OverlayOverride> OverlayOverrides { get; }
+
+        /// <summary>
         /// SnapshotId 参照型コンストラクタ。
         /// Bridge field（TransitionDuration / TransitionCurve / BlendShapeValues）は default 値で初期化される。
         /// </summary>
@@ -101,7 +111,8 @@ namespace Hidano.FacialControl.Domain.Models
             LayerOverrideMask overrideMask,
             string snapshotId,
             PhonemeOverride[] phonemeOverrides = null,
-            string[] suppressedExpressionIds = null)
+            string[] suppressedExpressionIds = null,
+            OverlayOverride[] overlayOverrides = null)
         {
             if (id == null)
                 throw new ArgumentNullException(nameof(id));
@@ -131,6 +142,7 @@ namespace Hidano.FacialControl.Domain.Models
             BlendShapeValues = Array.Empty<BlendShapeMapping>();
             PhonemeOverrides = CopyPhonemeOverrides(phonemeOverrides);
             SuppressedExpressionIds = CopySuppressedIds(suppressedExpressionIds);
+            OverlayOverrides = CopyOverlayOverrides(overlayOverrides);
         }
 
         /// <summary>
@@ -152,6 +164,7 @@ namespace Hidano.FacialControl.Domain.Models
         /// <param name="suppressedExpressionIds">
         /// この表情がアクティブな間に出力を止める Expression の id 配列（HID-531）。null の場合は空配列。
         /// </param>
+        /// <param name="overlayOverrides">Overlay で重ねる Expression の差し替え表（HID-544）。null の場合は空配列</param>
         public Expression(
             string id,
             string name,
@@ -161,7 +174,8 @@ namespace Hidano.FacialControl.Domain.Models
             BlendShapeMapping[] blendShapeValues = null,
             PhonemeOverride[] phonemeOverrides = null,
             LayerOverrideMask overrideMask = LayerOverrideMask.None,
-            string[] suppressedExpressionIds = null)
+            string[] suppressedExpressionIds = null,
+            OverlayOverride[] overlayOverrides = null)
         {
             if (id == null)
                 throw new ArgumentNullException(nameof(id));
@@ -197,6 +211,76 @@ namespace Hidano.FacialControl.Domain.Models
 
             PhonemeOverrides = CopyPhonemeOverrides(phonemeOverrides);
             SuppressedExpressionIds = CopySuppressedIds(suppressedExpressionIds);
+            OverlayOverrides = CopyOverlayOverrides(overlayOverrides);
+        }
+
+        // どちらかの id が空の要素と、同じ Overlay Expression の 2 件目以降を取り除いてコピーする。
+        private static ReadOnlyMemory<OverlayOverride> CopyOverlayOverrides(OverlayOverride[] source)
+        {
+            if (source == null || source.Length == 0)
+            {
+                return Array.Empty<OverlayOverride>();
+            }
+
+            var buffer = new OverlayOverride[source.Length];
+            int count = 0;
+            for (int i = 0; i < source.Length; i++)
+            {
+                var entry = source[i];
+                if (string.IsNullOrWhiteSpace(entry.OverlayExpressionId) || string.IsNullOrWhiteSpace(entry.ExpressionId))
+                {
+                    continue;
+                }
+
+                bool duplicate = false;
+                for (int j = 0; j < count; j++)
+                {
+                    if (string.Equals(buffer[j].OverlayExpressionId, entry.OverlayExpressionId, StringComparison.Ordinal))
+                    {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate)
+                {
+                    buffer[count++] = entry;
+                }
+            }
+
+            if (count == 0)
+            {
+                return Array.Empty<OverlayOverride>();
+            }
+            if (count != buffer.Length)
+            {
+                Array.Resize(ref buffer, count);
+            }
+            return buffer;
+        }
+
+        /// <summary>
+        /// Overlay で重ねる Expression <paramref name="overlayExpressionId"/> の差し替え先 Expression id を探す（Ordinal 比較）。
+        /// </summary>
+        /// <param name="overlayExpressionId">Overlay で重ねる Expression の id。null / 空文字なら false。</param>
+        /// <param name="expressionId">見つかった差し替え先の id。見つからなければ null。</param>
+        public bool TryGetOverlayOverride(string overlayExpressionId, out string expressionId)
+        {
+            expressionId = null;
+            if (string.IsNullOrEmpty(overlayExpressionId))
+            {
+                return false;
+            }
+
+            var span = OverlayOverrides.Span;
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (string.Equals(span[i].OverlayExpressionId, overlayExpressionId, StringComparison.Ordinal))
+                {
+                    expressionId = span[i].ExpressionId;
+                    return true;
+                }
+            }
+            return false;
         }
 
         // 音素か Expression id が空の要素と、同じ音素の 2 件目以降を取り除いてコピーする。

@@ -36,9 +36,16 @@ namespace Hidano.FacialControl.Domain.Services
             public ReadOnlyMemory<float> BlendShapeValues { get; }
 
             /// <summary>
-            /// 繝ｬ繧､繝､繝ｼ縺・荳頑嶌縺阪☆繧・BlendShape index 髮・粋縲ら怐逡･譎ゅ・蜈ｨ index 繧貢献蟇ｾ雎｡縺ｨ縺吶ｋ縲・
+            /// レイヤーが上書きする BlendShape index 集合。null のときは全 index を対象とする。
             /// </summary>
             public BitArray ContributeMask { get; }
+
+            /// <summary>
+            /// BlendShape ごとの補間率（0..1。HID-544）。空なら全 index が補間率 1（置き換え）。
+            /// 補間率 <c>a</c> の index は <c>下 + (値 − 下 × a) × weight</c> で合成する
+            /// （値は「目標値 × a」で渡す。<see cref="Hidano.FacialControl.Domain.Interfaces.IBlendCoverageSource"/>）。
+            /// </summary>
+            public ReadOnlyMemory<float> BlendCoverage { get; }
 
             public LayerInput(int priority, float weight, float[] blendShapeValues)
                 : this(priority, weight, blendShapeValues, contributeMask: null)
@@ -46,11 +53,22 @@ namespace Hidano.FacialControl.Domain.Services
             }
 
             public LayerInput(int priority, float weight, float[] blendShapeValues, BitArray contributeMask)
+                : this(priority, weight, blendShapeValues, contributeMask, blendCoverage: null)
+            {
+            }
+
+            public LayerInput(
+                int priority,
+                float weight,
+                float[] blendShapeValues,
+                BitArray contributeMask,
+                float[] blendCoverage)
             {
                 Priority = priority;
                 Weight = weight;
                 BlendShapeValues = blendShapeValues ?? Array.Empty<float>();
                 ContributeMask = contributeMask;
+                BlendCoverage = blendCoverage ?? Array.Empty<float>();
             }
         }
 
@@ -91,15 +109,16 @@ namespace Hidano.FacialControl.Domain.Services
             // 安定ソート: 同一優先度では元の入力順を維持（挿入ソートなので自然に安定）
 
             // 最低優先度のレイヤーで初期化。
-            // mask=null の場合は output 全体を上書きし、mask non-null の場合は mask=true index のみ更新する。
-            // mask=false index は呼出側 output の前値（= BaseExpression の値や前フレーム値）を保持する。
+            // mask=null かつ補間率なしの場合は output 全体を上書きし、それ以外は BlendOver で mask=true index
+            // （mask=null なら全 index）を下の値から重ねる。mask=false index は呼出側 output の前値
+            // （= BaseExpression の値や前フレーム値）を保持する。
             int firstIdx = indices[0];
             float firstWeight = Clamp01(layers[firstIdx].Weight);
             var firstValues = layers[firstIdx].BlendShapeValues.Span;
             var firstMask = layers[firstIdx].ContributeMask;
             int blendLength = Math.Min(output.Length, firstValues.Length);
 
-            if (firstMask == null)
+            if (firstMask == null && layers[firstIdx].BlendCoverage.Length == 0)
             {
                 for (int i = 0; i < blendLength; i++)
                 {
@@ -108,34 +127,43 @@ namespace Hidano.FacialControl.Domain.Services
             }
             else
             {
-                for (int i = 0; i < blendLength; i++)
-                {
-                    if (firstMask[i])
-                    {
-                        output[i] = Clamp01(output[i] + (firstValues[i] - output[i]) * firstWeight);
-                    }
-                }
+                BlendOver(output, firstValues, firstMask, layers[firstIdx].BlendCoverage.Span, firstWeight);
             }
 
             // 残りのレイヤーを優先度順に上書きブレンド
             for (int layerIdx = 1; layerIdx < indices.Length; layerIdx++)
             {
                 int idx = indices[layerIdx];
-                float weight = Clamp01(layers[idx].Weight);
-                var values = layers[idx].BlendShapeValues.Span;
-                var mask = layers[idx].ContributeMask;
-                int len = Math.Min(output.Length, values.Length);
+                BlendOver(
+                    output,
+                    layers[idx].BlendShapeValues.Span,
+                    layers[idx].ContributeMask,
+                    layers[idx].BlendCoverage.Span,
+                    Clamp01(layers[idx].Weight));
+            }
+        }
 
-                for (int i = 0; i < len; i++)
+        // 1 レイヤーを output に重ねる。mask が null なら全 index が対象。
+        // 補間率が無い index は lerp(下, 値, weight)、補間率 a の index は 下 + (値 − 下 × a) × weight（HID-544）。
+        private static void BlendOver(
+            Span<float> output,
+            ReadOnlySpan<float> values,
+            BitArray mask,
+            ReadOnlySpan<float> coverage,
+            float weight)
+        {
+            int len = Math.Min(output.Length, values.Length);
+            bool hasCoverage = coverage.Length > 0;
+            for (int i = 0; i < len; i++)
+            {
+                if (mask != null && !mask[i])
                 {
-                    if (mask != null && !mask[i])
-                    {
-                        continue;
-                    }
-
-                    // 線形補間: output[i] = lerp(output[i], values[i], weight)
-                    output[i] = Clamp01(output[i] + (values[i] - output[i]) * weight);
+                    continue;
                 }
+
+                float lower = output[i];
+                float covered = hasCoverage && i < coverage.Length ? lower * coverage[i] : lower;
+                output[i] = Clamp01(lower + (values[i] - covered) * weight);
             }
         }
 

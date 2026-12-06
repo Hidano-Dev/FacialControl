@@ -46,6 +46,12 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
         public List<PhonemeOverrideDto> phonemeOverrides;
 
         /// <summary>
+        /// この表情の間だけ、Overlay で重ねる Expression を差し替える対応表（HID-544）。
+        /// 欠落時はパーサが空配列に正規化する。
+        /// </summary>
+        public List<OverlayOverrideDto> overlayOverrides;
+
+        /// <summary>
         /// AnimationClip サンプリング結果の snapshot。
         /// 欠落時はパーサが空 snapshot（デフォルト値 + 空配列）に正規化する。
         /// </summary>

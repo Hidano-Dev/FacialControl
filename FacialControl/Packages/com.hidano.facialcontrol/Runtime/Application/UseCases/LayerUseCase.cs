@@ -561,7 +561,8 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <returns>どれかの入力源が <paramref name="expressionId"/> を扱うなら true。</returns>
         public bool TryGetExpressionWeight(string expressionId, out float weight)
         {
-            bool found = TryGetRawExpressionWeight(expressionId, out weight);
+            // Overlay の差し替え先（HID-544）は、差し替え元に掛かる抑止も入力源の側で差し引いた値を読む。
+            bool found = TryGetSourceExpressionWeight(expressionId, _expressionSuppression, out weight);
             if (found && _expressionSuppression != null)
             {
                 weight *= 1f - _expressionSuppression.GetFactor(expressionId);
@@ -633,6 +634,12 @@ namespace Hidano.FacialControl.Application.UseCases
 
         private bool TryGetRawExpressionWeight(string expressionId, out float weight)
         {
+            return TryGetSourceExpressionWeight(expressionId, null, out weight);
+        }
+
+        // suppression が null なら生の適用度。null でなければ、差し替え元の抑止を差し引ける入力源はその値を返す。
+        private bool TryGetSourceExpressionWeight(string expressionId, ExpressionSuppressionState suppression, out float weight)
+        {
             weight = 0f;
             if (string.IsNullOrEmpty(expressionId) || _registry == null)
             {
@@ -645,8 +652,17 @@ namespace Hidano.FacialControl.Application.UseCases
                 int sourceCount = _registry.GetSourceCountForLayer(l);
                 for (int s = 0; s < sourceCount; s++)
                 {
-                    if (!(_registry.GetSource(l, s) is IExpressionWeightSource weightSource)
-                        || !weightSource.TryGetExpressionWeight(expressionId, out float sourceWeight))
+                    IInputSource source = _registry.GetSource(l, s);
+                    float sourceWeight;
+                    if (suppression != null && source is ISuppressionAwareExpressionWeightSource suppressionAware)
+                    {
+                        if (!suppressionAware.TryGetSuppressedExpressionWeight(expressionId, suppression, out sourceWeight))
+                        {
+                            continue;
+                        }
+                    }
+                    else if (!(source is IExpressionWeightSource weightSource)
+                        || !weightSource.TryGetExpressionWeight(expressionId, out sourceWeight))
                     {
                         continue;
                     }

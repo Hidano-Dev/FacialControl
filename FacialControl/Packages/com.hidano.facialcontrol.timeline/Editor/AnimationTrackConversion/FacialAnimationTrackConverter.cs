@@ -503,6 +503,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion
                             AddStairKeyTimes(times, clip.start, valueClip.Axes);
                             AddStairKeyTimes(times, clip.start, valueClip.Contributes);
                             AddStairKeyTimes(times, clip.start, valueClip.Validity);
+                            AddStairKeyTimes(times, clip.start, valueClip.Coverages);
                             break;
                         case FacialLayerWeightClip weightClip:
                             AddStairKeyTimes(times, clip.start, weightClip.Weight);

@@ -7,16 +7,23 @@ using Hidano.FacialControl.Domain.Services;
 namespace Hidano.FacialControl.Rec.Adapters.Playback
 {
     /// <summary>REC 再生中に値提供型として振る舞う注入ソース。</summary>
-    public sealed class RecPlaybackValueProviderSource : ValueProviderInputSourceBase, IInjectedInputSource
+    /// <remarks>
+    /// 下から寄せるソース（HID-544）の記録は、値の後ろに同じ並びの補間率を持つ。再生でもその補間率を
+    /// <see cref="IBlendCoverageSource"/> として出し、録画時と同じ合成にする。
+    /// </remarks>
+    public sealed class RecPlaybackValueProviderSource : ValueProviderInputSourceBase, IInjectedInputSource, IBlendCoverageSource
     {
         private readonly float[] _values;
+        private readonly float[] _coverage;
         private readonly BitArray _contributeMask;
         private bool _isValid;
+        private bool _hasCoverage;
 
         public RecPlaybackValueProviderSource(string id, int blendShapeCount, IInputSource replacedSource)
             : base(InputSourceId.Parse(id), blendShapeCount)
         {
             _values = new float[blendShapeCount];
+            _coverage = new float[blendShapeCount];
             _contributeMask = new BitArray(blendShapeCount, false);
             ReplacedSource = replacedSource;
         }
@@ -27,12 +34,34 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
 
         public bool IsValid => _isValid;
 
+        /// <inheritdoc />
+        public bool ProvidesBlendCoverage => _hasCoverage;
+
+        /// <inheritdoc />
+        public void WriteBlendCoverage(Span<float> coverage)
+        {
+            if (!_hasCoverage)
+            {
+                return;
+            }
+
+            int count = Math.Min(coverage.Length, BlendShapeCount);
+            for (int index = 0; index < count; index++)
+            {
+                if (_contributeMask[index])
+                {
+                    coverage[index] = _coverage[index];
+                }
+            }
+        }
+
         /// <summary>
         /// 記録済みの疎な状態を差分として適用する。記録は変化した成分だけを載せる差分形式なので、
         /// 空の <paramref name="maskBytes"/> は「mask は従来のまま」、空の <paramref name="values"/> は
         /// 「値は従来のまま」を意味し、有効性だけの更新では両方を保持する。
         /// mask を載せるイベントは set-bit 数ぶんの値を伴う必要があり、値だけのイベントは現在の mask の
-        /// set-bit 数と一致しなければ拒否して状態を変えない。
+        /// set-bit 数と一致しなければ拒否して状態を変えない。値が set-bit 数の 2 倍なら、後半を補間率として読む
+        /// （HID-544。値を載せるたびに補間率の有無も更新する）。
         /// </summary>
         public bool ApplyState(bool isValid, ReadOnlySpan<byte> maskBytes, ReadOnlySpan<float> values)
         {
@@ -45,7 +74,8 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
 
             int valueCount = hasMask ? CountSetBits(maskBytes) : CountSetBits(_contributeMask);
             bool hasValues = values.Length != 0;
-            if ((hasMask || hasValues) && values.Length != valueCount)
+            bool withCoverage = hasValues && valueCount > 0 && values.Length == valueCount * 2;
+            if ((hasMask || hasValues) && values.Length != valueCount && !withCoverage)
             {
                 return false;
             }
@@ -53,10 +83,16 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
             if (hasMask)
             {
                 _values.AsSpan().Clear();
+                _coverage.AsSpan().Clear();
                 for (int index = 0; index < BlendShapeCount; index++)
                 {
                     _contributeMask[index] = (maskBytes[index >> 3] & (1 << (index & 7))) != 0;
                 }
+            }
+
+            if (hasMask || hasValues)
+            {
+                _hasCoverage = withCoverage;
             }
 
             if (hasValues)
@@ -66,7 +102,13 @@ namespace Hidano.FacialControl.Rec.Adapters.Playback
                 {
                     if (_contributeMask[index])
                     {
-                        _values[index] = values[valueIndex++];
+                        _values[index] = values[valueIndex];
+                        if (withCoverage)
+                        {
+                            _coverage[index] = values[valueCount + valueIndex];
+                        }
+
+                        valueIndex++;
                     }
                 }
             }

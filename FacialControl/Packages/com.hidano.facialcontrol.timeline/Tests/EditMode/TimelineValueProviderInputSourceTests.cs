@@ -95,6 +95,32 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void PublishClip_WithCoverages_ProvidesCoverageAtMappedHostIndex()
+        {
+            // REC から取り込んだ下から寄せるソース（HID-544）は、補間率も REC 再生と同じく出す。
+            var sink = CreateSink();
+            float[] coverage = { 9f, 9f, 9f, 9f };
+
+            sink.PublishClip(
+                new[] { Constant(0.1f), Constant(0.2f) }, null, null, new[] { 1, 3 }, 0f,
+                new[] { Constant(0.25f), null });
+            sink.WriteBlendCoverage(coverage);
+
+            Assert.That(sink.ProvidesBlendCoverage, Is.True);
+            Assert.That(coverage, Is.EqualTo(new[] { 9f, 0.25f, 9f, 1f }), "軸カーブが無い軸は補間率 1");
+        }
+
+        [Test]
+        public void PublishClip_WithoutCoverages_DoesNotProvideCoverage()
+        {
+            var sink = CreateSink();
+
+            sink.PublishClip(new[] { Constant(0.5f) }, null, null, new[] { 0 }, 0f);
+
+            Assert.That(sink.ProvidesBlendCoverage, Is.False);
+        }
+
+        [Test]
         public void Invalidate_StopsWriting()
         {
             var sink = CreateSink();

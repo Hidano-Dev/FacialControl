@@ -234,6 +234,111 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
                 "Aggregate 呼出しごとに Tick が 1 回呼ばれること");
         }
 
+        // --- 補間率（BlendCoverage。HID-544） ---
+
+        /// <summary>
+        /// 値と BlendShape ごとの補間率を出す <see cref="IBlendCoverageSource"/> フェイク。
+        /// </summary>
+        private sealed class CoverageSource : IInputSource, IBlendCoverageSource
+        {
+            private readonly float[] _values;
+            private readonly float[] _coverage;
+
+            public CoverageSource(string id, float[] values, float[] coverage, BitArray mask)
+            {
+                Id = id;
+                BlendShapeCount = values.Length;
+                ContributeMask = mask;
+                _values = values;
+                _coverage = coverage;
+            }
+
+            public string Id { get; }
+            public InputSourceType Type => InputSourceType.ValueProvider;
+            public int BlendShapeCount { get; }
+            public BitArray ContributeMask { get; }
+
+            public void Tick(float deltaTime)
+            {
+            }
+
+            public bool TryWriteValues(Span<float> output)
+            {
+                _values.AsSpan().CopyTo(output);
+                return true;
+            }
+
+            public bool ProvidesBlendCoverage => true;
+
+            public void WriteBlendCoverage(Span<float> coverage)
+            {
+                _coverage.AsSpan().CopyTo(coverage);
+            }
+        }
+
+        [Test]
+        public void Aggregate_NoCoverageSource_LeavesBlendCoverageEmpty()
+        {
+            const int blendShapeCount = 2;
+            var profile = BuildProfile(layerCount: 1);
+            var s0 = new FixedValueSource("s0", blendShapeCount, value: 0.5f);
+            var bindings = new List<(int, int, IInputSource)> { (0, 0, s0) };
+
+            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
+            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
+            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
+
+            Assert.IsTrue(outputPerLayer[0].BlendCoverage.IsEmpty,
+                "補間率を出す入力源が無いレイヤーは補間率を持たない（従来どおり置き換え）");
+        }
+
+        [Test]
+        public void Aggregate_CoverageSource_PassesCoverageToLayerInput()
+        {
+            const int blendShapeCount = 2;
+            var profile = BuildProfile(layerCount: 1);
+            var source = new CoverageSource(
+                "overlay",
+                values: new[] { 0f, 0.3f },
+                coverage: new[] { 0.3f, 0.3f },
+                mask: ContributeMaskTestHelper.AllSetContributeMask(blendShapeCount));
+            var bindings = new List<(int, int, IInputSource)> { (0, 0, source) };
+
+            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
+            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
+            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
+
+            Assert.That(outputPerLayer[0].BlendCoverage.ToArray(), Is.EqualTo(new[] { 0.3f, 0.3f }).Within(1e-6f));
+            Assert.That(outputPerLayer[0].BlendShapeValues.ToArray(), Is.EqualTo(new[] { 0f, 0.3f }).Within(1e-6f));
+        }
+
+        [Test]
+        public void Aggregate_CoverageAndNormalSourcesInOneLayer_NormalSourceCoversItsMaskFully()
+        {
+            // 補間率を出さない入力源は、自分の mask の BlendShape を補間率 1 で置き換える（従来の挙動）。
+            // 補間率は足してから 1 に収める: index0 = 0.3 + 1 → 1、index1 = 0.3。
+            const int blendShapeCount = 2;
+            var profile = BuildProfile(layerCount: 1);
+            var overlay = new CoverageSource(
+                "overlay",
+                values: new[] { 0.3f, 0.3f },
+                coverage: new[] { 0.3f, 0.3f },
+                mask: ContributeMaskTestHelper.AllSetContributeMask(blendShapeCount));
+            var normal = new FixedValueSource("normal", blendShapeCount, value: 0.5f);
+            normal.ContributeMask.SetAll(false);
+            normal.ContributeMask[0] = true;
+            var bindings = new List<(int, int, IInputSource)> { (0, 0, overlay), (0, 1, normal) };
+
+            using var registry = new LayerInputSourceRegistry(profile, blendShapeCount, bindings);
+            var aggregator = new LayerInputSourceAggregator(registry, blendShapeCount);
+            Span<LayerBlender.LayerInput> outputPerLayer = new LayerBlender.LayerInput[1];
+            aggregator.Aggregate(deltaTime: 0f, outputPerLayer);
+
+            Assert.That(outputPerLayer[0].BlendCoverage.ToArray(), Is.EqualTo(new[] { 1f, 0.3f }).Within(1e-6f));
+        }
+
         /// <summary>
         /// 書込長を制限できる <see cref="IInputSource"/> フェイク。
         /// <c>writeLength</c> で指定した先頭 N インデックスにのみ値を書込む。

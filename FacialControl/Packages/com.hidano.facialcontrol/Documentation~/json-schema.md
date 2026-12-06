@@ -48,6 +48,7 @@
 | `layerOverrideMask` | string[] | この表情がアクティブな間に抑制するレイヤー名 |
 | `suppressedExpressions` | string[] | この表情がアクティブな間、出力を止める Expression の id（任意） |
 | `phonemeOverrides` | PhonemeOverride[] | この表情がそのレイヤーで一番上にアクティブな間、リップシンクの音素の口形を差し替える（任意） |
+| `overlayOverrides` | OverlayOverride[] | この表情がそのレイヤーで一番上にアクティブな間、InputSystem の Overlay 行で重ねる Expression を差し替える（任意） |
 | `snapshot` | ExpressionSnapshot | BlendShape / ボーン値と遷移設定 |
 
 ### PhonemeOverride
@@ -56,6 +57,15 @@
 |---|---|---|
 | `phoneme` | string | uLipSync の音素 id（`A` / `I` 等。大文字小文字は区別しない） |
 | `expression` | string | 差し替え先の口形 Expression の id |
+
+### OverlayOverride
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `overlay` | string | Overlay 行で重ねる Expression の id（差し替え元） |
+| `expression` | string | 差し替え先の Expression の id |
+
+形の切り替えは、差し替えを持つ表情の遷移時間で線形にクロスフェードする（差し替えに入るときは入る表情の、既定に戻るときは抜けた表情の遷移時間）。重ねる強さは Overlay 行の入力値のまま。どちらかが空の要素は読み捨て、同じ `overlay` が重なれば先の要素を使う。
 
 ### Snapshot（`baseExpression` / `expressions[].snapshot` 共通）
 

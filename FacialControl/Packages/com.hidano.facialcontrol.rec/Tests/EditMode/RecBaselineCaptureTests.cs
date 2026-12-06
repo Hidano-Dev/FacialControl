@@ -57,6 +57,30 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void Capture_CoverageSource_AppendsCoverageAndPlaybackRestoresIt()
+        {
+            // 下から寄せるソース（HID-544）は、基準でも値の後ろに補間率を続ける。再生ソースはそれを補間率として戻す。
+            var registry = new InputSourceRegistry();
+            var mask = new BitArray(4);
+            mask[1] = true;
+            mask[2] = true;
+            registry.Register(AdapterSlug.Parse("input-system"), "overlay",
+                new CoverageValueProvider("input-system:overlay", mask, new[] { 0f, 0.1f, 0.2f, 0f }, new[] { 0f, 0.25f, 0.5f, 0f }));
+
+            RecBaselineState baseline = RecBaselineCapture.Capture(registry, null, 4);
+            baseline.TryGetValueProviderEntry("input-system:overlay", out RecBaselineState.ValueProviderEntry entry);
+
+            Assert.That(entry.Values, Is.EqualTo(new[] { 0.1f, 0.2f, 0.25f, 0.5f }));
+            Assert.That(entry.HasCoverage, Is.True);
+
+            var playback = new RecPlaybackValueProviderSource("input-system:overlay", 4, null);
+            Assert.That(playback.ApplyState(entry.IsValid, new List<byte>(entry.MaskBytes).ToArray(), new List<float>(entry.Values).ToArray()), Is.True);
+            Span<float> coverage = stackalloc float[4];
+            playback.WriteBlendCoverage(coverage);
+            Assert.That(coverage.ToArray(), Is.EqualTo(new[] { 0f, 0.25f, 0.5f, 0f }));
+        }
+
+        [Test]
         public void Capture_ValueProviderWithMismatchedBlendShapeCount_IsSkippedWithWarning()
         {
             var registry = new InputSourceRegistry();
@@ -127,6 +151,36 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             public bool TrySetBaselineLayerWeight(string layerName, float weight) => true;
             public bool TryInjectLayerWeight(string layerName, float weight) => true;
             public void CollectLayerWeights(List<LayerWeightEntry> buffer) => buffer.AddRange(LayerWeights);
+        }
+
+        private sealed class CoverageValueProvider : ValueProviderInputSourceBase, IBlendCoverageSource
+        {
+            private readonly BitArray _mask;
+            private readonly float[] _values;
+            private readonly float[] _coverage;
+
+            public CoverageValueProvider(string id, BitArray mask, float[] values, float[] coverage)
+                : base(InputSourceId.Parse(id), values.Length)
+            {
+                _mask = mask;
+                _values = values;
+                _coverage = coverage;
+            }
+
+            public override BitArray ContributeMask => _mask;
+
+            public bool ProvidesBlendCoverage => true;
+
+            public override bool TryWriteValues(Span<float> output)
+            {
+                _values.AsSpan().CopyTo(output);
+                return true;
+            }
+
+            public void WriteBlendCoverage(Span<float> coverage)
+            {
+                _coverage.AsSpan().CopyTo(coverage);
+            }
         }
 
         private sealed class SparseValueProvider : ValueProviderInputSourceBase

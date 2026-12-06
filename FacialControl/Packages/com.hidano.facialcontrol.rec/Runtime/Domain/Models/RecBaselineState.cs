@@ -294,6 +294,10 @@ namespace Hidano.FacialControl.Rec.Domain.Models
 
             public IReadOnlyList<byte> MaskBytes => _maskBytes ?? Array.Empty<byte>();
 
+            /// <summary>値の後ろに補間率が続いているか（HID-544。<see cref="Services.RecValueProviderPayload"/>）。</summary>
+            public bool HasCoverage => Services.RecValueProviderPayload.HasCoverage(
+                Services.RecValueProviderPayload.CountSetBits(MaskBytes), Values.Count);
+
             public IReadOnlyList<float> Values => _values ?? Array.Empty<float>();
         }
 

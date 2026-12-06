@@ -284,6 +284,7 @@ namespace Hidano.FacialControl.Editor.AutoExport
                         layerOverrideMask = resolvedMask,
                         suppressedExpressions = CopyStringList(src.suppressedExpressions),
                         phonemeOverrides = BuildPhonemeOverrideDtoList(src.phonemeOverrides),
+                        overlayOverrides = BuildOverlayOverrideDtoList(src.overlayOverrides),
                         snapshot = src.cachedSnapshot ?? CreateDefaultSnapshotDto(),
                     };
 
@@ -329,6 +330,36 @@ namespace Hidano.FacialControl.Editor.AutoExport
                 list.Add(new PhonemeOverrideDto
                 {
                     phoneme = entry.phoneme,
+                    expression = entry.expressionId,
+                });
+            }
+
+            return list;
+        }
+
+        // 空の要素は書き出さない（HID-544）。
+        private static List<OverlayOverrideDto> BuildOverlayOverrideDtoList(
+            IReadOnlyList<OverlayOverrideSerializable> source)
+        {
+            var list = new List<OverlayOverrideDto>(source != null ? source.Count : 0);
+            if (source == null)
+            {
+                return list;
+            }
+
+            for (int i = 0; i < source.Count; i++)
+            {
+                var entry = source[i];
+                if (entry == null
+                    || string.IsNullOrWhiteSpace(entry.overlayExpressionId)
+                    || string.IsNullOrWhiteSpace(entry.expressionId))
+                {
+                    continue;
+                }
+
+                list.Add(new OverlayOverrideDto
+                {
+                    overlay = entry.overlayExpressionId,
                     expression = entry.expressionId,
                 });
             }

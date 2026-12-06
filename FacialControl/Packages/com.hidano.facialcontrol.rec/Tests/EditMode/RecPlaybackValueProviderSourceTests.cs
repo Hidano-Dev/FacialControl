@@ -26,6 +26,45 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void ApplyState_ValuesWithCoverage_ProvidesCoverageInMaskOrder()
+        {
+            // 値が set-bit 数の 2 倍なら後半は補間率（HID-544）。再生でも下から寄せる合成にする。
+            var source = new RecPlaybackValueProviderSource("input-system:overlay.overlay", 4, null);
+
+            Assert.That(source.ApplyState(true, new byte[] { 0x0A }, new[] { 0.1f, 0.2f, 0.25f, 0.5f }), Is.True);
+
+            Span<float> output = stackalloc float[4];
+            Assert.That(source.TryWriteValues(output), Is.True);
+            Assert.That(output.ToArray(), Is.EqualTo(new[] { 0f, 0.1f, 0f, 0.2f }));
+            Assert.That(source.ProvidesBlendCoverage, Is.True);
+            Span<float> coverage = stackalloc float[4];
+            source.WriteBlendCoverage(coverage);
+            Assert.That(coverage.ToArray(), Is.EqualTo(new[] { 0f, 0.25f, 0f, 0.5f }));
+        }
+
+        [Test]
+        public void ApplyState_ValuesWithoutCoverageAfterCoverage_StopsProvidingCoverage()
+        {
+            var source = new RecPlaybackValueProviderSource("input:values", 2, null);
+            source.ApplyState(true, new byte[] { 0x01 }, new[] { 0.1f, 0.25f });
+
+            Assert.That(source.ApplyState(true, ReadOnlySpan<byte>.Empty, new[] { 0.3f }), Is.True);
+
+            Assert.That(source.ProvidesBlendCoverage, Is.False);
+        }
+
+        [Test]
+        public void ApplyState_ValidityOnlyAfterCoverage_KeepsCoverage()
+        {
+            var source = new RecPlaybackValueProviderSource("input:values", 2, null);
+            source.ApplyState(true, new byte[] { 0x01 }, new[] { 0.1f, 0.25f });
+
+            Assert.That(source.ApplyState(false, ReadOnlySpan<byte>.Empty, ReadOnlySpan<float>.Empty), Is.True);
+
+            Assert.That(source.ProvidesBlendCoverage, Is.True);
+        }
+
+        [Test]
         public void ApplyState_ValueCountMismatch_ReturnsFalseAndKeepsPreviousState()
         {
             var source = new RecPlaybackValueProviderSource("input:values", 3, null);

@@ -10,12 +10,15 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
     /// 空の mask は「mask は従来のまま」、空の値は「値は従来のまま」。mask を載せるレコードは値を全クリアしてから
     /// set-bit 数ぶんの値を mask 順に書く。mask 長・値数が合わないレコードは拒否して状態を変えない。</para>
     /// <para>初期状態は「無効・mask 全ビット 0・値 0」（REC 再生で基準を持たない source を注入したときと同じ）。</para>
+    /// <para>値が set-bit 数の 2 倍のレコードは、後半を補間率として読む（HID-544。下から寄せるソースの記録）。
+    /// 値を載せるレコードのたびに補間率の有無も更新する。</para>
     /// <para>Export（Editor）専用の純粋な処理。Unity 型を使わない。</para>
     /// </remarks>
     public sealed class ValueProviderStateReplayer
     {
         private readonly bool[] _mask;
         private readonly float[] _values;
+        private readonly float[] _coverage;
 
         /// <param name="bitCount">mask のビット数（記録の mask バイト数 × 8 以上）。</param>
         public ValueProviderStateReplayer(int bitCount)
@@ -28,11 +31,15 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             BitCount = bitCount;
             _mask = new bool[bitCount];
             _values = new float[bitCount];
+            _coverage = new float[bitCount];
         }
 
         public int BitCount { get; }
 
         public bool IsValid { get; private set; }
+
+        /// <summary>今の状態が補間率を持つか（下から寄せるソースの記録）。</summary>
+        public bool HasCoverage { get; private set; }
 
         public bool Contributes(int index)
         {
@@ -42,6 +49,17 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
         public float GetValue(int index)
         {
             return (uint)index < (uint)BitCount ? _values[index] : 0f;
+        }
+
+        /// <summary>BlendShape の補間率。補間率を持たない状態では寄与する BlendShape は 1（置き換え）。</summary>
+        public float GetCoverage(int index)
+        {
+            if ((uint)index >= (uint)BitCount || !_mask[index])
+            {
+                return 0f;
+            }
+
+            return HasCoverage ? _coverage[index] : 1f;
         }
 
         /// <summary>
@@ -58,7 +76,8 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
 
             int valueCount = hasMask ? CountSetBits(maskBytes) : CountSetBits();
             bool hasValues = values.Length != 0;
-            if ((hasMask || hasValues) && values.Length != valueCount)
+            bool withCoverage = hasValues && valueCount > 0 && values.Length == valueCount * 2;
+            if ((hasMask || hasValues) && values.Length != valueCount && !withCoverage)
             {
                 return false;
             }
@@ -66,10 +85,16 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             if (hasMask)
             {
                 Array.Clear(_values, 0, _values.Length);
+                Array.Clear(_coverage, 0, _coverage.Length);
                 for (int index = 0; index < BitCount; index++)
                 {
                     _mask[index] = (maskBytes[index >> 3] & (1 << (index & 7))) != 0;
                 }
+            }
+
+            if (hasMask || hasValues)
+            {
+                HasCoverage = withCoverage;
             }
 
             if (hasValues)
@@ -79,7 +104,13 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
                 {
                     if (_mask[index])
                     {
-                        _values[index] = values[valueIndex++];
+                        _values[index] = values[valueIndex];
+                        if (withCoverage)
+                        {
+                            _coverage[index] = values[valueCount + valueIndex];
+                        }
+
+                        valueIndex++;
                     }
                 }
             }

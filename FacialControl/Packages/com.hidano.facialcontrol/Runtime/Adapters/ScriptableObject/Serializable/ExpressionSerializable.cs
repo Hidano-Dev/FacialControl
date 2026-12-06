@@ -54,6 +54,9 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         [Tooltip("この表情の間だけリップシンクの口形を差し替える、音素ごとの Expression の対応表。")]
         public List<PhonemeOverrideSerializable> phonemeOverrides = new List<PhonemeOverrideSerializable>();
 
+        [Tooltip("この表情の間だけ、InputSystem の Overlay 行で重ねる Expression を別の Expression に差し替える対応表。")]
+        public List<OverlayOverrideSerializable> overlayOverrides = new List<OverlayOverrideSerializable>();
+
         [Tooltip("AutoExporter がベイクした AnimationClip サンプリング結果のキャッシュ。Runtime fallback 経路で参照される。")]
         public ExpressionSnapshotDto cachedSnapshot;
     }

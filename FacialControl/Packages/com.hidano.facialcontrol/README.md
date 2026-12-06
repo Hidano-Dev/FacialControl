@@ -7,7 +7,7 @@
 - **1 アセット完結の設定** — `FacialCharacterProfileSO` に表情ライブラリ / レイヤー / ベース表情 / 目線 / Adapter Bindings をまとめて保存。JSON はランタイム用に自動書き出しされ、ユーザーが直接触る必要はない
 - **マルチレイヤー合成** — レイヤーごとに優先度と排他モード（`lastWins` = クロスフェード / `blend` = 加算）を設定し、レイヤー内の複数のソースを足し合わせて合成（0〜1 にクランプ）
 - **表情遷移** — 遷移時間 0〜1 秒（既定 1/15 秒）、カーブは Linear / EaseIn / EaseOut / EaseInOut。遷移中の割り込みは現在値から新遷移を開始
-- **抑止と口形の差し替え** — 表情ごとに、その表情の間は出さない Expression（抑止リスト `suppressedExpressions`）と、リップシンクの音素ごとに使う口形 Expression（`phonemeOverrides`）を指定できる
+- **抑止と差し替え** — 表情ごとに、その表情の間は出さない Expression（抑止リスト `suppressedExpressions`）、リップシンクの音素ごとに使う口形 Expression（`phonemeOverrides`）、InputSystem の Overlay 行で重ねる Expression の差し替え先（`overlayOverrides`）を指定できる
 - **Gaze チャネル** — Vector2 入力を目ボーンの yaw / pitch に変換。Profile の目線タブで可動範囲（と任意の目のジョイント名）を設定すると、どの binding の目線入力にも効く
 - **Adapter Binding 拡張点** — `AdapterBindingBase` 派生クラスに `[FacialAdapterBinding]` を付けるだけで Inspector の Add メニューに自動列挙。binding は `ctx.InputSourceRegistry.Register(slug, source)` でソースを公開する
 - **Editor ツール** — UI Toolkit の Profile Inspector、新規プロファイル作成ダイアログ。BlendShape スライダーで AnimationClip を作る Expression 作成ツールは `com.hidano.facialcontrol.expression-creator`、ソースとレイヤーをノードで配線するルーティングエディタは `com.hidano.facialcontrol.routing-editor` として別パッケージで提供
@@ -70,12 +70,17 @@ if (smile.HasValue)
 
 Adapter Binding は Inspector で Add した時点で displayName 由来の slug（例 `Input System` → `input-system`）を持ち、`<slug>` または `<slug>:<sub>` の id でソースを登録する。レイヤーの `inputSources[].id` はこの id を参照する。slug は `^[a-zA-Z0-9_.-]{1,64}$`、同一 Profile 内で重複するとアセット保存がブロックされる。Gaze のソースは `{slug}:{channelId}` または `.left` / `.right` 付きで宣言される（既定チャネル id は `gaze`）。
 
-## 抑止と口形の差し替え
+## 抑止と差し替え
 
 | 項目（JSON） | 意味 |
 |---|---|
 | `suppressedExpressions` | この表情がアクティブな間、列挙した Expression の出力を止める。どのソースから出た出力でも、この表情の適用度に比例して弱める |
 | `phonemeOverrides` | この表情がそのレイヤーで一番上にアクティブな間、リップシンクの音素（`phoneme`）の口形を別の Expression（`expression`）に差し替える。使うのは `com.hidano.facialcontrol.lipsync` |
+| `overlayOverrides` | この表情がそのレイヤーで一番上にアクティブな間、Overlay 行で重ねる Expression（`overlay`）を別の Expression（`expression`）に差し替える（例: ジト目の間はまばたきをジト目用にする）。表情の遷移時間でクロスフェードする。使うのは `com.hidano.facialcontrol.inputsystem` |
+
+## 下の顔から寄せる合成（Overlay）
+
+ソースが `IBlendCoverageSource` を実装すると、BlendShape ごとの補間率 `a` でレイヤーを合成できる（HID-544）。結果は `下 + (値 − 下 × a) × レイヤー weight` で、ソースは値に「目標値 × a」を書く。InputSystem の Overlay 行はこれを使い、下のレイヤーまでの顔から Expression へ押し込み量の割合で寄せる（Expression の値 0 のキーも、押し込みに比例して 0 へ寄る）。補間率を出さないソースは、自分の ContributeMask の BlendShape を補間率 1 で置き換える（従来どおり）。
 
 旧 `slots` / `defaultOverlays` / `expressions[].snapshot.overlays` は撤去した（HID-533）。旧フィールドを持つ JSON は読み捨てて警告を 1 回出す。移行手順は `com.hidano.facialcontrol.lipsync` の `Documentation~/migration-slots-to-expressions.md`。
 

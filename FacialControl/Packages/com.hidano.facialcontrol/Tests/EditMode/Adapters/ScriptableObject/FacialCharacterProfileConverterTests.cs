@@ -83,6 +83,33 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
             Assert.That(overrides[1], Is.EqualTo(new PhonemeOverride("U", "mouth_u_smile")));
         }
 
+        [Test]
+        public void ToFacialProfile_OverlayOverrides_CopiedToDomainWithoutEmptyEntries()
+        {
+            var profile = FacialCharacterProfileConverter.ToFacialProfile(
+                "1.0",
+                new[] { CreateLayer("emotion", 0) },
+                new[]
+                {
+                    new ExpressionSerializable
+                    {
+                        id = "jitome", name = "Jitome", layer = "emotion",
+                        overlayOverrides = new List<OverlayOverrideSerializable>
+                        {
+                            new OverlayOverrideSerializable { overlayExpressionId = "blink", expressionId = "blink_jitome" },
+                            new OverlayOverrideSerializable { overlayExpressionId = "smile", expressionId = string.Empty },
+                            new OverlayOverrideSerializable { overlayExpressionId = "smile", expressionId = "smile_jitome" },
+                        },
+                    },
+                },
+                new List<string>());
+
+            var overrides = profile.Expressions.Span[0].OverlayOverrides.Span;
+            Assert.That(overrides.Length, Is.EqualTo(2), "差し替え先が空の要素は取り除かれる。");
+            Assert.That(overrides[0], Is.EqualTo(new OverlayOverride("blink", "blink_jitome")));
+            Assert.That(overrides[1], Is.EqualTo(new OverlayOverride("smile", "smile_jitome")));
+        }
+
         private static LayerDefinitionSerializable CreateLayer(string name, int priority)
         {
             return new LayerDefinitionSerializable

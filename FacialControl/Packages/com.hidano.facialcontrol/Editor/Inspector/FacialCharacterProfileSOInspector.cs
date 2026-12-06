@@ -70,6 +70,12 @@ namespace Hidano.FacialControl.Editor.Inspector
         public const string ExpressionPhonemeOverrideExpressionDropdownName = "expression-row-phoneme-override-expression";
         public const string ExpressionPhonemeOverrideRemoveButtonName = "expression-row-phoneme-override-remove";
         public const string ExpressionPhonemeOverrideAddButtonName = "expression-row-phoneme-override-add";
+        public const string ExpressionOverlayOverridesFoldoutName = "expression-row-overlay-overrides-foldout";
+        public const string ExpressionOverlayOverrideRowName = "expression-row-overlay-override-row";
+        public const string ExpressionOverlayOverrideOverlayDropdownName = "expression-row-overlay-override-overlay";
+        public const string ExpressionOverlayOverrideExpressionDropdownName = "expression-row-overlay-override-expression";
+        public const string ExpressionOverlayOverrideRemoveButtonName = "expression-row-overlay-override-remove";
+        public const string ExpressionOverlayOverrideAddButtonName = "expression-row-overlay-override-add";
 
         /// <summary>「目線」タブの表示文字列（参照モデル変更時にアスタリスクを付与する基準値）。</summary>
         public const string GazeTabBaseLabel = "目線";
@@ -1797,6 +1803,8 @@ namespace Hidano.FacialControl.Editor.Inspector
             details.Add(BuildSuppressedExpressionsField(exprIndex));
 
             details.Add(BuildPhonemeOverridesSection(exprIndex));
+
+            details.Add(BuildOverlayOverridesSection(exprIndex));
             row.Add(details);
 
             // Validation
@@ -2246,6 +2254,192 @@ namespace Hidano.FacialControl.Editor.Inspector
         {
             serializedObject.Update();
             var listProp = GetPhonemeOverridesProperty(exprIndex);
+            if (listProp == null || entryIndex < 0 || entryIndex >= listProp.arraySize) return;
+            var p = listProp.GetArrayElementAtIndex(entryIndex).FindPropertyRelative(fieldName);
+            if (p == null) return;
+            p.stringValue = value ?? string.Empty;
+            serializedObject.ApplyModifiedProperties();
+        }
+
+        /// <summary>
+        /// 「Overlay の差し替え」欄（HID-544）。この表情の間だけ、InputSystem の Overlay 行で重ねる Expression を
+        /// 別の Expression に差し替える対応表を編集する。どちらの Expression も表情リストから選ぶ（自分自身は選べない）。
+        /// </summary>
+        private VisualElement BuildOverlayOverridesSection(int exprIndex)
+        {
+            var foldout = new Foldout
+            {
+                name = ExpressionOverlayOverridesFoldoutName,
+                text = "Overlay の差し替え",
+                tooltip = "この表情がアクティブな間だけ、InputSystem の Overlay 行で重ねる表情を別の表情に差し替えます。"
+                    + " 例: ジト目の間は、まばたき（Blink）をジト目用のまばたきにする。重ねる強さは Overlay 行の入力値のままです。",
+            };
+            foldout.style.marginTop = 4;
+            string expressionKey = GetExpressionIdAt(exprIndex);
+            PersistFoldoutOpenState(foldout, $"expression.{expressionKey}.overlay-overrides", defaultOpen: false);
+
+            var rows = new VisualElement();
+            foldout.Add(rows);
+            RebuildOverlayOverrideRows(rows, exprIndex);
+
+            var addButton = new Button(() =>
+            {
+                serializedObject.Update();
+                var listProp = GetOverlayOverridesProperty(exprIndex);
+                if (listProp == null) return;
+                int undoGroup = BeginUndoGroup("Add Overlay Override");
+                int newIndex = listProp.arraySize;
+                listProp.InsertArrayElementAtIndex(newIndex);
+                var element = listProp.GetArrayElementAtIndex(newIndex);
+                // InsertArrayElementAtIndex は直前の要素を複製するため、新しい行は空にする。
+                var overlayProp = element.FindPropertyRelative(nameof(OverlayOverrideSerializable.overlayExpressionId));
+                if (overlayProp != null) overlayProp.stringValue = string.Empty;
+                var targetProp = element.FindPropertyRelative(nameof(OverlayOverrideSerializable.expressionId));
+                if (targetProp != null) targetProp.stringValue = string.Empty;
+                ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
+                RebuildOverlayOverrideRows(rows, exprIndex);
+            })
+            {
+                name = ExpressionOverlayOverrideAddButtonName,
+                text = "+ 差し替えを追加",
+            };
+            addButton.AddToClassList(FacialControlStyles.ActionButton);
+            addButton.style.alignSelf = Align.FlexStart;
+            addButton.style.marginTop = 2;
+            foldout.Add(addButton);
+            return foldout;
+        }
+
+        private SerializedProperty GetOverlayOverridesProperty(int exprIndex)
+        {
+            if (_expressionsProperty == null || exprIndex < 0 || exprIndex >= _expressionsProperty.arraySize) return null;
+            return _expressionsProperty.GetArrayElementAtIndex(exprIndex)
+                .FindPropertyRelative(nameof(ExpressionSerializable.overlayOverrides));
+        }
+
+        private void RebuildOverlayOverrideRows(VisualElement rows, int exprIndex)
+        {
+            rows.Clear();
+            var listProp = GetOverlayOverridesProperty(exprIndex);
+            if (listProp == null)
+            {
+                rows.Add(MakeHelpBox("overlayOverrides の保存先が見つかりません。", HelpBoxMessageType.Warning));
+                return;
+            }
+
+            if (listProp.arraySize == 0)
+            {
+                var empty = new Label("差し替えはありません。");
+                empty.style.unityFontStyleAndWeight = FontStyle.Italic;
+                rows.Add(empty);
+                return;
+            }
+
+            var candidates = CollectSuppressionCandidates(exprIndex);
+            for (int i = 0; i < listProp.arraySize; i++)
+            {
+                rows.Add(BuildOverlayOverrideRow(rows, exprIndex, i, listProp.GetArrayElementAtIndex(i), candidates));
+            }
+        }
+
+        private VisualElement BuildOverlayOverrideRow(
+            VisualElement rows,
+            int exprIndex,
+            int entryIndex,
+            SerializedProperty entryProp,
+            List<(string id, string label)> candidates)
+        {
+            var line = new VisualElement { name = ExpressionOverlayOverrideRowName };
+            line.style.flexDirection = FlexDirection.Row;
+            line.style.alignItems = Align.Center;
+
+            string overlayId = ReadStringProperty(entryProp, nameof(OverlayOverrideSerializable.overlayExpressionId));
+            string targetId = ReadStringProperty(entryProp, nameof(OverlayOverrideSerializable.expressionId));
+
+            line.Add(BuildExpressionChoiceDropdown(
+                ExpressionOverlayOverrideOverlayDropdownName,
+                "Overlay 行で重ねる表情（差し替え元）",
+                candidates,
+                overlayId,
+                id => WriteOverlayOverrideField(exprIndex, entryIndex, nameof(OverlayOverrideSerializable.overlayExpressionId), id)));
+
+            var arrow = new Label("→");
+            arrow.style.marginLeft = 4;
+            arrow.style.marginRight = 4;
+            line.Add(arrow);
+
+            line.Add(BuildExpressionChoiceDropdown(
+                ExpressionOverlayOverrideExpressionDropdownName,
+                "差し替え先の表情",
+                candidates,
+                targetId,
+                id => WriteOverlayOverrideField(exprIndex, entryIndex, nameof(OverlayOverrideSerializable.expressionId), id)));
+
+            var removeButton = new Button(() =>
+            {
+                serializedObject.Update();
+                var listProp = GetOverlayOverridesProperty(exprIndex);
+                if (listProp == null || entryIndex < 0 || entryIndex >= listProp.arraySize) return;
+                int undoGroup = BeginUndoGroup("Remove Overlay Override");
+                listProp.DeleteArrayElementAtIndex(entryIndex);
+                ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
+                RebuildOverlayOverrideRows(rows, exprIndex);
+            })
+            {
+                name = ExpressionOverlayOverrideRemoveButtonName,
+                text = "×",
+                tooltip = "この差し替えを削除",
+            };
+            removeButton.style.flexShrink = 0;
+            line.Add(removeButton);
+            return line;
+        }
+
+        // 表情リストから 1 つ選ぶドロップダウン。今の id が候補に無ければ「(見つかりません)」として残す。
+        private static DropdownField BuildExpressionChoiceDropdown(
+            string name,
+            string tooltip,
+            List<(string id, string label)> candidates,
+            string currentId,
+            Action<string> onSelected)
+        {
+            var labels = new List<string>(candidates.Count + 1);
+            int selected = -1;
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                labels.Add(MakeUniqueChoiceLabel(labels, candidates[c].label, candidates[c].id));
+                if (string.Equals(candidates[c].id, currentId, StringComparison.Ordinal)) selected = c;
+            }
+
+            string missingLabel = null;
+            if (selected < 0 && !string.IsNullOrEmpty(currentId))
+            {
+                missingLabel = $"{currentId} (見つかりません)";
+                labels.Add(missingLabel);
+            }
+
+            var dropdown = new DropdownField(labels, -1)
+            {
+                name = name,
+                tooltip = tooltip,
+            };
+            dropdown.style.flexGrow = 1f;
+            dropdown.style.flexShrink = 1f;
+            dropdown.style.flexBasis = 0f;
+            dropdown.SetValueWithoutNotify(selected >= 0 ? labels[selected] : (missingLabel ?? "(未選択)"));
+            dropdown.RegisterValueChangedCallback(evt =>
+            {
+                int index = labels.IndexOf(evt.newValue);
+                if (index < 0 || index >= candidates.Count) return;
+                onSelected(candidates[index].id);
+            });
+            return dropdown;
+        }
+
+        private void WriteOverlayOverrideField(int exprIndex, int entryIndex, string fieldName, string value)
+        {
+            serializedObject.Update();
+            var listProp = GetOverlayOverridesProperty(exprIndex);
             if (listProp == null || entryIndex < 0 || entryIndex >= listProp.arraySize) return;
             var p = listProp.GetArrayElementAtIndex(entryIndex).FindPropertyRelative(fieldName);
             if (p == null) return;

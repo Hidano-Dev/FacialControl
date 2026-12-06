@@ -38,6 +38,45 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void ComputeHash_WhenValueClipCoveragesChange_ReturnsDifferentValue()
+        {
+            // 補間率カーブ（HID-544）は再生結果を変えるのでハッシュに入れる。空なら従来のハッシュのまま。
+            var profile = CreateProfile(0.10f);
+            var original = CreateTimeline("Expressions", 0.0d, 1.0d, 0.25f);
+            var emptyCoverages = CreateTimeline("Expressions", 0.0d, 1.0d, 0.25f);
+            var withCoverages = CreateTimeline("Expressions", 0.0d, 1.0d, 0.25f);
+            SetValueClipCoverages(emptyCoverages, System.Array.Empty<AnimationCurve>());
+            SetValueClipCoverages(withCoverages, new[] { AnimationCurve.Constant(0f, 1f, 0.5f) });
+
+            try
+            {
+                ulong originalHash = FacialTimelineHashCalculator.ComputeHash(original, profile);
+                Assert.That(FacialTimelineHashCalculator.ComputeHash(emptyCoverages, profile), Is.EqualTo(originalHash));
+                Assert.That(FacialTimelineHashCalculator.ComputeHash(withCoverages, profile), Is.Not.EqualTo(originalHash));
+            }
+            finally
+            {
+                Object.DestroyImmediate(original);
+                Object.DestroyImmediate(emptyCoverages);
+                Object.DestroyImmediate(withCoverages);
+            }
+        }
+
+        private static void SetValueClipCoverages(TimelineAsset timeline, AnimationCurve[] coverages)
+        {
+            foreach (TrackAsset track in timeline.GetOutputTracks())
+            {
+                foreach (TimelineClip clip in track.GetClips())
+                {
+                    if (clip.asset is FacialValueClip valueClip)
+                    {
+                        valueClip.Coverages = coverages;
+                    }
+                }
+            }
+        }
+
+        [Test]
         public void ComputeHash_WhenClipTimingChanges_ReturnsDifferentValue()
         {
             var profile = CreateProfile(0.10f);
@@ -286,6 +325,23 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void ComputeProfileContentHash_WhenOverlayOverridesChange_ReturnsDifferentValue()
+        {
+            // HID-544: Overlay の差し替えは Bake の結果を変えるのでハッシュに入れる。空のときは従来と同じ値のまま。
+            ulong none = FacialTimelineHashCalculator.ComputeProfileContentHash(CreateProfile(0.10f, includeAngry: true), NoGaze);
+            ulong empty = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smileOverlayOverrides: new OverlayOverride[0]), NoGaze);
+            ulong toAngry = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smileOverlayOverrides: new[] { new OverlayOverride("blink", "angry") }), NoGaze);
+            ulong otherOverlay = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smileOverlayOverrides: new[] { new OverlayOverride("wink", "angry") }), NoGaze);
+
+            Assert.That(empty, Is.EqualTo(none));
+            Assert.That(toAngry, Is.Not.EqualTo(none));
+            Assert.That(otherOverlay, Is.Not.EqualTo(toAngry), "差し替える Overlay が変われば Bake の結果も変わる");
+        }
+
+        [Test]
         public void ComputeProfileContentHash_WhenSuppressedExpressionsChange_ReturnsDifferentValue()
         {
             // HID-531: 抑止リストは Bake の結果を変えるのでハッシュに入れる。空のときは従来と同じ値のまま。
@@ -475,7 +531,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             bool angryFirst = false,
             BlendShapeSnapshot[] baseExpression = null,
             string[] smileSuppresses = null,
-            PhonemeOverride[] smilePhonemeOverrides = null)
+            PhonemeOverride[] smilePhonemeOverrides = null,
+            OverlayOverride[] smileOverlayOverrides = null)
         {
             var smile = new Expression(
                 id: "smile",
@@ -489,7 +546,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     new BlendShapeMapping("Blink", 0.25f, "Face"),
                 },
                 phonemeOverrides: smilePhonemeOverrides,
-                suppressedExpressionIds: smileSuppresses);
+                suppressedExpressionIds: smileSuppresses,
+                overlayOverrides: smileOverlayOverrides);
             var angry = new Expression(
                 id: "angry",
                 name: "Angry",

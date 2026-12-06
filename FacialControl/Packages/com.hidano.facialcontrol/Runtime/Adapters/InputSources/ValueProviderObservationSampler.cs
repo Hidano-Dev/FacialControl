@@ -62,19 +62,32 @@ namespace Hidano.FacialControl.Adapters.InputSources
             bool valuesChanged = false;
             bool maskChanged = false;
 
+            // 下から寄せるソース（HID-544）は補間率も記録する。補間率だけが変わったときも値の変化として publish する
+            // （値 0 のキーだけの Expression は、入力が変わっても値が 0 のまま補間率だけが変わる）。
+            ReadOnlySpan<float> coverage = ReadOnlySpan<float>.Empty;
+            if (isValid && source is IBlendCoverageSource coverageSource && coverageSource.ProvidesBlendCoverage)
+            {
+                float[] scratch = state.EnsureCoverageScratch(preWeightValues.Length);
+                Array.Clear(scratch, 0, scratch.Length);
+                coverageSource.WriteBlendCoverage(scratch);
+                coverage = scratch;
+            }
+
             if (isValid)
             {
                 // 無効 → 有効への復帰は mask と値を全量 publish する。無効中に録画を始めた基準は値を持たないため、
                 // 復帰時に「有効性のみ」の差分しか残らないと、再生で有効化後もゼロのままになる。
                 bool becameValid = !state.HasValidSample || !state.IsValid;
                 maskChanged = becameValid || !MasksEqual(state.Mask, source.ContributeMask);
-                valuesChanged = becameValid || !ValuesEqual(state.Values, preWeightValues);
+                valuesChanged = becameValid
+                    || !ValuesEqual(state.Values, preWeightValues)
+                    || !ValuesEqual(state.Coverage, coverage);
                 if (maskChanged)
                 {
                     valuesChanged = true;
                 }
 
-                state.SetValidSample(preWeightValues, source.ContributeMask);
+                state.SetValidSample(preWeightValues, source.ContributeMask, coverage);
             }
 
             state.HasSample = true;
@@ -91,13 +104,19 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 valuesChanged,
                 maskChanged,
                 preWeightValues,
-                source.ContributeMask);
+                source.ContributeMask,
+                coverage);
             _bus.PublishValueProviderSample(id, in sample);
         }
 
         private static bool ValuesEqual(float[] previous, ReadOnlySpan<float> current)
         {
-            if (previous == null || previous.Length != current.Length)
+            if (previous == null)
+            {
+                return current.Length == 0;
+            }
+
+            if (previous.Length != current.Length)
             {
                 return false;
             }
@@ -138,15 +157,44 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 Source = source;
             }
 
+            private float[] _coverageScratch;
+
             public IInputSource Source { get; }
             public float[] Values { get; private set; }
             public BitArray Mask { get; private set; }
+
+            /// <summary>前回 publish した補間率。補間率を出さないソースは null。</summary>
+            public float[] Coverage { get; private set; }
             public bool HasValidSample { get; private set; }
             public bool HasSample;
             public bool IsValid;
 
-            public void SetValidSample(ReadOnlySpan<float> values, BitArray mask)
+            public float[] EnsureCoverageScratch(int length)
             {
+                if (_coverageScratch == null || _coverageScratch.Length != length)
+                {
+                    _coverageScratch = new float[length];
+                }
+
+                return _coverageScratch;
+            }
+
+            public void SetValidSample(ReadOnlySpan<float> values, BitArray mask, ReadOnlySpan<float> coverage)
+            {
+                if (coverage.Length == 0)
+                {
+                    Coverage = null;
+                }
+                else
+                {
+                    if (Coverage == null || Coverage.Length != coverage.Length)
+                    {
+                        Coverage = new float[coverage.Length];
+                    }
+
+                    coverage.CopyTo(Coverage);
+                }
+
                 if (Values == null || Values.Length != values.Length)
                 {
                     Values = new float[values.Length];

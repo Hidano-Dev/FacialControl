@@ -44,6 +44,12 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             public AnimationCurve Validity { get; set; }
 
+            /// <summary>
+            /// 軸ごとの補間率（HID-544）。下から寄せるソースの記録だけが持つ。持たなければ空配列
+            /// （補間率を持たない時刻の値は 1 = 置き換え）。
+            /// </summary>
+            public AnimationCurve[] Coverages { get; set; } = Array.Empty<AnimationCurve>();
+
             /// <summary>形が合わず REC 再生でも拒否されるレコードの件数。</summary>
             public int RejectedRecords { get; set; }
 
@@ -112,11 +118,14 @@ namespace Hidano.FacialControl.Timeline.Editor
             var replayer = new ValueProviderStateReplayer(bitCount);
             var valueKeys = new List<Keyframe>[bitCount];
             var contributeKeys = new List<Keyframe>[bitCount];
+            var coverageKeys = new List<Keyframe>[bitCount];
             var everContributed = new bool[bitCount];
+            bool everHadCoverage = false;
             for (int i = 0; i < bitCount; i++)
             {
                 valueKeys[i] = new List<Keyframe>();
                 contributeKeys[i] = new List<Keyframe>();
+                coverageKeys[i] = new List<Keyframe>();
             }
 
             var validityKeys = new List<Keyframe>();
@@ -139,12 +148,14 @@ namespace Hidano.FacialControl.Timeline.Editor
 
                 float keyTime = (float)(time - clipStart);
                 AddStepKey(validityKeys, keyTime, replayer.IsValid ? 1f : 0f);
+                everHadCoverage |= replayer.HasCoverage;
                 for (int bit = 0; bit < bitCount; bit++)
                 {
                     bool contributes = replayer.Contributes(bit);
                     everContributed[bit] |= contributes;
                     AddStepKey(contributeKeys[bit], keyTime, contributes ? 1f : 0f);
                     AddStepKey(valueKeys[bit], keyTime, replayer.GetValue(bit));
+                    AddStepKey(coverageKeys[bit], keyTime, replayer.GetCoverage(bit));
                 }
             }
 
@@ -175,6 +186,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 Validity = new AnimationCurve(validityKeys.ToArray()),
                 RejectedRecords = rejected,
                 MaskByteCount = maskByteCount,
+                Coverages = everHadCoverage ? new AnimationCurve[indices.Count] : Array.Empty<AnimationCurve>(),
             };
 
             for (int axis = 0; axis < indices.Count; axis++)
@@ -183,6 +195,10 @@ namespace Hidano.FacialControl.Timeline.Editor
                 track.BlendShapeNames[axis] = namesResolved ? referenceNames[bit] ?? string.Empty : string.Empty;
                 track.Values[axis] = new AnimationCurve(valueKeys[bit].ToArray());
                 track.Contributes[axis] = new AnimationCurve(contributeKeys[bit].ToArray());
+                if (everHadCoverage)
+                {
+                    track.Coverages[axis] = new AnimationCurve(coverageKeys[bit].ToArray());
+                }
             }
 
             return track;
