@@ -36,7 +36,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// （Timeline / REC の乗っ取りが BlendShape 出力まで届くための経路）。Attach しない限り従来どおり構築時の source を読む。
     /// </para>
     /// </remarks>
-    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, IExpressionWeightSource, IExpressionSuppressible, IBlendCoverageSource
+    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, ISuppressionAwareExpressionWeightSource, IExpressionSuppressible, IBlendCoverageSource
     {
         /// <summary>本ソースの予約識別子。binding の slug と合わせて <c>&lt;slug&gt;:analog</c> で登録される。</summary>
         public const string ReservedId = "analog";
@@ -381,6 +381,21 @@ namespace Hidano.FacialControl.Adapters.InputSources
         /// <returns>この入力源に <paramref name="expressionId"/> の binding があれば true。</returns>
         public bool TryGetExpressionWeight(string expressionId, out float weight)
         {
+            return TryGetExpressionWeightCore(expressionId, null, out weight);
+        }
+
+        /// <summary>
+        /// <paramref name="expressionId"/> の今の適用度を、Overlay の差し替え元（Overlay 行の Expression）に掛かる抑止を
+        /// 差し引いて返す（HID-544）。差し替え中に差し替え元が止められれば、差し替え先の目線バイアス等も止まる。
+        /// <paramref name="expressionId"/> 自身の抑止は差し引かない（呼び出し側が掛ける）。
+        /// </summary>
+        public bool TryGetSuppressedExpressionWeight(string expressionId, ExpressionSuppressionState suppression, out float weight)
+        {
+            return TryGetExpressionWeightCore(expressionId, suppression, out weight);
+        }
+
+        private bool TryGetExpressionWeightCore(string expressionId, ExpressionSuppressionState suppression, out float weight)
+        {
             weight = 0f;
             if (expressionId == null)
             {
@@ -419,6 +434,13 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 selector.EnsureInitialized();
                 if (TryEvaluateScalar(rb, out float scalar) && scalar > 0f)
                 {
+                    // 差し替え先には、差し替え元（Overlay 行の Expression）の抑止も効かせる（TryWriteValues と同じ）。
+                    if (suppression != null && suppression.HasAny
+                        && !string.Equals(rb.ExpressionId, expressionId, StringComparison.Ordinal))
+                    {
+                        scalar *= 1f - suppression.GetFactor(rb.ExpressionId);
+                    }
+
                     sum += scalar * selector.GetShare(expressionId);
                 }
             }

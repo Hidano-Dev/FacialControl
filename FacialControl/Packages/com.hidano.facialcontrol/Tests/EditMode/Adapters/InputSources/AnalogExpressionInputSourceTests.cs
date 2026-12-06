@@ -569,6 +569,41 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
         }
 
         [Test]
+        public void TryGetSuppressedExpressionWeight_ReplacementOriginSuppressed_ReturnsZeroForReplacement()
+        {
+            // Overlay の A（smile）を B（smile_alt）に差し替え中に A が止められたら、B の公開適用度（目線バイアス等）も 0。
+            // 抑止係数の計算に使う生の適用度（TryGetExpressionWeight）は変えない。
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting(ExpressionId, 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+
+            Assert.That(sut.TryGetSuppressedExpressionWeight("smile_alt", suppression, out float suppressed), Is.True);
+            Assert.That(suppressed, Is.EqualTo(0f).Within(1e-6f));
+            Assert.That(sut.TryGetExpressionWeight("smile_alt", out float raw), Is.True);
+            Assert.That(raw, Is.GreaterThan(0f), "生の適用度は抑止を差し引かない。");
+        }
+
+        [Test]
+        public void TryGetSuppressedExpressionWeight_OwnExpression_DoesNotApplyOwnSuppression()
+        {
+            // 自分自身の抑止は呼び出し側（LayerUseCase）が掛けるので、ここでは差し引かない（二重に掛けない）。
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting(ExpressionId, 0.5f);
+            sut.SetExpressionSuppression(suppression);
+            sut.Tick(0f);
+
+            Assert.That(sut.TryGetSuppressedExpressionWeight(ExpressionId, suppression, out float suppressed), Is.True);
+            sut.TryGetExpressionWeight(ExpressionId, out float raw);
+            Assert.That(suppressed, Is.EqualTo(raw).Within(1e-6f));
+        }
+
+        [Test]
         public void TryWriteValues_AnalogMode_IgnoresOverlayOverrides()
         {
             var active = new FakeActiveExpressionProvider();

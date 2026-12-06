@@ -457,6 +457,53 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             Assert.AreEqual(0f, useCase.GetBlendedOutput()[MouthSmile], 1e-4f);
         }
 
+        /// <summary>
+        /// Overlay 行の smile を smile_alt に差し替え中の入力源（HID-544）を模す。生の適用度は常に 1、
+        /// 抑止を受け取る読み口では差し替え元 smile の抑止を差し引く。
+        /// </summary>
+        private sealed class ReplacingWeightSource : IInputSource, ISuppressionAwareExpressionWeightSource
+        {
+            public string Id => "overlay";
+            public InputSourceType Type => InputSourceType.ValueProvider;
+            public int BlendShapeCount => BlendShapeNames.Length;
+            public BitArray ContributeMask { get; } = new BitArray(BlendShapeNames.Length, false);
+            public void Tick(float deltaTime) { }
+            public bool TryWriteValues(Span<float> output) => false;
+
+            public bool TryGetExpressionWeight(string expressionId, out float weight)
+            {
+                weight = expressionId == "smile_alt" ? 1f : 0f;
+                return expressionId == "smile_alt";
+            }
+
+            public bool TryGetSuppressedExpressionWeight(string expressionId, ExpressionSuppressionState suppression, out float weight)
+            {
+                bool found = TryGetExpressionWeight(expressionId, out weight);
+                if (found && suppression != null)
+                {
+                    weight *= 1f - suppression.GetFactor("smile");
+                }
+                return found;
+            }
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_ReplacementOriginSuppressed_PublishesSuppressedWeight()
+        {
+            // 差し替え元 smile が eyeclose に止められたら、差し替え先 smile_alt の公開適用度（目線バイアス等が読む）も 0。
+            var profile = BuildSuppressingProfile();
+            var trigger = new TriggerSource(profile);
+            var overlay = new ReplacingWeightSource();
+            using var useCase = CreateUseCase(profile, overlay, trigger);
+
+            trigger.TriggerOn("eyeclose");
+            useCase.UpdateWeights(0.016f);
+            useCase.UpdateWeights(0.016f);
+
+            Assert.IsTrue(useCase.TryGetExpressionWeight("smile_alt", out float weight));
+            Assert.AreEqual(0f, weight, 1e-4f);
+        }
+
         [Test]
         public void Layer2ActiveExpressionProvider_ReadsLayerStack()
         {
