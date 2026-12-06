@@ -28,6 +28,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.HotSwap
         private const string MissingDeviceName = "Missing Mic";
         private const string BlendShapeName = "Mouth_A";
         private const string PhonemeId = "A";
+        private const string MouthExpressionId = "mouth_a";
 
         private GameObject _hostGameObject;
         private InputSourceRegistry _registry;
@@ -191,10 +192,10 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.HotSwap
                 _profile,
                 new PhonemeEntryBase[]
                 {
-                    new BlendShapePhonemeEntry
+                    new ExpressionPhonemeEntry
                     {
                         PhonemeId = PhonemeId,
-                        BlendShapeName = BlendShapeName,
+                        ExpressionId = MouthExpressionId,
                         MaxWeight = 80f,
                     },
                 },
@@ -206,7 +207,16 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.HotSwap
         private AdapterBuildContext CreateContext()
         {
             return new AdapterBuildContext(
-                profile: new FacialProfile("1.0", slots: new[] { PhonemeOverlaySlots.A }),
+                profile: new FacialProfile(
+                    "1.0",
+                    expressions: new[]
+                    {
+                        new Expression(
+                            MouthExpressionId,
+                            "mouth A",
+                            "lipsync",
+                            blendShapeValues: new[] { new BlendShapeMapping(BlendShapeName, 1f) }),
+                    }),
                 blendShapeNames: new List<string> { BlendShapeName },
                 inputSourceRegistry: _registry,
                 facialOutputBus: new FacialOutputBus(),

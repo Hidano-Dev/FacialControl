@@ -108,17 +108,6 @@ namespace Hidano.FacialControl.Adapters.DependencyInjection
                     builder.Register<IFacialOutputBus, FacialOutputBus>(Lifetime.Scoped);
                     builder.Register<IFacialInputObservationBus, FacialInputObservationBus>(Lifetime.Scoped);
 
-                    builder.RegisterEntryPoint<PhonemeOverlayInputSourceRegistrationHost>(
-                        resolver => new PhonemeOverlayInputSourceRegistrationHost(
-                            CreateAdapterBuildContext(
-                                resolver,
-                                capturedProfile,
-                                capturedBlendShapeNames,
-                                capturedBindings,
-                                capturedHostGameObject,
-                                capturedActiveProvider)),
-                        Lifetime.Scoped);
-
                     for (int i = 0; i < capturedBindings.Count; i++)
                     {
                         AdapterBindingBase binding = capturedBindings[i];

@@ -46,52 +46,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
         }
 
         [Test]
-        public void UnityEventToAggregator_WithBlendShapeEntrySnapshots_OneThousandFrames_AllocatesZeroBytes()
-        {
-            _hostGameObject = CreateHostGameObject();
-            AddFaceRenderer(_hostGameObject);
-            var binding = CreateBinding(
-                new BlendShapePhonemeEntry
-                {
-                    PhonemeId = PhonemeId,
-                    BlendShapeName = "Mouth_A",
-                    MaxWeight = 75f,
-                });
-
-            PhonemeSnapshot[] snapshots = BuildSnapshots(
-                binding,
-                CreateContext(_hostGameObject, CreateProfileWithoutExpressions()));
-
-            AssertUnityEventToAggregatorAllocatesZeroBytes(snapshots, "blendshape");
-        }
-
-        [Test]
-        public void UnityEventToAggregator_WithAnimationClipEntrySnapshots_OneThousandFrames_AllocatesZeroBytes()
-        {
-            _hostGameObject = CreateHostGameObject();
-            AddFaceRenderer(_hostGameObject);
-            var clip = new AnimationClip();
-            clip.SetCurve(
-                "FaceMesh",
-                typeof(SkinnedMeshRenderer),
-                "blendShape.Mouth_A",
-                AnimationCurve.Constant(0f, 0.01f, 75f));
-            var binding = CreateBinding(
-                new AnimationClipPhonemeEntry
-                {
-                    PhonemeId = PhonemeId,
-                    Clip = clip,
-                    MaxWeight = 100f,
-                });
-
-            PhonemeSnapshot[] snapshots = BuildSnapshots(
-                binding,
-                CreateContext(_hostGameObject, CreateProfileWithoutExpressions()));
-
-            AssertUnityEventToAggregatorAllocatesZeroBytes(snapshots, "animationclip");
-        }
-
-        [Test]
         public void UnityEventToAggregator_WithExpressionPhonemeEntrySnapshots_OneThousandFrames_AllocatesZeroBytes()
         {
             _hostGameObject = CreateHostGameObject();
@@ -99,8 +53,8 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             {
                 PhonemeId = PhonemeId,
                 MaxWeight = 100f,
+                ExpressionId = "expr-a",
             };
-            SetPrivateField(expressionEntry, "_expressionId", "expr-a");
             var binding = CreateBinding(expressionEntry);
 
             PhonemeSnapshot[] snapshots = BuildSnapshots(
@@ -211,36 +165,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             return new GameObject("EndToEndGcAllocationTestsHost");
         }
 
-        private static void AddFaceRenderer(GameObject host)
-        {
-            var face = new GameObject("FaceMesh");
-            face.transform.SetParent(host.transform, false);
-            var renderer = face.AddComponent<SkinnedMeshRenderer>();
-            var mesh = new Mesh();
-            mesh.vertices = new[]
-            {
-                Vector3.zero,
-                Vector3.right,
-                Vector3.up,
-            };
-            mesh.triangles = new[] { 0, 1, 2 };
-            mesh.AddBlendShapeFrame("Mouth_A", 100f, CreateDeltaVertices(0.01f), null, null);
-            mesh.AddBlendShapeFrame("Mouth_I", 100f, CreateDeltaVertices(0.02f), null, null);
-            mesh.AddBlendShapeFrame("Mouth_U", 100f, CreateDeltaVertices(0.03f), null, null);
-            mesh.AddBlendShapeFrame("Mouth_O", 100f, CreateDeltaVertices(0.04f), null, null);
-            renderer.sharedMesh = mesh;
-        }
-
-        private static Vector3[] CreateDeltaVertices(float x)
-        {
-            return new[]
-            {
-                new Vector3(x, 0f, 0f),
-                new Vector3(x, 0f, 0f),
-                new Vector3(x, 0f, 0f),
-            };
-        }
-
         private static ULipSyncAdapterBinding CreateBinding(params PhonemeEntryBase[] entries)
         {
             var binding = new ULipSyncAdapterBinding();
@@ -258,11 +182,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 new UnityTimeProvider(),
                 host,
                 null);
-        }
-
-        private static FacialProfile CreateProfileWithoutExpressions()
-        {
-            return new FacialProfile("1.0");
         }
 
         private static FacialProfile CreateProfileWithExpression()
@@ -307,15 +226,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
 
                 throw;
             }
-        }
-
-        private static void SetPrivateField(object target, string fieldName, object value)
-        {
-            FieldInfo field = target.GetType().GetField(
-                fieldName,
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.That(field, Is.Not.Null);
-            field.SetValue(target, value);
         }
 
         private delegate long TotalAllocatedBytesReader(bool forceFullCollection);

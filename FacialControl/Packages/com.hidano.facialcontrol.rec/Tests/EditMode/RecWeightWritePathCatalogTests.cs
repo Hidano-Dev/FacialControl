@@ -63,15 +63,13 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
-        public void Entries_OverlayAndInputActionReasons_ReferenceWeightCoverage()
+        public void Entries_InputActionReferrerReason_ReferencesWeightCoverage()
         {
             var entries = RecInputSourceCoverageCatalog.Entries;
-            var overlay = entries.Single(entry => entry.TypeFullName.EndsWith(".InputSources.OverlayInputSource", StringComparison.Ordinal));
             var inputAction = entries.Single(entry => entry.TypeFullName.EndsWith("InputActionAnalogSource", StringComparison.Ordinal));
             var inputActionReferrer = inputAction.AllowedDirectReferrers.Single(referrer =>
                 referrer.TypeFullName.EndsWith("InputSystemAdapterBinding", StringComparison.Ordinal));
 
-            Assert.That(overlay.Reason, Does.Contain("rec-weight-coverage"));
             Assert.That(inputActionReferrer.Reason,
                 Does.Contain("overlay layer weight 駆動（core の weight 遮断面に乗る）"));
         }

@@ -56,6 +56,33 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
             Assert.That(profile.Expressions.Span[1].Suppresses("smile"), Is.True);
         }
 
+        [Test]
+        public void ToFacialProfile_PhonemeOverrides_CopiedToDomainWithoutEmptyEntries()
+        {
+            var profile = FacialCharacterProfileConverter.ToFacialProfile(
+                "1.0",
+                new[] { CreateLayer("emotion", 0) },
+                new[]
+                {
+                    new ExpressionSerializable
+                    {
+                        id = "smile", name = "Smile", layer = "emotion",
+                        phonemeOverrides = new List<PhonemeOverrideSerializable>
+                        {
+                            new PhonemeOverrideSerializable { phoneme = "A", expressionId = "mouth_a_smile" },
+                            new PhonemeOverrideSerializable { phoneme = string.Empty, expressionId = "mouth_i_smile" },
+                            new PhonemeOverrideSerializable { phoneme = "U", expressionId = "mouth_u_smile" },
+                        },
+                    },
+                },
+                new List<string>());
+
+            var overrides = profile.Expressions.Span[0].PhonemeOverrides.Span;
+            Assert.That(overrides.Length, Is.EqualTo(2), "音素が空の要素は取り除かれる。");
+            Assert.That(overrides[0], Is.EqualTo(new PhonemeOverride("A", "mouth_a_smile")));
+            Assert.That(overrides[1], Is.EqualTo(new PhonemeOverride("U", "mouth_u_smile")));
+        }
+
         private static LayerDefinitionSerializable CreateLayer(string name, int priority)
         {
             return new LayerDefinitionSerializable

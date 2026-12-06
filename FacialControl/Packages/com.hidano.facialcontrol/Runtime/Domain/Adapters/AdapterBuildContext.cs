@@ -66,7 +66,7 @@ namespace Hidano.FacialControl.Domain.Adapters
 
         /// <summary>
         /// 指定レイヤーの top active Expression を提供する provider（任意）。
-        /// Overlay 解決経路 (<c>OverlayInputSource</c>) で必要となる。null の場合 overlay 機能は no-op。
+        /// リップシンクの音素差し替え（表情ごとの口形）で必要となる。null の場合は差し替えを行わない。
         /// </summary>
         public readonly IActiveExpressionProvider ActiveExpressionProvider;
 

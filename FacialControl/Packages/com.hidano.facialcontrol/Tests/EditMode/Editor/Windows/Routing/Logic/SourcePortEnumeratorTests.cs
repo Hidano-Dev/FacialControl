@@ -1,11 +1,9 @@
-#if FACIALCONTROL_HAS_LIPSYNC_MODULE
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Editor.Windows.Routing.Logic;
-using Hidano.FacialControl.LipSync.Adapters;
 using NUnit.Framework;
 
 using Hidano.FacialControl.Testing;
@@ -74,6 +72,45 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         }
     }
 
+    /// <summary>
+    /// overlay レイヤー向けに音素ごとのソース（<c>lipsync:a</c> 〜 <c>lipsync:o</c>）と単一ソース <c>lipsync</c> を公開する
+    /// 配線テスト用の binding。
+    /// </summary>
+    [Serializable]
+    internal sealed class PhonemeSourcesBindingStub :
+        AdapterBindingBase,
+        IAdapterBindingDefaultLayer,
+        IAdapterBindingDefaultLayerInputs
+    {
+        public PhonemeSourcesBindingStub()
+        {
+            Slug = "lipsync";
+        }
+
+        public string DefaultLayerName => "lipsync";
+
+        public string DefaultLayerInputSourceId => "lipsync";
+
+        public ExclusionMode DefaultLayerExclusionMode => ExclusionMode.Blend;
+
+        public IEnumerable<string> GetDefaultLayerInputSources(string layerName)
+        {
+            if (!string.Equals(layerName, "overlay", StringComparison.Ordinal))
+            {
+                return Array.Empty<string>();
+            }
+
+            return new[]
+            {
+                "lipsync:a",
+                "lipsync:i",
+                "lipsync:u",
+                "lipsync:e",
+                "lipsync:o",
+            };
+        }
+    }
+
     [Serializable]
     internal sealed class LegacyOnlyBindingStub :
         AdapterBindingBase,
@@ -107,30 +144,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
     public class SourcePortEnumeratorTests : SizedTestFixture
     {
         [Test]
-        public void Enumerate_ULipSyncBinding_ReturnsOverlayPhonemePortsAndLegacySingleSource()
-        {
-            var enumerator = new SourcePortEnumerator();
-            var binding = new ULipSyncAdapterBinding();
-
-            IReadOnlyList<SourcePort> ports = enumerator.Enumerate(binding, new[] { "overlay" });
-
-            CollectionAssert.AreEqual(
-                new[]
-                {
-                    "lipsync:a",
-                    "lipsync:i",
-                    "lipsync:u",
-                    "lipsync:e",
-                    "lipsync:o",
-                    "lipsync",
-                },
-                ports.Select(port => port.CanonicalId).ToArray());
-            CollectionAssert.AreEqual(
-                new[] { "a", "i", "u", "e", "o", "lipsync" },
-                ports.Select(port => port.Label).ToArray());
-        }
-
-        [Test]
         public void Enumerate_NoLayerMatchOnDefaultName_StillEnumeratesFromAllLayerNames()
         {
             var enumerator = new SourcePortEnumerator();
@@ -140,26 +153,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
 
             CollectionAssert.AreEqual(
                 new[] { "fx:smile" },
-                ports.Select(port => port.CanonicalId).ToArray());
-        }
-
-        [Test]
-        public void EnumerateForLayer_OverlayOnULipSyncBinding_ReturnsOnlyOverlayPhonemePorts()
-        {
-            var enumerator = new SourcePortEnumerator();
-            var binding = new ULipSyncAdapterBinding();
-
-            IReadOnlyList<SourcePort> ports = enumerator.EnumerateForLayer(binding, "overlay");
-
-            CollectionAssert.AreEqual(
-                new[]
-                {
-                    "lipsync:a",
-                    "lipsync:i",
-                    "lipsync:u",
-                    "lipsync:e",
-                    "lipsync:o",
-                },
                 ports.Select(port => port.CanonicalId).ToArray());
         }
 
@@ -244,4 +237,3 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         }
     }
 }
-#endif

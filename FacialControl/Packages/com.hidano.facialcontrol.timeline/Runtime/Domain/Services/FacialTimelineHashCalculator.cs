@@ -22,7 +22,7 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
         /// </summary>
         /// <remarks>
         /// 対象: SchemaVersion / Layers（順序込み）/ LayerInputSources（id、レイヤー順）/
-        /// Expressions（id 順ソート）/ Slots / DefaultOverlays / BaseExpression /
+        /// Expressions（id 順ソート。音素の差し替え・抑止リストを含む）/ BaseExpression /
         /// GazeChannels（id / 目ボーンパス、順序込み）。
         /// </remarks>
         public static ulong ComputeProfileContentHash(in FacialProfile profile, ReadOnlySpan<GazeChannel> gazeChannels)
@@ -266,17 +266,6 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             WriteLayers(ref writer, profile);
             WriteExpressions(ref writer, profile);
 
-            ReadOnlySpan<string> slots = profile.Slots.Span;
-            writer.WriteString("slots");
-            writer.WriteInt32(slots.Length);
-            for (int i = 0; i < slots.Length; i++)
-            {
-                writer.WriteString(slots[i]);
-            }
-
-            writer.WriteString("default-overlays");
-            WriteOverlays(ref writer, profile.DefaultOverlays.Span);
-
             ReadOnlySpan<BlendShapeSnapshot> baseExpression = profile.BaseExpression.Span;
             writer.WriteString("base-expression");
             writer.WriteInt32(baseExpression.Length);
@@ -309,60 +298,6 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
                 {
                     writer.WriteString(declarations[i].Id);
                 }
-            }
-        }
-
-        private static void WriteOverlays(ref Fnv1A64Writer writer, ReadOnlySpan<OverlaySlotBinding> overlays)
-        {
-            writer.WriteInt32(overlays.Length);
-            for (int i = 0; i < overlays.Length; i++)
-            {
-                OverlaySlotBinding overlay = overlays[i];
-                writer.WriteString(overlay.Slot);
-                writer.WriteBoolean(overlay.Suppress);
-                writer.WriteBoolean(overlay.Snapshot.HasValue);
-                if (overlay.Snapshot.HasValue)
-                {
-                    WriteExpressionSnapshot(ref writer, overlay.Snapshot.Value);
-                }
-            }
-        }
-
-        private static void WriteExpressionSnapshot(ref Fnv1A64Writer writer, ExpressionSnapshot snapshot)
-        {
-            writer.WriteString(snapshot.Id);
-            writer.WriteSingle(snapshot.TransitionDuration);
-            writer.WriteInt32((int)snapshot.TransitionCurvePreset);
-
-            ReadOnlySpan<BlendShapeSnapshot> blendShapes = snapshot.BlendShapes.Span;
-            writer.WriteInt32(blendShapes.Length);
-            for (int i = 0; i < blendShapes.Length; i++)
-            {
-                WriteBlendShapeSnapshot(ref writer, blendShapes[i]);
-            }
-
-            ReadOnlySpan<BoneSnapshot> bones = snapshot.Bones.Span;
-            writer.WriteInt32(bones.Length);
-            for (int i = 0; i < bones.Length; i++)
-            {
-                BoneSnapshot bone = bones[i];
-                writer.WriteString(bone.BonePath);
-                writer.WriteSingle(bone.PositionX);
-                writer.WriteSingle(bone.PositionY);
-                writer.WriteSingle(bone.PositionZ);
-                writer.WriteSingle(bone.EulerX);
-                writer.WriteSingle(bone.EulerY);
-                writer.WriteSingle(bone.EulerZ);
-                writer.WriteSingle(bone.ScaleX);
-                writer.WriteSingle(bone.ScaleY);
-                writer.WriteSingle(bone.ScaleZ);
-            }
-
-            ReadOnlySpan<string> rendererPaths = snapshot.RendererPaths.Span;
-            writer.WriteInt32(rendererPaths.Length);
-            for (int i = 0; i < rendererPaths.Length; i++)
-            {
-                writer.WriteString(rendererPaths[i]);
             }
         }
 
@@ -433,7 +368,18 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
                     writer.WriteString(mapping.Renderer);
                 }
 
-                WriteOverlays(ref writer, expression.Overlays.Span);
+                // 音素ごとの口形の差し替え (HID-533)。空のときは書かない。
+                ReadOnlySpan<PhonemeOverride> phonemeOverrides = expression.PhonemeOverrides.Span;
+                if (phonemeOverrides.Length > 0)
+                {
+                    writer.WriteString("phoneme-overrides");
+                    writer.WriteInt32(phonemeOverrides.Length);
+                    for (int p = 0; p < phonemeOverrides.Length; p++)
+                    {
+                        writer.WriteString(phonemeOverrides[p].Phoneme);
+                        writer.WriteString(phonemeOverrides[p].ExpressionId);
+                    }
+                }
 
                 // 抑止リスト (HID-531)。空のときは書かない（抑止を使わないプロファイルのハッシュを変えないため）。
                 ReadOnlySpan<string> suppressed = expression.SuppressedExpressionIds.Span;

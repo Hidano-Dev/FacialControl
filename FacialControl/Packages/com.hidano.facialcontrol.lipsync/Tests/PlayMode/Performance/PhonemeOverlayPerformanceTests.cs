@@ -23,13 +23,12 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
         private const int MeasuredFrames = 1000;
         private const double FrameDt = 1.0 / 60.0;
         private const string EmotionLayer = "emotion";
-        private const string FacePath = "Face";
+        private const string LipSyncLayer = "lipsync";
 
-        private static readonly string[] BlendShapeNames = CreateBlendShapeNames();
-        private static readonly string[] ReservedSlots = PhonemeOverlaySlots.ReservedNames.ToArray();
+        private static readonly string[] PhonemeIds = { "A", "I", "U", "E", "O" };
 
         [Test]
-        public void TenCharacters_FiveSlotsEach_PerFrameZeroAllocation()
+        public void TenCharacters_FivePhonemesEach_PerFrameZeroAllocation()
         {
             var pipelines = new CharacterPipeline[CharacterCount];
             try
@@ -45,7 +44,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 long gcAllocBytes = MeasureHotLoop(pipelines, switchExpressions: false);
 
                 Assert.That(gcAllocBytes, Is.EqualTo(0L),
-                    "10 characters x 5 phoneme slots aggregate hot path reported GC.Alloc: " + gcAllocBytes + " bytes.");
+                    "10 characters x 5 phonemes aggregate hot path reported GC.Alloc: " + gcAllocBytes + " bytes.");
                 AssertPipelinesProducedValues(pipelines);
             }
             finally
@@ -55,9 +54,9 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
         }
 
         [Test]
-        public void SingleCharacter_FiveSlotsFiveOverrides_PerFrameZeroAllocation()
+        public void SingleCharacter_FivePhonemesWithOverridesAndSuppression_PerFrameZeroAllocation()
         {
-            var pipelines = new[] { CharacterPipeline.CreateOverlayOverrides(characterIndex: 0) };
+            var pipelines = new[] { CharacterPipeline.CreatePhonemeOverrides(characterIndex: 0) };
             try
             {
                 WarmUp(pipelines);
@@ -66,7 +65,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 long gcAllocBytes = MeasureHotLoop(pipelines, switchExpressions: false);
 
                 Assert.That(gcAllocBytes, Is.EqualTo(0L),
-                    "single character x 5 phoneme override slots aggregate hot path reported GC.Alloc: " + gcAllocBytes + " bytes.");
+                    "single character x 5 phoneme overrides aggregate hot path reported GC.Alloc: " + gcAllocBytes + " bytes.");
                 AssertPipelinesProducedValues(pipelines);
             }
             finally
@@ -78,7 +77,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
         [Test]
         public void ExpressionSwitch_PerFrameZeroAllocation()
         {
-            var pipelines = new[] { CharacterPipeline.CreateSwitchingOverrides(characterIndex: 0) };
+            var pipelines = new[] { CharacterPipeline.CreatePhonemeOverrides(characterIndex: 0) };
             try
             {
                 WarmUp(pipelines);
@@ -87,7 +86,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                 long gcAllocBytes = MeasureHotLoop(pipelines, switchExpressions: true);
 
                 Assert.That(gcAllocBytes, Is.EqualTo(0L),
-                    "expression switch phoneme overlay aggregate hot path reported GC.Alloc: " + gcAllocBytes + " bytes.");
+                    "expression switch phoneme override aggregate hot path reported GC.Alloc: " + gcAllocBytes + " bytes.");
                 AssertPipelinesProducedValues(pipelines);
             }
             finally
@@ -176,63 +175,79 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             GC.Collect();
         }
 
-        private static FacialProfile BuildProfile(params Expression[] expressions)
+        /// <summary>
+        /// 差し替えを持つ表情（primary / secondary）と、既定・差し替え先の口形 Expression を持つ Profile。
+        /// </summary>
+        private static FacialProfile BuildProfile(int characterIndex)
         {
-            return new FacialProfile(
-                schemaVersion: "1.0",
-                layers: new[] { new LayerDefinition(EmotionLayer, 0, ExclusionMode.LastWins) },
-                expressions: expressions,
-                rendererPaths: null,
-                layerInputSources: null,
-                defaultOverlays: null,
-                slots: ReservedSlots);
-        }
-
-        private static Expression CreateExpression(string id, float baseWeight)
-        {
-            var overlays = new OverlaySlotBinding[ReservedSlots.Length];
-            for (int i = 0; i < ReservedSlots.Length; i++)
+            var expressions = new List<Expression>
             {
-                overlays[i] = new OverlaySlotBinding(
-                    ReservedSlots[i],
-                    suppress: false,
-                    snapshot: CreateSnapshot(id + "-" + ReservedSlots[i], i, baseWeight));
+                CreateTriggerExpression(PrimaryId(characterIndex)),
+                CreateTriggerExpression(SecondaryId(characterIndex)),
+            };
+            for (int i = 0; i < PhonemeIds.Length; i++)
+            {
+                expressions.Add(new Expression(DefaultMouthId(PhonemeIds[i]), PhonemeIds[i], LipSyncLayer));
+                expressions.Add(new Expression(TargetMouthId(PrimaryId(characterIndex), PhonemeIds[i]), PhonemeIds[i], LipSyncLayer));
+                expressions.Add(new Expression(TargetMouthId(SecondaryId(characterIndex), PhonemeIds[i]), PhonemeIds[i], LipSyncLayer));
             }
 
-            return new Expression(
-                id: id,
-                name: id,
-                layer: EmotionLayer,
-                transitionDuration: Expression.DefaultTransitionDuration,
-                transitionCurve: default,
-                blendShapeValues: null,
-                overlays: overlays);
+            return new FacialProfile(
+                schemaVersion: "1.0",
+                // 計測するのは lipsync レイヤー 1 つの集約。差し替えを持つ表情のアクティブ判定は stub が返す。
+                layers: new[] { new LayerDefinition(LipSyncLayer, 0, ExclusionMode.Blend) },
+                expressions: expressions.ToArray());
         }
 
-        private static ExpressionSnapshot CreateSnapshot(string id, int slotIndex, float baseWeight)
+        private static Expression CreateTriggerExpression(string id)
         {
-            return new ExpressionSnapshot(
-                id: id,
-                transitionDuration: Expression.DefaultTransitionDuration,
-                transitionCurvePreset: TransitionCurvePreset.Linear,
-                blendShapes: new[]
-                {
-                    new BlendShapeSnapshot(FacePath, BlendShapeNames[slotIndex], baseWeight + (slotIndex * 0.05f)),
-                },
-                bones: null,
-                rendererPaths: new[] { FacePath });
+            var overrides = new PhonemeOverride[PhonemeIds.Length];
+            for (int i = 0; i < PhonemeIds.Length; i++)
+            {
+                overrides[i] = new PhonemeOverride(PhonemeIds[i], TargetMouthId(id, PhonemeIds[i]));
+            }
+
+            return new Expression(id, id, EmotionLayer, phonemeOverrides: overrides);
+        }
+
+        private static string PrimaryId(int characterIndex) => "primary-" + characterIndex;
+
+        private static string SecondaryId(int characterIndex) => "secondary-" + characterIndex;
+
+        private static string DefaultMouthId(string phonemeId) => "mouth-" + phonemeId;
+
+        private static string TargetMouthId(string triggerId, string phonemeId) => triggerId + "-mouth-" + phonemeId;
+
+        /// <summary>
+        /// binding が Profile の PhonemeOverrides から組む差し替え表（音素ごと）と同じものを作る。
+        /// </summary>
+        private static PhonemeOverrideShape[] CreateOverrideShapes(int characterIndex, int phonemeIndex)
+        {
+            string phonemeId = PhonemeIds[phonemeIndex];
+            string primary = PrimaryId(characterIndex);
+            string secondary = SecondaryId(characterIndex);
+            return new[]
+            {
+                new PhonemeOverrideShape(primary, EmotionLayer, TargetMouthId(primary, phonemeId), CreateShapeWeights(phonemeIndex, 0.50f)),
+                new PhonemeOverrideShape(secondary, EmotionLayer, TargetMouthId(secondary, phonemeId), CreateShapeWeights(phonemeIndex, 0.25f)),
+            };
+        }
+
+        private static float[] CreateShapeWeights(int phonemeIndex, float baseWeight)
+        {
+            var weights = new float[BlendShapeCount];
+            weights[phonemeIndex] = baseWeight + (phonemeIndex * 0.05f);
+            return weights;
         }
 
         private static PhonemeSnapshot[] CreatePhonemeSnapshots(int characterIndex)
         {
-            var snapshots = new PhonemeSnapshot[ReservedSlots.Length];
-            for (int i = 0; i < ReservedSlots.Length; i++)
+            var snapshots = new PhonemeSnapshot[PhonemeIds.Length];
+            for (int i = 0; i < PhonemeIds.Length; i++)
             {
                 var weights = new float[BlendShapeCount];
                 weights[i] = 0.35f + (characterIndex * 0.01f);
-                snapshots[i] = new PhonemeSnapshot(
-                    PhonemeOverlaySlots.MapReservedToPhonemeId(ReservedSlots[i]),
-                    weights);
+                snapshots[i] = new PhonemeSnapshot(PhonemeIds[i], weights);
             }
 
             return snapshots;
@@ -240,10 +255,10 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
 
         private static Dictionary<string, float> CreateRatios()
         {
-            var ratios = new Dictionary<string, float>(ReservedSlots.Length, StringComparer.Ordinal);
-            for (int i = 0; i < ReservedSlots.Length; i++)
+            var ratios = new Dictionary<string, float>(PhonemeIds.Length, StringComparer.Ordinal);
+            for (int i = 0; i < PhonemeIds.Length; i++)
             {
-                ratios[PhonemeOverlaySlots.MapReservedToPhonemeId(ReservedSlots[i])] = 0.2f;
+                ratios[PhonemeIds[i]] = 0.2f;
             }
 
             return ratios;
@@ -256,17 +271,6 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
             {
                 source.SetPhonemeWeight(ratio.Key, ratio.Value);
             }
-        }
-
-        private static string[] CreateBlendShapeNames()
-        {
-            var names = new string[BlendShapeCount];
-            for (int i = 0; i < names.Length; i++)
-            {
-                names[i] = "Mouth_" + i;
-            }
-
-            return names;
         }
 
         private sealed class CharacterPipeline : IDisposable
@@ -304,9 +308,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
 
             public static CharacterPipeline CreateLipSyncOnly(int characterIndex)
             {
-                var primary = CreateExpression("primary-" + characterIndex, 0.50f);
-                var secondary = CreateExpression("secondary-" + characterIndex, 0.25f);
-                var profile = BuildProfile(primary, secondary);
+                FacialProfile profile = BuildProfile(characterIndex);
                 var activeProvider = new StubActiveExpressionProvider();
                 var weightSource = new FakePhonemeWeightSource();
                 var provider = new ULipSyncProvider(
@@ -315,57 +317,45 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                     BlendShapeCount);
                 ApplyRatios(weightSource, CreateRatios());
 
-                var bindings = new List<(int, int, IInputSource)>(ReservedSlots.Length);
-                for (int i = 0; i < ReservedSlots.Length; i++)
+                var bindings = new List<(int, int, IInputSource)>(PhonemeIds.Length);
+                for (int i = 0; i < PhonemeIds.Length; i++)
                 {
-                    string slot = ReservedSlots[i];
                     bindings.Add((
                         0,
                         i,
                         new LipSyncPhonemeOverlayInputSource(
-                            InputSourceId.Parse("lipsync" + characterIndex + ":" + slot),
-                            PhonemeOverlaySlots.MapReservedToPhonemeId(slot),
+                            InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId("lipsync" + characterIndex, PhonemeIds[i])),
+                            PhonemeIds[i],
                             provider,
                             BlendShapeCount)));
                 }
 
-                return new CharacterPipeline(profile, activeProvider, primary, secondary, bindings, provider);
+                return new CharacterPipeline(
+                    profile,
+                    activeProvider,
+                    profile.FindExpressionById(PrimaryId(characterIndex)).Value,
+                    profile.FindExpressionById(SecondaryId(characterIndex)).Value,
+                    bindings,
+                    provider);
             }
 
-            public static CharacterPipeline CreateOverlayOverrides(int characterIndex)
+            /// <summary>
+            /// 差し替えと抑止を解決する本番構成の <see cref="LipSyncPhonemeOverlayInputSource"/> で構成する。
+            /// 差し替えは駆動 weight（音素 weight × 音量）で出力されるため、FakePhonemeWeightSource へ ratios を流す。
+            /// 抑止係数を 0 より大きくして、毎フレームの抑止係数の参照も計測に含める。
+            /// </summary>
+            public static CharacterPipeline CreatePhonemeOverrides(int characterIndex)
             {
-                var primary = CreateExpression("primary-" + characterIndex, 0.50f);
-                var secondary = CreateExpression("secondary-" + characterIndex, 0.25f);
+                FacialProfile profile = BuildProfile(characterIndex);
+                Expression primary = profile.FindExpressionById(PrimaryId(characterIndex)).Value;
+                Expression secondary = profile.FindExpressionById(SecondaryId(characterIndex)).Value;
                 var activeProvider = new StubActiveExpressionProvider { Active = primary };
-                var profile = BuildProfile(primary, secondary);
-                return CreateOverlayPipeline(characterIndex, profile, activeProvider, primary, secondary);
-            }
+                var suppression = new ExpressionSuppressionState(profile);
+                for (int i = 0; i < PhonemeIds.Length; i++)
+                {
+                    suppression.SetFactorForTesting(TargetMouthId(primary.Id, PhonemeIds[i]), 0.5f);
+                }
 
-            public static CharacterPipeline CreateSwitchingOverrides(int characterIndex)
-            {
-                var primary = CreateExpression("primary-" + characterIndex, 0.50f);
-                var secondary = CreateExpression("secondary-" + characterIndex, 0.25f);
-                var activeProvider = new StubActiveExpressionProvider { Active = primary };
-                var profile = BuildProfile(primary, secondary);
-                return CreateOverlayPipeline(characterIndex, profile, activeProvider, primary, secondary);
-            }
-
-            public void Dispose()
-            {
-                _provider.Dispose();
-                _registry.Dispose();
-            }
-
-            // Override 解決付きの LipSyncPhonemeOverlayInputSource で構成する。
-            // Override は駆動 weight（音素 weight × 音量）で差し替え出力されるため、
-            // FakePhonemeWeightSource へ ratios を流さないと出力が出ない。
-            private static CharacterPipeline CreateOverlayPipeline(
-                int characterIndex,
-                FacialProfile profile,
-                StubActiveExpressionProvider activeProvider,
-                Expression primary,
-                Expression secondary)
-            {
                 var weightSource = new FakePhonemeWeightSource();
                 var provider = new ULipSyncProvider(
                     weightSource,
@@ -373,26 +363,28 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Performance
                     BlendShapeCount);
                 ApplyRatios(weightSource, CreateRatios());
 
-                var bindings = new List<(int, int, IInputSource)>(ReservedSlots.Length);
-                for (int i = 0; i < ReservedSlots.Length; i++)
+                var bindings = new List<(int, int, IInputSource)>(PhonemeIds.Length);
+                for (int i = 0; i < PhonemeIds.Length; i++)
                 {
-                    string slot = ReservedSlots[i];
-                    bindings.Add((
-                        0,
-                        i,
-                        new LipSyncPhonemeOverlayInputSource(
-                            InputSourceId.Parse("lipsync" + characterIndex + ":" + slot),
-                            PhonemeOverlaySlots.MapReservedToPhonemeId(slot),
-                            provider,
-                            BlendShapeCount,
-                            slot,
-                            BlendShapeNames,
-                            profile,
-                            activeProvider,
-                            EmotionLayer)));
+                    var source = new LipSyncPhonemeOverlayInputSource(
+                        InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId("lipsync" + characterIndex, PhonemeIds[i])),
+                        PhonemeIds[i],
+                        provider,
+                        BlendShapeCount,
+                        DefaultMouthId(PhonemeIds[i]),
+                        CreateOverrideShapes(characterIndex, i),
+                        activeProvider);
+                    source.SetExpressionSuppression(suppression);
+                    bindings.Add((0, i, source));
                 }
 
                 return new CharacterPipeline(profile, activeProvider, primary, secondary, bindings, provider);
+            }
+
+            public void Dispose()
+            {
+                _provider.Dispose();
+                _registry.Dispose();
             }
         }
 

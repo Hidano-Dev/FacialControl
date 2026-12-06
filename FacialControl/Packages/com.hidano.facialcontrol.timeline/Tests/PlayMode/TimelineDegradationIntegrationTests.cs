@@ -24,8 +24,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
     public sealed class TimelineDegradationIntegrationTests : SizedTestFixture
     {
         private const string ExpressionLayer = "Expressions";
-        private const string OverlayLayer = "Overlay";
-        private const string BlinkSlot = "blink";
         private const float Tolerance = 0.0001f;
 
         [Test]
@@ -81,32 +79,37 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         [Test]
-        public void TimelinePlayback_WithoutBakeCurves_PlaysProfileValuesAndPreservesSuppressOverlay()
+        public void TimelinePlayback_WithoutBakeCurves_PlaysProfileValues()
         {
             string[] blendShapeNames = { "Smile", "Blink" };
-            FacialProfile profile = CreateSuppressOverlayProfile();
-            TimelineAsset timeline = CreateTimeline("smile_suppress");
+            FacialProfile profile = CreateSimpleProfile("smile", transitionDuration: 0f);
+            TimelineAsset timeline = CreateTimeline("smile");
 
             using var fixture = new TimelinePlaybackFixture(
                 profile,
                 timeline,
                 blendShapeNames,
                 attachBakeAsset: false);
-            using var overlayHarness = new OverlayAggregationHarness(profile, fixture.ExpressionSink, fixture.ValueSink, blendShapeNames);
+            using var aggregation = new AggregationHarness(
+                profile,
+                blendShapeNames.Length,
+                new[]
+                {
+                    (0, 0, (IInputSource)fixture.ValueSink),
+                });
 
             fixture.AdvanceTo(0.25f);
-            overlayHarness.Aggregate();
+            aggregation.Aggregate();
 
             // 値カーブを持たない（Profile 内容ハッシュも空の）Bake は再生を止めず、Warning の診断で知らせる。Play の表情の値は
             // Bake ではなく Profile から遷移計算するので（HID-318）、値も再生する。
             Assert.That(fixture.Receiver.SessionState, Is.EqualTo(TimelineSessionState.Active));
             Assert.That(fixture.Receiver.Diagnostics.Contains(TimelineDiagnosticCode.ProfileMismatch), Is.True);
             Assert.That(fixture.Receiver.Diagnostics.HasErrors, Is.False);
-            Assert.That(fixture.ExpressionSink.ActiveExpressionIds, Is.EquivalentTo(new[] { "smile_suppress" }));
-            Assert.That(overlayHarness.ActiveProvider.TryGetTopActiveExpression(ExpressionLayer)?.Id, Is.EqualTo("smile_suppress"));
+            Assert.That(fixture.ExpressionSink.ActiveExpressionIds, Is.EquivalentTo(new[] { "smile" }));
             Assert.That(fixture.ValueSink.IsValid, Is.True);
-            Assert.That(overlayHarness.Output[0], Is.EqualTo(1f).Within(Tolerance), "Profile の smile_suppress の値");
-            Assert.That(overlayHarness.Output[1], Is.EqualTo(0f).Within(Tolerance), "suppress で既定の blink overlay を止める");
+            Assert.That(aggregation.Output[0], Is.EqualTo(1f).Within(Tolerance), "Profile の smile の値");
+            Assert.That(aggregation.Output[1], Is.EqualTo(0f).Within(Tolerance), "smile が持たない BlendShape は書かれない");
         }
 
         private static FacialProfile CreateSimpleProfile(string expressionId, float transitionDuration)
@@ -130,52 +133,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                             new BlendShapeMapping("Smile", 1f),
                         }),
                 });
-        }
-
-        private static FacialProfile CreateSuppressOverlayProfile()
-        {
-            ExpressionSnapshot defaultBlink = new ExpressionSnapshot(
-                id: "default_blink",
-                transitionDuration: 0f,
-                transitionCurvePreset: TransitionCurvePreset.Linear,
-                blendShapes: new[]
-                {
-                    new BlendShapeSnapshot(string.Empty, "Blink", 1f),
-                },
-                bones: null,
-                rendererPaths: null);
-
-            return new FacialProfile(
-                schemaVersion: "1.0.0",
-                layers: new[]
-                {
-                    new LayerDefinition(ExpressionLayer, 0, ExclusionMode.LastWins),
-                    new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
-                },
-                expressions: new[]
-                {
-                    new Expression(
-                        id: "smile_suppress",
-                        name: "SmileSuppress",
-                        layer: ExpressionLayer,
-                        transitionDuration: 0f,
-                        transitionCurve: TransitionCurve.Linear,
-                        blendShapeValues: new[]
-                        {
-                            new BlendShapeMapping("Smile", 1f),
-                        },
-                        overlays: new[]
-                        {
-                            new OverlaySlotBinding(BlinkSlot, suppress: true, snapshot: null),
-                        }),
-                },
-                rendererPaths: null,
-                layerInputSources: null,
-                defaultOverlays: new[]
-                {
-                    new OverlaySlotBinding(BlinkSlot, suppress: false, snapshot: defaultBlink),
-                },
-                slots: new[] { BlinkSlot });
         }
 
         private static TimelineAsset CreateTimeline(string expressionId)
@@ -297,84 +254,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             public void Dispose()
             {
                 _registry.Dispose();
-            }
-        }
-
-        private sealed class OverlayAggregationHarness : IDisposable
-        {
-            private readonly OverlayInputSource _overlaySource;
-            private readonly AggregationHarness _aggregation;
-
-            public OverlayAggregationHarness(
-                FacialProfile profile,
-                TimelineExpressionStateSink expressionSink,
-                TimelineBakedValueSink valueSink,
-                IReadOnlyList<string> blendShapeNames)
-            {
-                ActiveProvider = new SinkBackedActiveExpressionProvider(profile, ExpressionLayer, expressionSink);
-                _overlaySource = new OverlayInputSource(
-                    InputSourceId.Parse("overlay:blink"),
-                    BlinkSlot,
-                    blendShapeNames.Count,
-                    blendShapeNames,
-                    profile,
-                    ActiveProvider,
-                    ExpressionLayer);
-                _aggregation = new AggregationHarness(
-                    profile,
-                    blendShapeNames.Count,
-                    new[]
-                    {
-                        (0, 0, (IInputSource)valueSink),
-                        (1, 0, (IInputSource)_overlaySource),
-                    });
-            }
-
-            public SinkBackedActiveExpressionProvider ActiveProvider { get; }
-
-            public float[] Output => _aggregation.Output;
-
-            public void Aggregate()
-            {
-                _aggregation.Aggregate();
-            }
-
-            public void Dispose()
-            {
-                _aggregation.Dispose();
-            }
-        }
-
-        private sealed class SinkBackedActiveExpressionProvider : IActiveExpressionProvider
-        {
-            private readonly FacialProfile _profile;
-            private readonly string _layerName;
-            private readonly TimelineExpressionStateSink _expressionSink;
-
-            public SinkBackedActiveExpressionProvider(
-                FacialProfile profile,
-                string layerName,
-                TimelineExpressionStateSink expressionSink)
-            {
-                _profile = profile;
-                _layerName = layerName;
-                _expressionSink = expressionSink;
-            }
-
-            public Expression? TryGetTopActiveExpression(string layerName)
-            {
-                if (!string.Equals(layerName, _layerName, StringComparison.Ordinal))
-                {
-                    return null;
-                }
-
-                IReadOnlyList<string> activeIds = _expressionSink.ActiveExpressionIds;
-                if (activeIds == null || activeIds.Count == 0)
-                {
-                    return null;
-                }
-
-                return _profile.FindExpressionById(activeIds[activeIds.Count - 1]);
             }
         }
 

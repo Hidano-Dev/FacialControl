@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Hidano.FacialControl.Application.UseCases;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
@@ -17,8 +16,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode
     public sealed class LipSyncPhonemeOverlayRegressionTests : SizedTestFixture
     {
         private const float Tolerance = 0.0001f;
-        private const string OverlayLayer = "overlay";
-        private const string SlotA = "a";
+        private const string OverlayLayer = "lipsync";
         private const string PhonemeA = "A";
         private static readonly string[] BlendShapeNames = { "Mouth_A", "Mouth_I" };
 
@@ -32,10 +30,8 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode
                 rendererPaths: null,
                 layerInputSources: new[]
                 {
-                    new[] { new InputSourceDeclaration(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, SlotA), null) },
-                },
-                defaultOverlays: null,
-                slots: PhonemeOverlaySlots.ReservedNames.ToArray());
+                    new[] { new InputSourceDeclaration(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, PhonemeA), null) },
+                });
 
             var weightSource = new FakePhonemeWeightSource();
             weightSource.SetFrame(1f, (PhonemeA, 1f));
@@ -49,7 +45,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode
                 BlendShapeNames.Length);
 
             var source = new LipSyncPhonemeOverlayInputSource(
-                InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, SlotA)),
+                InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, PhonemeA)),
                 PhonemeA,
                 provider,
                 BlendShapeNames.Length);

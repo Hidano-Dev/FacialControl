@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Editor.Inspector.AdapterBindings;
 using Hidano.FacialControl.LipSync.Adapters;
 using Hidano.FacialControl.LipSync.Adapters.Devices;
@@ -15,6 +17,11 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
         private const string AnalyzerProfilePropertyName = "_analyzerProfile";
         private const string PhonemeEntriesPropertyName = "_phonemeEntries";
         private const string MaxWeightScalePropertyName = "_maxWeightScale";
+        private const string TargetLayerPropertyName = "_targetLayer";
+
+        /// <summary>対象レイヤー未指定（先頭レイヤー）の表示。</summary>
+        public const string UnspecifiedTargetLayerChoice = "(未指定: 先頭レイヤー)";
+        private const string MissingTargetLayerSuffix = " (見つかりません)";
 
         public const string RootClassName = "facial-control-lipsync-adapter-binding";
         public const string SlugPropertyFieldName = "ulipsync-adapter-binding-slug-field";
@@ -26,6 +33,7 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             "ulipsync-adapter-binding-default-profile-placeholder";
         public const string PhonemeEntriesSectionName = "ulipsync-adapter-binding-phoneme-section";
         public const string MaxWeightScaleFieldName = "ulipsync-adapter-binding-max-weight-scale-field";
+        public const string TargetLayerFieldName = "ulipsync-adapter-binding-target-layer-field";
 
         public override VisualElement CreatePropertyGUI(SerializedProperty property)
         {
@@ -35,6 +43,7 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             root.style.marginBottom = 2;
 
             AddSlugField(root, property);
+            AddTargetLayerField(root, property);
             AddDeviceDescriptorPopup(root);
             AddAnalyzerProfileField(root, property);
             AddPhonemeEntryList(root, property);
@@ -58,6 +67,77 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
                 name = SlugPropertyFieldName,
             };
             root.Add(field);
+        }
+
+        private static void AddTargetLayerField(VisualElement root, SerializedProperty property)
+        {
+            SerializedProperty layerProperty = property.FindPropertyRelative(TargetLayerPropertyName);
+            if (layerProperty == null)
+            {
+                AddMissingFieldLabel(root, TargetLayerPropertyName);
+                return;
+            }
+
+            string current = layerProperty.stringValue ?? string.Empty;
+            List<string> choices = BuildTargetLayerChoices(property.serializedObject, current);
+            var field = new DropdownField("対象レイヤー", choices, ToTargetLayerChoice(choices, current))
+            {
+                name = TargetLayerFieldName,
+                tooltip = "音素ごとのソース（<slug>:a 等）を起動時に自動でつなぐレイヤー。"
+                    + "レイヤーのソース欄で選ぶ必要はありません。未指定なら先頭レイヤーにつなぎます。",
+            };
+            field.RegisterValueChangedCallback(evt =>
+            {
+                SetString(property, TargetLayerPropertyName, FromTargetLayerChoice(evt.newValue));
+            });
+            root.Add(field);
+        }
+
+        /// <summary>Profile のレイヤー名から対象レイヤーの選択肢を作る（今の値が無ければ「見つかりません」付きで残す）。</summary>
+        public static List<string> BuildTargetLayerChoices(SerializedObject serializedObject, string current)
+        {
+            var choices = new List<string> { UnspecifiedTargetLayerChoice };
+            var profile = serializedObject != null ? serializedObject.targetObject as FacialCharacterProfileSO : null;
+            if (profile != null && profile.Layers != null)
+            {
+                for (int i = 0; i < profile.Layers.Count; i++)
+                {
+                    string name = profile.Layers[i]?.name;
+                    if (!string.IsNullOrEmpty(name) && !choices.Contains(name))
+                    {
+                        choices.Add(name);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(current) && !choices.Contains(current))
+            {
+                choices.Add(current + MissingTargetLayerSuffix);
+            }
+
+            return choices;
+        }
+
+        private static string ToTargetLayerChoice(List<string> choices, string current)
+        {
+            if (string.IsNullOrEmpty(current))
+            {
+                return UnspecifiedTargetLayerChoice;
+            }
+
+            return choices.Contains(current) ? current : current + MissingTargetLayerSuffix;
+        }
+
+        private static string FromTargetLayerChoice(string choice)
+        {
+            if (string.IsNullOrEmpty(choice) || choice == UnspecifiedTargetLayerChoice)
+            {
+                return string.Empty;
+            }
+
+            return choice.EndsWith(MissingTargetLayerSuffix, System.StringComparison.Ordinal)
+                ? choice.Substring(0, choice.Length - MissingTargetLayerSuffix.Length)
+                : choice;
         }
 
         private static void AddDeviceDescriptorPopup(VisualElement root)
@@ -209,6 +289,23 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             if (property != null)
             {
                 property.floatValue = value;
+                serializedObject.ApplyModifiedProperties();
+                MarkTargetDirty(serializedObject);
+            }
+        }
+
+        private static void SetString(
+            SerializedProperty rootProperty,
+            string relativePath,
+            string value)
+        {
+            SerializedObject serializedObject = rootProperty.serializedObject;
+            serializedObject.Update();
+
+            SerializedProperty property = FindFreshRelativeProperty(rootProperty, relativePath);
+            if (property != null)
+            {
+                property.stringValue = value ?? string.Empty;
                 serializedObject.ApplyModifiedProperties();
                 MarkTargetDirty(serializedObject);
             }

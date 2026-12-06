@@ -201,5 +201,66 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
 
             Assert.IsTrue(expression.Suppresses("blink"), "防御コピーされている");
         }
+
+        // --- 音素 Override 表 (HID-533) ---
+
+        [Test]
+        public void Ctor_PhonemeOverrides_DropsBlankEntriesAndKeepsFirstOfDuplicatePhoneme()
+        {
+            var expression = new Expression(
+                "smile", "smile", "emotion", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("smile", 1f) },
+                phonemeOverrides: new[]
+                {
+                    new PhonemeOverride("A", "mouth_a_smile"),
+                    new PhonemeOverride("", "mouth_x"),
+                    new PhonemeOverride("I", ""),
+                    new PhonemeOverride(null, null),
+                    new PhonemeOverride("a", "mouth_a_other"),
+                    new PhonemeOverride("O", "mouth_o_smile"),
+                });
+
+            CollectionAssert.AreEqual(
+                new[] { new PhonemeOverride("A", "mouth_a_smile"), new PhonemeOverride("O", "mouth_o_smile") },
+                expression.PhonemeOverrides.ToArray());
+        }
+
+        [Test]
+        public void TryGetPhonemeOverride_IgnoresPhonemeCase()
+        {
+            var expression = new Expression(
+                "smile", "smile", "emotion", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("smile", 1f) },
+                phonemeOverrides: new[] { new PhonemeOverride("A", "mouth_a_smile") });
+
+            Assert.IsTrue(expression.TryGetPhonemeOverride("a", out string upperHit));
+            Assert.AreEqual("mouth_a_smile", upperHit);
+            Assert.IsTrue(expression.TryGetPhonemeOverride("A", out _));
+            Assert.IsFalse(expression.TryGetPhonemeOverride("I", out string miss));
+            Assert.IsNull(miss);
+            Assert.IsFalse(expression.TryGetPhonemeOverride(null, out _));
+        }
+
+        [Test]
+        public void Ctor_PhonemeOverridesOmitted_IsEmpty()
+        {
+            var expression = new Expression("smile", "smile", "emotion", LayerOverrideMask.None, "smile");
+
+            Assert.AreEqual(0, expression.PhonemeOverrides.Length);
+        }
+
+        [Test]
+        public void Ctor_PhonemeOverrides_CallerArrayChangeDoesNotLeak()
+        {
+            var overrides = new[] { new PhonemeOverride("A", "mouth_a_smile") };
+            var expression = new Expression(
+                "smile", "smile", "emotion", LayerOverrideMask.None, "smile",
+                phonemeOverrides: overrides);
+
+            overrides[0] = new PhonemeOverride("A", "changed");
+
+            Assert.IsTrue(expression.TryGetPhonemeOverride("A", out string id));
+            Assert.AreEqual("mouth_a_smile", id, "防御コピーされている");
+        }
     }
 }

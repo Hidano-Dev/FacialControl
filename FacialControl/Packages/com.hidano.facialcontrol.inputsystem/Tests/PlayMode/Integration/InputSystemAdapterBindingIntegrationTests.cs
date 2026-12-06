@@ -623,8 +623,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
                             0.25f,
                             TransitionCurve.Linear,
                             new[] { new BlendShapeMapping("smile", 1f) }),
-                    },
-                    slots: new[] { "happy" }),
+                    }),
                 blendShapeNames: new List<string> { "smile", "frown" },
                 inputSourceRegistry: registry,
                 facialOutputBus: new FacialOutputBus(),
@@ -830,10 +829,10 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             return binding;
         }
 
-        private AdapterBuildContext CreateContext(IReadOnlyList<string> blendShapeNames = null, string[] slots = null)
+        private AdapterBuildContext CreateContext(IReadOnlyList<string> blendShapeNames = null)
         {
             return new AdapterBuildContext(
-                profile: new FacialProfile("1.0", slots: slots),
+                profile: new FacialProfile("1.0"),
                 blendShapeNames: blendShapeNames ?? new List<string> { "smile", "frown" },
                 inputSourceRegistry: _registry,
                 facialOutputBus: new FacialOutputBus(),

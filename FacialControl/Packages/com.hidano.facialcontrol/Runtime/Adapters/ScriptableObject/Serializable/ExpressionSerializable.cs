@@ -51,10 +51,10 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         [Tooltip("この表情がアクティブな間、出力を止める Expression の id 一覧（抑止リスト）。どの入力から出た出力でも、この表情の適用度に比例して止める。")]
         public List<string> suppressedExpressions = new List<string>();
 
+        [Tooltip("この表情の間だけリップシンクの口形を差し替える、音素ごとの Expression の対応表。")]
+        public List<PhonemeOverrideSerializable> phonemeOverrides = new List<PhonemeOverrideSerializable>();
+
         [Tooltip("AutoExporter がベイクした AnimationClip サンプリング結果のキャッシュ。Runtime fallback 経路で参照される。")]
         public ExpressionSnapshotDto cachedSnapshot;
-
-        [Tooltip("Trigger / Analog 入力で重ね合わせる overlay を slot 単位で宣言する。Default / Suppress / 個別 snapshot override を保持する。")]
-        public List<OverlaySlotBindingSerializable> overlays = new List<OverlaySlotBindingSerializable>();
     }
 }

@@ -7,14 +7,37 @@ using Hidano.FacialControl.Domain.Services;
 
 namespace Hidano.FacialControl.LipSync.Adapters
 {
-    public sealed class LipSyncPhonemeOverlayInputSource : ValueProviderInputSourceBase
+    /// <summary>
+    /// uLipSync の 1 音素ぶんの口形を出す入力源（ソース id <c>&lt;binding slug&gt;:&lt;音素 id の小文字&gt;</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 出力は「口形 × 音素 weight × 音量」。口形は次の順で決まる（HID-533）。
+    /// </para>
+    /// <list type="number">
+    /// <item>アクティブな表情が <see cref="Expression.PhonemeOverrides"/> でこの音素を別の表情に差し替えていれば、その表情の口形</item>
+    /// <item>それ以外は binding の音素ごとの既定の口形（音素に割り当てた Expression）</item>
+    /// </list>
+    /// <para>
+    /// 使っている口形の Expression が抑止リスト（<see cref="Expression.SuppressedExpressionIds"/>）で止められていれば、
+    /// 抑止係数ぶん出力を弱め、係数 1 で出力しない。無音のフレームは出力しない（押さえ込み中は押さえ込み対象に 0 を書く）。
+    /// 毎フレームの処理はヒープ確保をしない。
+    /// </para>
+    /// </remarks>
+    public sealed class LipSyncPhonemeOverlayInputSource : ValueProviderInputSourceBase, IExpressionSuppressible
     {
         /// <summary>
-        /// 音素 slot のソース id（<c>&lt;binding slug&gt;:&lt;slot&gt;</c>。既定 slug なら <c>lipsync:a</c>）を作る。
+        /// 音素のソース id（<c>&lt;binding slug&gt;:&lt;音素 id の小文字&gt;</c>。既定 slug・音素 A なら <c>lipsync:a</c>）を作る。
         /// </summary>
-        public static string ComposeId(string bindingSlug, string slot)
+        public static string ComposeId(string bindingSlug, string phonemeId)
         {
-            return bindingSlug + ":" + slot;
+            return bindingSlug + ":" + ToSubId(phonemeId);
+        }
+
+        /// <summary>音素 id からソース id の後半（小文字）を作る。</summary>
+        public static string ToSubId(string phonemeId)
+        {
+            return (phonemeId ?? string.Empty).ToLowerInvariant();
         }
 
         // provider が出す合成値（uLipSync 委譲後の volume × phoneme weight × snapshot）の総和が
@@ -35,20 +58,11 @@ namespace Hidano.FacialControl.LipSync.Adapters
         private readonly float[] _scratch;
         private readonly bool _phonemeRegistered;
 
-        // ---- Override / Suppress 解決コンテキスト ----
-        // Override は「音素の口形状 snapshot の差し替え」であり、駆動 weight
-        // （音素 weight × 音量）は既定 snapshot と同じ値を使い回す（無音なら出力なし）。
-        // Suppress は当該 slot の出力を止める。
-        // precedence: Expression Override → Suppress → DefaultOverlays → LipSync default
-        // （Documentation~/usage.md「表情側の Override / Suppress」）。
-        // 解決コンテキスト未指定（旧 ctor）の場合は既定出力のみの従来動作。
-        private readonly string _slot;
+        private readonly string _defaultExpressionId;
         private readonly IActiveExpressionProvider _activeProvider;
-        private readonly string _emotionLayerName;
-        private readonly Dictionary<string, ResolvedOverride> _overridesByExpressionId;
-        private readonly bool _hasDefaultBinding;
-        private readonly bool _defaultBindingSuppress;
-        private readonly ResolvedOverride _defaultOverride;
+        private readonly Dictionary<string, ResolvedOverride> _overridesByTriggerId;
+        private readonly string[] _overrideLayers;
+        private ExpressionSuppressionState _suppression;
         private BitArray _currentContributeMask;
 
         public LipSyncPhonemeOverlayInputSource(
@@ -56,20 +70,25 @@ namespace Hidano.FacialControl.LipSync.Adapters
             string phonemeId,
             ULipSyncProvider provider,
             int blendShapeCount)
-            : this(id, phonemeId, provider, blendShapeCount, null, null, null, null, null)
+            : this(id, phonemeId, provider, blendShapeCount, null, null, null)
         {
         }
 
+        /// <param name="id">ソース id。</param>
+        /// <param name="phonemeId">uLipSync の音素 id。</param>
+        /// <param name="provider">音素 weight × 音量を出す provider。</param>
+        /// <param name="blendShapeCount">BlendShape 数。</param>
+        /// <param name="defaultExpressionId">既定の口形の Expression id（抑止の判定に使う）。null 可。</param>
+        /// <param name="overrides">表情ごとの口形の差し替え。先に並んだもののレイヤーを先に調べる。null 可。</param>
+        /// <param name="activeProvider">レイヤーのアクティブな表情を返す provider。null なら差し替えを行わない。</param>
         public LipSyncPhonemeOverlayInputSource(
             InputSourceId id,
             string phonemeId,
             ULipSyncProvider provider,
             int blendShapeCount,
-            string slot,
-            IReadOnlyList<string> blendShapeNames,
-            FacialProfile? resolutionProfile,
-            IActiveExpressionProvider activeProvider,
-            string emotionLayerName)
+            string defaultExpressionId,
+            IReadOnlyList<PhonemeOverrideShape> overrides,
+            IActiveExpressionProvider activeProvider)
             : base(id, blendShapeCount)
         {
             if (provider == null)
@@ -87,58 +106,51 @@ namespace Hidano.FacialControl.LipSync.Adapters
             _currentContributeMask = _defaultContributeMask;
             _suppressOnlyMask = provider.HasSuppressIndices ? provider.SuppressMask : null;
             _defaultContributeMaskWithSuppress = Union(_defaultContributeMask, _suppressOnlyMask);
-            _slot = slot;
+            _defaultExpressionId = string.IsNullOrEmpty(defaultExpressionId) ? null : defaultExpressionId;
             _activeProvider = activeProvider;
-            _emotionLayerName = string.IsNullOrEmpty(emotionLayerName) ? "emotion" : emotionLayerName;
 
-            if (!resolutionProfile.HasValue || string.IsNullOrEmpty(slot) || blendShapeNames == null)
+            if (overrides == null || overrides.Count == 0)
             {
-                _overridesByExpressionId = null;
+                _overridesByTriggerId = null;
+                _overrideLayers = Array.Empty<string>();
                 return;
             }
 
-            FacialProfile profile = resolutionProfile.Value;
-            Dictionary<string, int> nameToIndex = BuildNameToIndex(blendShapeNames);
-
-            _overridesByExpressionId = new Dictionary<string, ResolvedOverride>(StringComparer.Ordinal);
-            var exprSpan = profile.Expressions.Span;
-            for (int i = 0; i < exprSpan.Length; i++)
+            _overridesByTriggerId = new Dictionary<string, ResolvedOverride>(overrides.Count, StringComparer.Ordinal);
+            var layers = new List<string>();
+            for (int i = 0; i < overrides.Count; i++)
             {
-                var expression = exprSpan[i];
-                if (string.IsNullOrEmpty(expression.Id)
-                    || !expression.TryGetOverlay(slot, out OverlaySlotBinding binding)
-                    || binding.Suppress
-                    || !HasEffectiveSnapshot(binding))
+                PhonemeOverrideShape shape = overrides[i];
+                if (string.IsNullOrEmpty(shape.TriggerExpressionId)
+                    || shape.Weights == null
+                    || _overridesByTriggerId.ContainsKey(shape.TriggerExpressionId))
                 {
                     continue;
                 }
 
-                if (!_overridesByExpressionId.ContainsKey(expression.Id))
+                _overridesByTriggerId.Add(
+                    shape.TriggerExpressionId,
+                    ResolvedOverride.Build(shape, blendShapeCount, _suppressOnlyMask));
+                string layer = shape.TriggerLayer ?? string.Empty;
+                if (!layers.Contains(layer))
                 {
-                    _overridesByExpressionId.Add(
-                        expression.Id,
-                        ResolvedOverride.Build(
-                            binding.Snapshot.Value, nameToIndex, blendShapeCount, _suppressOnlyMask));
+                    layers.Add(layer);
                 }
             }
 
-            if (profile.TryGetDefaultOverlay(slot, out OverlaySlotBinding defaultBinding))
-            {
-                _defaultBindingSuppress = defaultBinding.Suppress;
-                if (!defaultBinding.Suppress && HasEffectiveSnapshot(defaultBinding))
-                {
-                    _hasDefaultBinding = true;
-                    _defaultOverride = ResolvedOverride.Build(
-                        defaultBinding.Snapshot.Value, nameToIndex, blendShapeCount, _suppressOnlyMask);
-                }
-                else if (defaultBinding.Suppress)
-                {
-                    _hasDefaultBinding = true;
-                }
-            }
+            _overrideLayers = layers.ToArray();
         }
 
+        /// <summary>音素 id。</summary>
+        public string PhonemeId => _phonemeId;
+
         public override BitArray ContributeMask => _currentContributeMask;
+
+        /// <inheritdoc />
+        public void SetExpressionSuppression(ExpressionSuppressionState suppression)
+        {
+            _suppression = suppression;
+        }
 
         public override bool TryWriteValues(Span<float> output)
         {
@@ -147,15 +159,19 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 return false;
             }
 
-            OverlayResolution resolution = ResolveOverlayState(out ResolvedOverride overrideEntry);
-            if (resolution == OverlayResolution.Suppress)
+            bool overridden = TryResolveOverride(out ResolvedOverride overrideEntry);
+            string effectiveExpressionId = overridden ? overrideEntry.TargetExpressionId : _defaultExpressionId;
+            float suppressFactor = effectiveExpressionId != null && _suppression != null
+                ? _suppression.GetFactor(effectiveExpressionId)
+                : 0f;
+            if (suppressFactor >= 1f)
             {
                 return false;
             }
 
             Span<float> scratch = _scratch;
             scratch.Clear();
-            bool composed = resolution == OverlayResolution.Override
+            bool composed = overridden
                 ? _provider.TryComposePhonemeWeights(_phonemeId, overrideEntry.Weights, scratch)
                 : _provider.TryComposePhonemeWeights(_phonemeId, scratch);
             if (!composed)
@@ -163,9 +179,11 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 return false;
             }
 
+            float keep = suppressFactor > 0f ? 1f - suppressFactor : 1f;
             float sum = 0f;
             for (int i = 0; i < scratch.Length; i++)
             {
+                scratch[i] *= keep;
                 sum += scratch[i];
             }
 
@@ -190,7 +208,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 output[i] = scratch[i];
             }
 
-            if (resolution == OverlayResolution.Override)
+            if (overridden)
             {
                 _currentContributeMask = suppressing ? overrideEntry.MaskWithSuppress : overrideEntry.Mask;
             }
@@ -203,77 +221,29 @@ namespace Hidano.FacialControl.LipSync.Adapters
         }
 
         /// <summary>
-        /// active 表情の phoneme binding → DefaultOverlays の順で自 slot の解決状態を求める。
-        /// 毎フレーム呼ばれるが struct 取得と Dictionary lookup のみで GC アロケーションは発生しない。
-        /// suppress=false かつ BlendShape を 1 つも持たない空 snapshot（Inspector 未設定のまま
-        /// 出力された binding）は default fallback として扱う。
+        /// 差し替えを持つ表情のレイヤーを順に調べ、そのレイヤーのアクティブな表情がこの音素を差し替えていれば返す。
+        /// Dictionary の参照だけでヒープ確保をしない。
         /// </summary>
-        private OverlayResolution ResolveOverlayState(out ResolvedOverride overrideEntry)
+        private bool TryResolveOverride(out ResolvedOverride overrideEntry)
         {
             overrideEntry = default;
-            if (_overridesByExpressionId == null)
+            if (_overridesByTriggerId == null || _activeProvider == null)
             {
-                return OverlayResolution.Default;
+                return false;
             }
 
-            if (_activeProvider != null)
+            for (int i = 0; i < _overrideLayers.Length; i++)
             {
-                Expression? active = _activeProvider.TryGetTopActiveExpression(_emotionLayerName);
-                if (active.HasValue && active.Value.TryGetOverlay(_slot, out OverlaySlotBinding activeBinding))
+                Expression? active = _activeProvider.TryGetTopActiveExpression(_overrideLayers[i]);
+                if (active.HasValue
+                    && !string.IsNullOrEmpty(active.Value.Id)
+                    && _overridesByTriggerId.TryGetValue(active.Value.Id, out overrideEntry))
                 {
-                    if (activeBinding.Suppress)
-                    {
-                        return OverlayResolution.Suppress;
-                    }
-
-                    if (HasEffectiveSnapshot(activeBinding)
-                        && !string.IsNullOrEmpty(active.Value.Id)
-                        && _overridesByExpressionId.TryGetValue(active.Value.Id, out overrideEntry))
-                    {
-                        return OverlayResolution.Override;
-                    }
-
-                    // default fallback（snapshot 無し / 空 snapshot）は DefaultOverlays の判定へ続く。
+                    return true;
                 }
             }
 
-            if (_hasDefaultBinding)
-            {
-                if (_defaultBindingSuppress)
-                {
-                    return OverlayResolution.Suppress;
-                }
-
-                overrideEntry = _defaultOverride;
-                return OverlayResolution.Override;
-            }
-
-            return OverlayResolution.Default;
-        }
-
-        private static bool HasEffectiveSnapshot(in OverlaySlotBinding binding)
-        {
-            return binding.Snapshot.HasValue
-                && binding.Snapshot.Value.BlendShapes.Length > 0;
-        }
-
-        private static Dictionary<string, int> BuildNameToIndex(IReadOnlyList<string> blendShapeNames)
-        {
-            var nameToIndex = new Dictionary<string, int>(blendShapeNames.Count, StringComparer.Ordinal);
-            for (int i = 0; i < blendShapeNames.Count; i++)
-            {
-                string name = blendShapeNames[i];
-                if (string.IsNullOrEmpty(name))
-                {
-                    continue;
-                }
-                if (!nameToIndex.ContainsKey(name))
-                {
-                    nameToIndex.Add(name, i);
-                }
-            }
-
-            return nameToIndex;
+            return false;
         }
 
         private static BitArray Union(BitArray mask, BitArray other)
@@ -308,58 +278,69 @@ namespace Hidano.FacialControl.LipSync.Adapters
             return mask;
         }
 
-        private enum OverlayResolution
-        {
-            Default,
-            Override,
-            Suppress,
-        }
-
         /// <summary>
-        /// Expression / DefaultOverlays の override snapshot を BlendShape index 空間の
-        /// dense 配列へ事前解決したエントリ（per-frame 0-alloc で参照する）。
+        /// 差し替え先の口形を BlendShape index 空間の dense 配列へ事前解決したエントリ（毎フレーム 0-alloc で参照する）。
         /// </summary>
         private readonly struct ResolvedOverride
         {
+            public readonly string TargetExpressionId;
             public readonly float[] Weights;
             public readonly BitArray Mask;
             public readonly BitArray MaskWithSuppress;
 
-            private ResolvedOverride(float[] weights, BitArray mask, BitArray maskWithSuppress)
+            private ResolvedOverride(string targetExpressionId, float[] weights, BitArray mask, BitArray maskWithSuppress)
             {
+                TargetExpressionId = targetExpressionId;
                 Weights = weights;
                 Mask = mask;
                 MaskWithSuppress = maskWithSuppress;
             }
 
-            public static ResolvedOverride Build(
-                ExpressionSnapshot snapshot,
-                IReadOnlyDictionary<string, int> nameToIndex,
-                int blendShapeCount,
-                BitArray suppressMask)
+            public static ResolvedOverride Build(PhonemeOverrideShape shape, int blendShapeCount, BitArray suppressMask)
             {
                 var weights = new float[blendShapeCount];
                 var mask = new BitArray(blendShapeCount, false);
-                var blendShapes = snapshot.BlendShapes.Span;
-                for (int i = 0; i < blendShapes.Length; i++)
+                int length = shape.Weights.Length < blendShapeCount ? shape.Weights.Length : blendShapeCount;
+                for (int i = 0; i < length; i++)
                 {
-                    string name = blendShapes[i].Name;
-                    if (string.IsNullOrEmpty(name) || !nameToIndex.TryGetValue(name, out int index))
+                    float w = shape.Weights[i];
+                    weights[i] = w;
+                    if ((w < 0f ? -w : w) > MaskThreshold)
                     {
-                        continue;
-                    }
-
-                    weights[index] = blendShapes[i].Value;
-                    float w = weights[index];
-                    if (w < 0f) w = -w;
-                    if (w > MaskThreshold)
-                    {
-                        mask[index] = true;
+                        mask[i] = true;
                     }
                 }
 
-                return new ResolvedOverride(weights, mask, Union(mask, suppressMask));
+                string target = string.IsNullOrEmpty(shape.TargetExpressionId) ? null : shape.TargetExpressionId;
+                return new ResolvedOverride(target, weights, mask, Union(mask, suppressMask));
             }
         }
+    }
+
+    /// <summary>
+    /// 「表情 <see cref="TriggerExpressionId"/> がアクティブな間、この音素の口形を表情 <see cref="TargetExpressionId"/> にする」を
+    /// BlendShape index 空間へ解決したもの（<see cref="Expression.PhonemeOverrides"/> 1 件ぶん）。
+    /// </summary>
+    public readonly struct PhonemeOverrideShape
+    {
+        public PhonemeOverrideShape(string triggerExpressionId, string triggerLayer, string targetExpressionId, float[] weights)
+        {
+            TriggerExpressionId = triggerExpressionId;
+            TriggerLayer = triggerLayer;
+            TargetExpressionId = targetExpressionId;
+            Weights = weights;
+        }
+
+        /// <summary>差し替えを持つ表情の id。</summary>
+        public string TriggerExpressionId { get; }
+
+        /// <summary>差し替えを持つ表情のレイヤー名（アクティブかどうかをこのレイヤーで調べる）。</summary>
+        public string TriggerLayer { get; }
+
+        /// <summary>差し替え先の口形を持つ表情の id（抑止の判定に使う）。</summary>
+        public string TargetExpressionId { get; }
+
+        /// <summary>差し替え先の口形（BlendShape index 順。0..1）。</summary>
+        public float[] Weights { get; }
     }
 }
