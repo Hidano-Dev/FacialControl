@@ -262,7 +262,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         }
 
         [Test]
-        public void DefaultOverlayClipSelection_BakesSnapshotThroughSerializedObject()
+        public void DefaultOverlayClipSelection_ClipAssigned_BakesSnapshotThroughSerializedObject()
         {
             // HID-539: clip 割当時の cachedSnapshot ベイクは SerializedProperty 経由で確定する。
             // managed へ直接書くと Inspector の SerializedObject に古い値が残り、後の Apply で消える。

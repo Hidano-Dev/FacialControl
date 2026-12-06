@@ -34,6 +34,9 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         [NonSerialized] private bool _unusedLegacyWarning;
         // getter が異常時に返す保存されない既定値（getter からシリアライズ対象を書き換えないため）。
         [NonSerialized] private List<GazeChannel> _fallbackGazeChannels;
+        [NonSerialized] private List<GazeChannel> _fallbackGazeSource;
+        [NonSerialized] private int _fallbackGazeSourceCount;
+        [NonSerialized] private GazeChannel _fallbackGazeSourceHead;
         [NonSerialized] private BaseExpressionSerializable _fallbackBaseExpression;
         // 依存側置換までのソース互換用。旧 root リストは保存しない。
         // 旧 SO スキーマを検出するためだけに旧キーを受け取る。通常の Gaze API には公開しない。
@@ -65,19 +68,55 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         /// <summary>
         /// 目線チャネル。読むだけでシリアライズ対象のフィールドを書き換えない。
         /// 既定チャネル (id "gaze") の補完は <see cref="OnAfterDeserialize"/> で行い、
-        /// コードから空にした異常時だけ保存されない既定チャネルを返す。
+        /// コードから組んだデータで先頭が欠けている・id が "gaze" でない異常時だけ、先頭を補正した
+        /// 保存されないコピーを返す（2 本目以降のチャネルはそのまま残す）。
         /// </summary>
         public IReadOnlyList<GazeChannel> GazeChannels
         {
             get
             {
-                if (_gazeChannels != null && _gazeChannels.Count > 0 && _gazeChannels[0] != null)
+                if (_gazeChannels != null
+                    && _gazeChannels.Count > 0
+                    && _gazeChannels[0] != null
+                    && string.Equals(_gazeChannels[0].id, "gaze", StringComparison.Ordinal))
                 {
                     return _gazeChannels;
                 }
 
-                return _fallbackGazeChannels ??= new List<GazeChannel> { CreateDefaultGazeChannel() };
+                return GetNormalizedGazeChannelsView();
             }
+        }
+
+        /// <summary>
+        /// 異常時の補正ビュー。元のリストと先頭要素が変わらない限り同じインスタンスを返し、
+        /// 毎フレームの読み出しで確保しない。
+        /// </summary>
+        private List<GazeChannel> GetNormalizedGazeChannelsView()
+        {
+            int count = _gazeChannels != null ? _gazeChannels.Count : 0;
+            GazeChannel head = count > 0 ? _gazeChannels[0] : null;
+            if (_fallbackGazeChannels != null
+                && ReferenceEquals(_fallbackGazeSource, _gazeChannels)
+                && _fallbackGazeSourceCount == count
+                && ReferenceEquals(_fallbackGazeSourceHead, head))
+            {
+                return _fallbackGazeChannels;
+            }
+
+            var view = new List<GazeChannel>(Math.Max(1, count));
+            GazeChannel normalizedHead = head != null ? head.Clone() : CreateDefaultGazeChannel();
+            normalizedHead.id = "gaze";
+            view.Add(normalizedHead);
+            for (int i = 1; i < count; i++)
+            {
+                view.Add(_gazeChannels[i]);
+            }
+
+            _fallbackGazeChannels = view;
+            _fallbackGazeSource = _gazeChannels;
+            _fallbackGazeSourceCount = count;
+            _fallbackGazeSourceHead = head;
+            return view;
         }
         public bool HasLegacyGazeConfigs => _legacyMigrationDetected;
 

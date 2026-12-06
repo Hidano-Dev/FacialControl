@@ -194,6 +194,7 @@ namespace Hidano.FacialControl.Editor.Inspector
 
         protected IExpressionAnimationClipSampler _sampler;
         private bool _autoSavePending;
+        private bool _gazeSettingsShowsMissingChannel;
 
         // Expression 行のサムネイル生成。最初の CreateInspectorGUI で生成し、OnDisable で破棄する
         // （プレビュー用の一時オブジェクトとテクスチャを Inspector より長く残さない）。
@@ -483,8 +484,19 @@ namespace Hidano.FacialControl.Editor.Inspector
             UpdateDebugLabels();
             RebuildExpressionIdMapping();
             RefreshLayerNameChoices();
+            RebuildGazeChannelSettingsIfChannelRestored();
 
             ScheduleAutoSave();
+        }
+
+        /// <summary>
+        /// 目線チャネルが無い表示のまま、別の編集の確定 (OnAfterDeserialize の補完) でチャネルが戻ったら作り直す。
+        /// </summary>
+        private void RebuildGazeChannelSettingsIfChannelRestored()
+        {
+            if (!_gazeSettingsShowsMissingChannel || _gazeChannelsProperty == null) return;
+            if (_gazeChannelsProperty.arraySize == 0) return;
+            BuildGazeChannelSettings(_rootElement?.Q<VisualElement>(GazeChannelSettingsName));
         }
 
         /// <summary>
@@ -496,8 +508,9 @@ namespace Hidano.FacialControl.Editor.Inspector
         /// ただし <c>TrackSerializedObjectValue</c> は panel に接続された状態で一定間隔に差分を調べる仕組みで、
         /// 編集直後・次の確認より前に Inspector が破棄される（別オブジェクトを選ぶ）と通知が来ず、
         /// <see cref="OnDisable"/> の同期保存も予約が無いので走らない。
-        /// そのため Undo グループ付きで確定する編集（<see cref="ApplyModifiedPropertiesAndCollapseUndo"/>）は、
-        /// 確定と同時に本メソッドでも予約する。二重に呼ばれても予約は 1 回にまとまる。
+        /// そのため Inspector が独自に確定する編集（<see cref="ApplyModifiedPropertiesAndScheduleSave"/> /
+        /// <see cref="ApplyModifiedPropertiesAndCollapseUndo"/> 経由）は、確定と同時に本メソッドでも予約する。
+        /// 二重に呼ばれても予約は 1 回にまとまる。
         /// </remarks>
         private void ScheduleAutoSave()
         {
@@ -897,7 +910,7 @@ namespace Hidano.FacialControl.Editor.Inspector
                 int undoGroup = BeginUndoGroup("Add Default Overlay");
                 int newIndex = _defaultOverlaysProperty.arraySize;
                 _defaultOverlaysProperty.InsertArrayElementAtIndex(newIndex);
-                InitializeDefaultOverlayRow(_defaultOverlaysProperty.GetArrayElementAtIndex(newIndex));
+                InitializeDefaultOverlayRow(_defaultOverlaysProperty.GetArrayElementAtIndex(newIndex), newIndex);
                 ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
                 RebuildDefaultOverlayRows(rows);
                 RefreshAllSlotDropdownChoices();
@@ -933,7 +946,7 @@ namespace Hidano.FacialControl.Editor.Inspector
                     if (overlayIndex >= 0 && overlayIndex < _defaultOverlaysProperty.arraySize)
                     {
                         _defaultOverlaysProperty.DeleteArrayElementAtIndex(overlayIndex);
-                        serializedObject.ApplyModifiedProperties();
+                        ApplyModifiedPropertiesAndScheduleSave();
                         RebuildDefaultOverlayRows(rows);
                         RefreshAllSlotDropdownChoices();
                     }
@@ -997,7 +1010,7 @@ namespace Hidano.FacialControl.Editor.Inspector
                     if (p != null)
                     {
                         p.stringValue = evt.newValue ?? string.Empty;
-                        serializedObject.ApplyModifiedProperties();
+                        ApplyModifiedPropertiesAndScheduleSave();
                     }
                 }
             });
@@ -1029,16 +1042,17 @@ namespace Hidano.FacialControl.Editor.Inspector
 
         /// <summary>
         /// 追加直後の Default Overlay 行を初期化する。<c>InsertArrayElementAtIndex</c> は直前の要素を
-        /// 複製するため、slot 以外（clip・snapshot・suppress）を空に戻す。確定は呼び出し側で行う。
+        /// 複製するため、slot はまだ使われていない宣言済み slot（無ければ先頭の宣言）に、
+        /// clip・snapshot・suppress は空に戻す。確定は呼び出し側で行う。
         /// </summary>
-        private void InitializeDefaultOverlayRow(SerializedProperty bindingProp)
+        private void InitializeDefaultOverlayRow(SerializedProperty bindingProp, int newIndex)
         {
             if (bindingProp == null) return;
 
             var slotProp = bindingProp.FindPropertyRelative("slot");
-            if (slotProp != null && string.IsNullOrWhiteSpace(slotProp.stringValue) && _slotNameChoices.Count > 0)
+            if (slotProp != null && _slotNameChoices.Count > 0)
             {
-                slotProp.stringValue = _slotNameChoices[0];
+                slotProp.stringValue = PickUnusedDefaultOverlaySlot(newIndex);
             }
 
             var suppressProp = bindingProp.FindPropertyRelative("suppress");
@@ -1046,6 +1060,24 @@ namespace Hidano.FacialControl.Editor.Inspector
             var clipProp = bindingProp.FindPropertyRelative("animationClip");
             if (clipProp != null) clipProp.objectReferenceValue = null;
             ClearOverlaySnapshotProperty(bindingProp.FindPropertyRelative("cachedSnapshot"));
+        }
+
+        private string PickUnusedDefaultOverlaySlot(int excludeIndex)
+        {
+            for (int c = 0; c < _slotNameChoices.Count; c++)
+            {
+                string candidate = _slotNameChoices[c];
+                bool used = false;
+                for (int i = 0; i < _defaultOverlaysProperty.arraySize && !used; i++)
+                {
+                    if (i == excludeIndex) continue;
+                    var p = _defaultOverlaysProperty.GetArrayElementAtIndex(i).FindPropertyRelative("slot");
+                    used = p != null && string.Equals(p.stringValue, candidate, StringComparison.Ordinal);
+                }
+                if (!used) return candidate;
+            }
+
+            return _slotNameChoices[0];
         }
 
         private void ApplyDefaultOverlayClip(int overlayIndex, AnimationClip clip)
@@ -1253,7 +1285,8 @@ namespace Hidano.FacialControl.Editor.Inspector
             if (container == null || _gazeChannelsProperty == null || !_gazeChannelsProperty.isArray) return;
             container.Clear();
             serializedObject.Update();
-            if (_gazeChannelsProperty.arraySize == 0)
+            _gazeSettingsShowsMissingChannel = _gazeChannelsProperty.arraySize == 0;
+            if (_gazeSettingsShowsMissingChannel)
             {
                 // 既定チャネルは読み込み時 (FacialCharacterProfileSO.OnAfterDeserialize) に補われる。
                 // コードから空にされた場合だけここに来るので、描画では書き換えずボタンで作らせる。
@@ -1352,7 +1385,7 @@ namespace Hidano.FacialControl.Editor.Inspector
                     var p = _gazeChannelsProperty.GetArrayElementAtIndex(0).FindPropertyRelative("expressionBiases");
                     if (p == null) return;
                     SetGazeBiasAmount(p, capturedId, Mathf.Clamp01(evt.newValue));
-                    serializedObject.ApplyModifiedProperties();
+                    ApplyModifiedPropertiesAndScheduleSave();
                 });
                 foldout.Add(slider);
             }
@@ -1540,11 +1573,17 @@ namespace Hidano.FacialControl.Editor.Inspector
 
         private void ApplyModifiedPropertiesAndCollapseUndo(int undoGroup)
         {
-            bool changed = serializedObject.ApplyModifiedProperties();
+            ApplyModifiedPropertiesAndScheduleSave();
             Undo.CollapseUndoOperations(undoGroup);
+        }
 
-            // 破棄直前の編集を取りこぼさないための予約（理由は ScheduleAutoSave の remarks）。
-            if (changed)
+        /// <summary>
+        /// 編集を確定し、変更があれば自動保存も予約する。
+        /// 破棄直前の編集を取りこぼさないための予約（理由は ScheduleAutoSave の remarks）。
+        /// </summary>
+        private void ApplyModifiedPropertiesAndScheduleSave()
+        {
+            if (serializedObject.ApplyModifiedProperties())
             {
                 ScheduleAutoSave();
             }

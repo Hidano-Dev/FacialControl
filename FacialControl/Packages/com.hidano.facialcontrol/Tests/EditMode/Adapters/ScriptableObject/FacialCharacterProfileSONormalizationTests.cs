@@ -48,6 +48,35 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
         }
 
         [Test]
+        public void GazeChannels_NullHeadWithSecondaryChannel_KeepsSecondaryWithoutWritingField()
+        {
+            var camera = new GazeChannel { id = "camera" };
+            var source = new List<GazeChannel> { null, camera };
+            _so.OverrideGazeChannelsField(source);
+
+            var channels = _so.GazeChannels;
+
+            Assert.That(channels, Has.Count.EqualTo(2));
+            Assert.That(channels[0].id, Is.EqualTo("gaze"));
+            Assert.That(channels[1], Is.SameAs(camera), "2 本目以降のチャネルが消えてはいけません。");
+            Assert.That(source[0], Is.Null, "getter がフィールドを書き換えてはいけません。");
+            Assert.That(_so.GazeChannels, Is.SameAs(channels), "補正ビューは読むたびに作り直さないこと。");
+        }
+
+        [Test]
+        public void GazeChannels_HeadWithOtherId_ReturnsHeadAsGazeWithoutWritingField()
+        {
+            var head = new GazeChannel { id = "eye", lookUpAngle = 30f };
+            _so.OverrideGazeChannelsField(new List<GazeChannel> { head });
+
+            var channels = _so.GazeChannels;
+
+            Assert.That(channels[0].id, Is.EqualTo("gaze"));
+            Assert.That(channels[0].lookUpAngle, Is.EqualTo(30f), "先頭チャネルの設定は保つこと。");
+            Assert.That(head.id, Is.EqualTo("eye"), "getter がフィールドを書き換えてはいけません。");
+        }
+
+        [Test]
         public void BaseExpression_NullField_ReturnsEmptyWithoutWritingField()
         {
             _so.OverrideBaseExpressionField(null);

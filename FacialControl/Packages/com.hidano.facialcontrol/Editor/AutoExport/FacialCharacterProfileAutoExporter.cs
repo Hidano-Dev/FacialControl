@@ -136,7 +136,8 @@ namespace Hidano.FacialControl.Editor.AutoExport
             // ここは編集ではなく Play / ビルド前の書き出しなので、SerializedObject 経由で確定せず
             // managed モデルへ直接書く。確定すると焼き直しの差分だけで SO が dirty になり、
             // 上の SaveAssetIfDirty で「保存対象をユーザー編集分に限定する」意図が崩れる。
-            // Inspector が開いていれば、その自動保存が SerializedObject 経由で焼き直して確定する。
+            // この焼き直しはメモリ上だけで、.asset の cachedSnapshot は次に Inspector の自動保存が
+            // 走る（SerializedObject 経由で焼き直して確定する）まで古いまま残る。
             FacialCharacterProfileExporter.SampleAnimationClipsIntoCachedSnapshots(so, new AnimationClipExpressionSampler());
             var dto = FacialCharacterProfileExporter.BuildProfileSnapshotDto(so);
             string json = new SystemTextJsonParser().SerializeProfileSnapshot(dto);
