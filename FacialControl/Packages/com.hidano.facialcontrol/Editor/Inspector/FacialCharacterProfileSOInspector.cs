@@ -14,6 +14,7 @@ using Hidano.FacialControl.Editor.Common;
 using Hidano.FacialControl.Editor.Inspector.AdapterBindings;
 using Hidano.FacialControl.Editor.Sampling;
 using Hidano.FacialControl.Editor.Thumbnails;
+using Hidano.FacialControl.Editor.Variant;
 using Hidano.FacialControl.Editor.Windows.Routing;
 using Hidano.FacialControl.Editor.Windows.Routing.Logic;
 
@@ -33,7 +34,7 @@ namespace Hidano.FacialControl.Editor.Inspector
     /// </para>
     /// </remarks>
     [CustomEditor(typeof(FacialCharacterProfileSO), editorForChildClasses: true)]
-    public class FacialCharacterProfileSOInspector : UnityEditor.Editor
+    public partial class FacialCharacterProfileSOInspector : UnityEditor.Editor
     {
         // ====================================================================
         // VisualElement の name 定数（汎用部分）
@@ -175,7 +176,9 @@ namespace Hidano.FacialControl.Editor.Inspector
         private VisualElement _layersContainer;
         private VisualElement _expressionLibraryContainer;
         private Tab _gazeTab;
-        // CreateInspectorGUI が返すルート要素。
+        // CreateInspectorGUI が返す外側の要素。中身（_rootElement）は作り直すことがある。
+        private VisualElement _outerRoot;
+        // Inspector の中身のルート要素。
         private VisualElement _rootElement;
         private readonly List<ExpressionLayerDropdownField> _expressionLayerDropdowns = new List<ExpressionLayerDropdownField>();
 
@@ -210,11 +213,17 @@ namespace Hidano.FacialControl.Editor.Inspector
             // 二重登録を避けてから登録する。
             EditorApplication.playModeStateChanged -= OnPlayModeStateChangedFlushAutoSave;
             EditorApplication.playModeStateChanged += OnPlayModeStateChangedFlushAutoSave;
+            FacialCharacterProfileVariantSync.Synced -= OnVariantSynced;
+            FacialCharacterProfileVariantSync.Synced += OnVariantSynced;
+            Undo.undoRedoPerformed -= OnVariantUndoRedo;
+            Undo.undoRedoPerformed += OnVariantUndoRedo;
         }
 
         protected virtual void OnDisable()
         {
             EditorApplication.playModeStateChanged -= OnPlayModeStateChangedFlushAutoSave;
+            FacialCharacterProfileVariantSync.Synced -= OnVariantSynced;
+            Undo.undoRedoPerformed -= OnVariantUndoRedo;
 
             DisposeThumbnailService();
 
@@ -257,14 +266,38 @@ namespace Hidano.FacialControl.Editor.Inspector
             // （前回の行の割り当ては Expression 一覧の構築時に ClearBindings で外れる）。
             EnsureThumbnailService();
 
-            var root = new VisualElement();
-            _rootElement = root;
-
+            _outerRoot = new VisualElement();
             var styleSheet = FacialControlStyles.Load();
             if (styleSheet != null)
             {
-                root.styleSheets.Add(styleSheet);
+                _outerRoot.styleSheets.Add(styleSheet);
             }
+
+            BuildInspectorContent();
+            return _outerRoot;
+        }
+
+        /// <summary>
+        /// Inspector の中身を作り直す。Profile Variant (HID-540) の上書きを切り替えて合成し直したときなど、
+        /// 実体の値が SerializedProperty の Bind を経ずに変わったときに使う。
+        /// </summary>
+        internal void RebuildInspectorContent()
+        {
+            if (_outerRoot == null || target == null) return;
+
+            SaveFoldoutViewStates();
+            _rootElement?.RemoveFromHierarchy();
+            serializedObject.Update();
+            BuildInspectorContent();
+            // CreateInspectorGUI の戻り値は Inspector が Bind するが、作り直した中身は自分で Bind する。
+            _rootElement.Bind(serializedObject);
+        }
+
+        private void BuildInspectorContent()
+        {
+            var root = new VisualElement();
+            _rootElement = root;
+            _outerRoot.Add(root);
 
             // BuildLayersSection は内部で MaskField の choices を _layerNameChoices から構築する。
             // そのため先に RefreshLayerNameChoices() を呼んで候補を確定させてから section を構築する。
@@ -272,6 +305,9 @@ namespace Hidano.FacialControl.Editor.Inspector
             _persistedFoldouts.Clear();
 
             BuildSaveStatusBar(root);
+
+            // Profile Variant (HID-540) の base と上書きの状態。
+            BuildVariantHeader(root);
 
             // 参照モデルはタブの上に常時表示する（モデルタブを廃止してアクセス頻度を上げる）。
             BuildReferenceModelDirect(root);
@@ -338,7 +374,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             TrackReferenceModelChanges(root);
 #endif
 
-            return root;
+            ApplyVariantLocks(root);
         }
 
         private void ResolveSerializedProperties()
@@ -371,6 +407,18 @@ namespace Hidano.FacialControl.Editor.Inspector
         protected virtual void FlushAutoExport(
             FacialCharacterProfileSO so, IExpressionAnimationClipSampler sampler)
         {
+            // Profile Variant (HID-540) は上書きを取り込んで base から合成し直し、clip 由来のデータを焼き直してから書き出す。
+            // 合成は managed モデルへ書くので、直後に SerializedObject を取り直して古い値を残さない。
+            if (so is FacialCharacterProfileVariantSO variant && variant.HasUsableBase)
+            {
+                serializedObject.ApplyModifiedPropertiesWithoutUndo();
+                FacialCharacterProfileVariantSync.SyncInMemory(variant, sampler);
+                EditorUtility.SetDirty(variant);
+                serializedObject.Update();
+                FacialCharacterProfileExporter.ExportProfileJson(so);
+                return;
+            }
+
             // cachedSnapshot は clip から作る派生データのため Undo には積まない。
             // managed モデルへ直接書くと Inspector の SerializedObject に古い値が残るので、
             // SerializedObject 経由でベイクして確定する。
@@ -635,7 +683,7 @@ namespace Hidano.FacialControl.Editor.Inspector
                 "レイヤーに値を出すソース（OSC / Input System / ARKit など）の Adapter Binding を登録します。"
                 + "Add ボタンから利用可能な binding を追加し、各 binding は SO 内に直接保存されます。"));
 
-            var listView = new AdapterBindingsListView(_adapterBindingsProperty);
+            var listView = new AdapterBindingsListView(_adapterBindingsProperty, CreateAdapterBindingOverrideContext());
             // Adapter Binding 追加時に Layer が自動追加された場合は、Layers セクションも再描画する。
             listView.OnLayersAutoModified += () =>
             {
@@ -1818,6 +1866,7 @@ namespace Hidano.FacialControl.Editor.Inspector
 
             UpdateRowValidation(row, exprIndex);
 
+            ApplyVariantLocksToExpressionRow(row, exprIndex);
             return row;
         }
 
@@ -3011,7 +3060,8 @@ namespace Hidano.FacialControl.Editor.Inspector
             var choices = BuildLayerDropdownChoices(currentValue);
             dropdown.choices = choices;
             dropdown.SetValueWithoutNotify(currentValue ?? string.Empty);
-            dropdown.SetEnabled(choices.Count > 0);
+            // Profile Variant (HID-540) では所属レイヤーは base のまま（ロックを戻さない）。
+            dropdown.SetEnabled(choices.Count > 0 && !(target is FacialCharacterProfileVariantSO));
         }
 
         protected List<string> CollectExpressionIds()

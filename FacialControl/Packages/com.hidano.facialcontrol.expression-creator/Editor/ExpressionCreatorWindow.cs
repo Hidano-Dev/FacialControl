@@ -45,6 +45,7 @@ namespace Hidano.FacialControl.ExpressionCreator
         private const string RegisteredTabName = "expression-creator-registered-tab";
         private const string ClipEditTabName = "expression-creator-clip-edit-tab";
         private const string RegisteredClipHelpBoxName = "expression-creator-registered-clip-help";
+        internal const string VariantNoticeHelpBoxName = "expression-creator-variant-notice";
         private const string EditProjectClipButtonName = "expression-creator-edit-project-clip-button";
         private const string RegisteredClipDropdownName = "expression-creator-registered-clip-dropdown";
         private const string ClipRowName = "expression-creator-clip-row";
@@ -94,6 +95,7 @@ namespace Hidano.FacialControl.ExpressionCreator
         private AnimationClip _targetClip;
         private VisualElement _clipRow;
         private HelpBox _registeredClipHelpBox;
+        private HelpBox _variantNoticeHelpBox;
         private DropdownField _registeredClipDropdown;
         private readonly List<(string label, AnimationClip clip)> _registeredClipChoices
             = new List<(string label, AnimationClip clip)>();
@@ -260,6 +262,15 @@ namespace Hidano.FacialControl.ExpressionCreator
             _registeredClipHelpBox.name = RegisteredClipHelpBoxName;
             _registeredClipHelpBox.style.marginTop = 4;
             registeredTab.contentContainer.Add(_registeredClipHelpBox);
+
+            // Profile Variant (HID-540) のときの注意書き。
+            _variantNoticeHelpBox = new HelpBox(string.Empty, HelpBoxMessageType.Info)
+            {
+                name = VariantNoticeHelpBoxName,
+            };
+            _variantNoticeHelpBox.style.marginTop = 4;
+            _variantNoticeHelpBox.style.display = DisplayStyle.None;
+            registeredTab.contentContainer.Add(_variantNoticeHelpBox);
 
             var clipEditTab = new Tab("AnimationClip を作成・編集") { name = ClipEditTabName };
             clipTabView.Add(clipEditTab);
@@ -1100,6 +1111,30 @@ namespace Hidano.FacialControl.ExpressionCreator
                 _registeredClipHelpBox.style.display = _registeredClipChoices.Count > 0
                     ? DisplayStyle.None
                     : DisplayStyle.Flex;
+            }
+
+            RefreshVariantNotice(so);
+        }
+
+        /// <summary>
+        /// Profile が Variant (HID-540) のとき、表情の構成は base のもので、Clip の編集がどこに効くかを案内する。
+        /// </summary>
+        private void RefreshVariantNotice(FacialCharacterProfileSO so)
+        {
+            if (_variantNoticeHelpBox == null) return;
+
+            if (so is FacialCharacterProfileVariantSO variant)
+            {
+                string baseName = variant.BaseProfile != null ? variant.BaseProfile.name : "(未設定)";
+                _variantNoticeHelpBox.text =
+                    $"Profile は Variant「{variant.name}」です。表情の一覧は base「{baseName}」の構成です。"
+                    + "AnimationClip を上書きしていない表情の Clip は base と共有なので、編集は base と、"
+                    + "その Clip を上書きしていないすべての Variant に反映されます。";
+                _variantNoticeHelpBox.style.display = DisplayStyle.Flex;
+            }
+            else
+            {
+                _variantNoticeHelpBox.style.display = DisplayStyle.None;
             }
         }
 

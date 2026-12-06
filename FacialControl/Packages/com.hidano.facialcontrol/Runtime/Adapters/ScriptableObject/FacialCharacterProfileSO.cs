@@ -200,6 +200,42 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
 
         public IReadOnlyList<AdapterBindingBase> AdapterBindings => _adapterBindings;
 
+        /// <summary>Profile Variant の合成 (HID-540) が目線チャネルを差し替える。</summary>
+        internal void ReplaceGazeChannels(List<GazeChannel> channels)
+        {
+            _gazeChannels = channels ?? new List<GazeChannel>();
+        }
+
+        /// <summary>Profile Variant の合成 (HID-540) がベース表情を差し替える。</summary>
+        internal void ReplaceBaseExpression(BaseExpressionSerializable baseExpression)
+        {
+            _baseExpression = baseExpression ?? new BaseExpressionSerializable();
+        }
+
+        /// <summary>Profile Variant の合成 (HID-540) が Adapter Binding の一覧を差し替える。</summary>
+        internal void ReplaceAdapterBindings(List<AdapterBindingBase> bindings)
+        {
+            _adapterBindings = bindings ?? new List<AdapterBindingBase>();
+        }
+
+        /// <summary>Profile Variant の合成 (HID-540) がレイヤーを差し替える。</summary>
+        internal void ReplaceLayers(List<LayerDefinitionSerializable> layers)
+        {
+            _layers = layers ?? new List<LayerDefinitionSerializable>();
+        }
+
+        /// <summary>Profile Variant の合成 (HID-540) が表情を差し替える。</summary>
+        internal void ReplaceExpressions(List<ExpressionSerializable> expressions)
+        {
+            _expressions = expressions ?? new List<ExpressionSerializable>();
+        }
+
+        /// <summary>Profile Variant の合成 (HID-540) が RendererPath を差し替える。</summary>
+        internal void ReplaceRendererPaths(List<string> rendererPaths)
+        {
+            _rendererPaths = rendererPaths ?? new List<string>();
+        }
+
         private static GazeChannel CreateDefaultGazeChannel()
         {
             return new GazeChannel { id = "gaze" };

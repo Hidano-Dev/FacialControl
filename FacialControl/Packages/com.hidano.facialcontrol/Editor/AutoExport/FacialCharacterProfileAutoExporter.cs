@@ -57,6 +57,10 @@ namespace Hidano.FacialControl.Editor.AutoExport
         /// <returns>profile.json を書き出せた SO 数。</returns>
         public static int ExportAll(string trigger)
         {
+            // Profile Variant (HID-540) は base の最新の値で合成し直してから書き出す
+            // （base だけ編集して Variant を開かずに Play / ビルドした場合も追従させる）。
+            Variant.FacialCharacterProfileVariantSync.SyncAll();
+
             var guids = AssetDatabase.FindAssets("t:" + nameof(FacialCharacterProfileSO));
             if (guids == null || guids.Length == 0)
             {
