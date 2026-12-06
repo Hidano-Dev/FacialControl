@@ -515,6 +515,44 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
         }
 
         [Test]
+        public void TryGetExpressionWeight_CrossfadeInterrupted_KeepsEachShapeShare()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            sut.Tick(0f);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0.05f); // smile 0.5 / smile_alt 0.5
+
+            active.Set("emotion", null);
+            sut.Tick(0f); // 割り込んで既定へ戻り始めた直後
+
+            sut.TryGetExpressionWeight("smile_alt", out float alt);
+            sut.TryGetExpressionWeight(ExpressionId, out float smile);
+            Assert.That(alt, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f), "割り込みの瞬間に寄与率が跳ねない。");
+            Assert.That(smile, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryWriteValues_CrossfadeInterrupted_SuppressesRemainingReplacementShape()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            var suppression = new Hidano.FacialControl.Domain.Services.ExpressionSuppressionState(profile);
+            suppression.SetFactorForTesting("smile_alt", 1f);
+            sut.SetExpressionSuppression(suppression);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+            active.Set("emotion", null);
+            sut.Tick(0.05f); // smile 0.5 / smile_alt 0.5
+
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f); // 割り込んで再び差し替え先へ向かい始めた直後
+
+            // 残っている smile_alt の寄与は抑止で止まり、smile の寄与だけが出る。
+            Assert.That(Write(sut), Is.EqualTo(new[] { OriginalValue * 0.5f, OriginalValue * 0.25f, 0f }).Within(1e-5f));
+        }
+
+        [Test]
         public void TryWriteValues_ReplacementSuppressed_WritesNothingWhileReplaced()
         {
             var active = new FakeActiveExpressionProvider();

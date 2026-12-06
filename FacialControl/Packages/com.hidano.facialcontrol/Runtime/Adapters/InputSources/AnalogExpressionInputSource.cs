@@ -302,11 +302,9 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
                 if (selector != null)
                 {
-                    // 表情ごとの Overlay の差し替え（HID-544）: クロスフェードの遷移元と遷移先に、それぞれの抑止を効かせる。
+                    // 表情ごとの Overlay の差し替え（HID-544）: 今の形に残っている各 Expression に、それぞれの抑止を効かせる。
                     selector.EnsureInitialized();
-                    float fromScale = scalar * SuppressionScale(hasSuppression, selector.FromExpressionId, rb.ExpressionId);
-                    float targetScale = scalar * SuppressionScale(hasSuppression, selector.TargetExpressionId, rb.ExpressionId);
-                    if (selector.Accumulate(cache, coverage, fromScale, targetScale))
+                    if (selector.Accumulate(cache, coverage, scalar, hasSuppression ? _suppression : null, rb.ExpressionId))
                     {
                         anyContribution = true;
                     }
@@ -343,19 +341,6 @@ namespace Hidano.FacialControl.Adapters.InputSources
             }
 
             return true;
-        }
-
-        // 差し替えの形 expressionId に効く抑止の残り (1 - factor)。Overlay 行の Expression 自身は呼び出し側で掛け済みなので 1。
-        private float SuppressionScale(bool hasSuppression, string expressionId, string overlayExpressionId)
-        {
-            if (!hasSuppression
-                || expressionId == null
-                || string.Equals(expressionId, overlayExpressionId, StringComparison.Ordinal))
-            {
-                return 1f;
-            }
-
-            return 1f - _suppression.GetFactor(expressionId);
         }
 
         /// <inheritdoc />

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Adapters.InputSources
@@ -17,61 +18,58 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// </para>
     /// <para>
     /// 形が切り替わるときは、差し替えを持つ表情の遷移時間で線形にクロスフェードする（差し替えに入るときは入る表情の、
-    /// 既定に戻るときは抜けた表情の遷移時間）。形は BlendShape index 順の値と「その形に含まれるか（0/1）」の組で持ち、
-    /// クロスフェード中は両方を補間する。含まれる度合いは補間率に掛けるので、旧い形にだけある BlendShape は下の値へ戻っていく。
+    /// 既定に戻るときは抜けた表情の遷移時間）。今の形は「形ごとの寄与率」（合計 1）で持つ。クロスフェードは、切り替えた時点の
+    /// 寄与率から遷移先の形 1 へ進行率で寄せる。割り込まれても各形の寄与率が残るので、適用度（<see cref="GetShare"/>）と
+    /// 抑止（<see cref="Accumulate"/>）は形ごとに正しく効く。
     /// </para>
-    /// <para>毎フレームの処理（<see cref="Advance"/>）はヒープ確保をしない。</para>
+    /// <para>
+    /// 各形は値と「その形に含まれるか（1）」を BlendShape ごとに持ち、寄与率を掛けて足す。含まれる度合いは補間率に掛けるので、
+    /// 旧い形にだけある BlendShape は下の値へ戻っていく。
+    /// </para>
+    /// <para>毎フレームの処理（<see cref="Advance"/> / <see cref="Accumulate"/>）はヒープ確保をしない。</para>
     /// </remarks>
     internal sealed class OverlayShapeSelector
     {
-        private readonly Shape _default;
+        // 0 が既定の形、1 以降が差し替え先の形（差し替えを持つ表情ごと）。
+        private readonly Shape[] _shapes;
         private readonly Dictionary<string, Candidate> _candidatesByTriggerId;
         private readonly string[] _triggerLayers;
         private readonly IActiveExpressionProvider _activeProvider;
 
-        // クロスフェードの遷移元の形（割り込まれた遷移では、割り込み時点の混ざった形）。
-        private readonly float[] _fromValues;
-        private readonly float[] _fromPresence;
+        private readonly float[] _weights;
+        private readonly float[] _fromWeights;
 
-        private Shape _target;
-        private Shape _from;
+        private int _targetIndex;
         private float _targetDuration;
         private float _elapsed;
         private float _duration;
-        private float _progress = 1f;
         private bool _fading;
         private bool _initialized;
 
         private OverlayShapeSelector(
-            Shape defaultShape,
+            Shape[] shapes,
             Dictionary<string, Candidate> candidatesByTriggerId,
             string[] triggerLayers,
-            IActiveExpressionProvider activeProvider,
-            int blendShapeCount)
+            IActiveExpressionProvider activeProvider)
         {
-            _default = defaultShape;
+            _shapes = shapes;
             _candidatesByTriggerId = candidatesByTriggerId;
             _triggerLayers = triggerLayers;
             _activeProvider = activeProvider;
-            _fromValues = new float[blendShapeCount];
-            _fromPresence = new float[blendShapeCount];
-            _target = defaultShape;
+            _weights = new float[shapes.Length];
+            _fromWeights = new float[shapes.Length];
+            _weights[0] = 1f;
         }
 
         /// <summary>今向かっている形の Expression id（既定なら Overlay 行の Expression の id）。</summary>
-        public string TargetExpressionId => _target.ExpressionId;
+        public string TargetExpressionId => _shapes[_targetIndex].ExpressionId;
 
         /// <summary><paramref name="expressionId"/> が既定または差し替え先の形として登録されていれば true。</summary>
         public bool ContainsExpression(string expressionId)
         {
-            if (string.Equals(_default.ExpressionId, expressionId, StringComparison.Ordinal))
+            for (int i = 0; i < _shapes.Length; i++)
             {
-                return true;
-            }
-
-            foreach (Candidate candidate in _candidatesByTriggerId.Values)
-            {
-                if (string.Equals(candidate.Shape.ExpressionId, expressionId, StringComparison.Ordinal))
+                if (string.Equals(_shapes[i].ExpressionId, expressionId, StringComparison.Ordinal))
                 {
                     return true;
                 }
@@ -80,21 +78,16 @@ namespace Hidano.FacialControl.Adapters.InputSources
             return false;
         }
 
-        /// <summary>
-        /// 今の形のうち <paramref name="expressionId"/> の形が占める割合（0..1）。クロスフェード中は進行率で
-        /// 遷移元と遷移先に分ける（割り込まれた遷移の遷移元は、直前に向かっていた形として扱う）。
-        /// </summary>
+        /// <summary>今の形のうち <paramref name="expressionId"/> の形が占める割合（0..1）。</summary>
         public float GetShare(string expressionId)
         {
             float share = 0f;
-            if (string.Equals(_target.ExpressionId, expressionId, StringComparison.Ordinal))
+            for (int i = 0; i < _shapes.Length; i++)
             {
-                share += _fading ? _progress : 1f;
-            }
-
-            if (_fading && _from != null && string.Equals(_from.ExpressionId, expressionId, StringComparison.Ordinal))
-            {
-                share += 1f - _progress;
+                if (_weights[i] > 0f && string.Equals(_shapes[i].ExpressionId, expressionId, StringComparison.Ordinal))
+                {
+                    share += _weights[i];
+                }
             }
 
             return share > 1f ? 1f : share;
@@ -124,6 +117,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
             }
 
             Dictionary<string, Candidate> candidates = null;
+            var shapes = new List<Shape>();
             var layers = new List<string>();
             var layerPriorities = new List<int>();
             ReadOnlySpan<Expression> expressions = profile.Expressions.Span;
@@ -151,9 +145,13 @@ namespace Hidano.FacialControl.Adapters.InputSources
                     continue;
                 }
 
-                candidates.Add(trigger.Id, new Candidate(
-                    BuildShape(target.Value, nameToIndex, blendShapeCount, contributeMask),
-                    trigger.TransitionDuration));
+                if (shapes.Count == 0)
+                {
+                    shapes.Add(BuildShape(overlay.Value, nameToIndex, blendShapeCount, contributeMask));
+                }
+
+                candidates.Add(trigger.Id, new Candidate(shapes.Count, trigger.TransitionDuration));
+                shapes.Add(BuildShape(target.Value, nameToIndex, blendShapeCount, contributeMask));
 
                 // 削除・改名済みのレイヤーを指す表情は有効レイヤーへフォールバックして動くので、判定も有効レイヤーで行う。
                 string triggerLayer = profile.GetEffectiveLayer(trigger) ?? string.Empty;
@@ -177,8 +175,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 return null;
             }
 
-            Shape defaultShape = BuildShape(overlay.Value, nameToIndex, blendShapeCount, contributeMask);
-            return new OverlayShapeSelector(defaultShape, candidates, layers.ToArray(), activeProvider, blendShapeCount);
+            return new OverlayShapeSelector(shapes.ToArray(), candidates, layers.ToArray(), activeProvider);
         }
 
         /// <summary>
@@ -187,44 +184,27 @@ namespace Hidano.FacialControl.Adapters.InputSources
         /// </summary>
         public void Advance(float deltaTime)
         {
-            Resolve(out Shape desired, out float desiredDuration);
+            Resolve(out int desired, out float desiredDuration);
 
             if (!_initialized)
             {
                 _initialized = true;
-                _target = desired;
+                SetSole(desired);
+                _targetIndex = desired;
                 _targetDuration = desiredDuration;
                 _fading = false;
-                _progress = 1f;
                 return;
             }
 
-            if (!ReferenceEquals(desired, _target))
+            if (desired != _targetIndex)
             {
-                // 今の混ざった形を遷移元として残す（クロスフェード中でなければ今の遷移先の形そのもの）。
-                float[] toValues = _target.Values;
-                float[] toPresence = _target.Presence;
-                for (int i = 0; i < _fromValues.Length; i++)
-                {
-                    if (_fading)
-                    {
-                        _fromValues[i] += (toValues[i] - _fromValues[i]) * _progress;
-                        _fromPresence[i] += (toPresence[i] - _fromPresence[i]) * _progress;
-                    }
-                    else
-                    {
-                        _fromValues[i] = toValues[i];
-                        _fromPresence[i] = toPresence[i];
-                    }
-                }
-
+                // 切り替えた時点の各形の寄与率から、遷移先の形へ寄せる。
+                Array.Copy(_weights, _fromWeights, _weights.Length);
                 // 差し替えに入るときは入る表情の、既定に戻るときは抜けた表情の遷移時間。
-                _duration = ReferenceEquals(desired, _default) ? _targetDuration : desiredDuration;
-                _from = _target;
-                _target = desired;
+                _duration = desired == 0 ? _targetDuration : desiredDuration;
+                _targetIndex = desired;
                 _targetDuration = desiredDuration;
                 _elapsed = 0f;
-                _progress = 0f;
                 _fading = true;
             }
 
@@ -237,53 +217,15 @@ namespace Hidano.FacialControl.Adapters.InputSources
             float t = _duration > 0f ? _elapsed / _duration : 1f;
             if (t >= 1f)
             {
-                t = 1f;
                 _fading = false;
-                _from = null;
+                SetSole(_targetIndex);
+                return;
             }
-            _progress = t;
-        }
 
-        /// <summary>クロスフェード中の遷移元の Expression id。クロスフェード中でなければ null。</summary>
-        public string FromExpressionId => _fading && _from != null ? _from.ExpressionId : null;
-
-        /// <summary>
-        /// 今の形を <paramref name="values"/> / <paramref name="coverage"/> に足す。遷移元の寄与には
-        /// <paramref name="fromScale"/>、遷移先の寄与には <paramref name="targetScale"/> を掛ける（抑止をそれぞれに効かせるため）。
-        /// 寄与が残らなければ false。
-        /// </summary>
-        public bool Accumulate(Span<float> values, Span<float> coverage, float fromScale, float targetScale)
-        {
-            float targetWeight = (_fading ? _progress : 1f) * targetScale;
-            float fromWeight = _fading ? (1f - _progress) * fromScale : 0f;
-            if (targetWeight <= 0f && fromWeight <= 0f)
+            for (int i = 0; i < _weights.Length; i++)
             {
-                return false;
+                _weights[i] = _fromWeights[i] * (1f - t) + (i == _targetIndex ? t : 0f);
             }
-
-            float[] toValues = _target.Values;
-            float[] toPresence = _target.Presence;
-            int length = values.Length < toValues.Length ? values.Length : toValues.Length;
-            bool writeCoverage = coverage.Length >= length;
-            for (int i = 0; i < length; i++)
-            {
-                float v = toValues[i] * targetWeight;
-                float p = toPresence[i] * targetWeight;
-                if (fromWeight > 0f)
-                {
-                    // 割り込まれた遷移の遷移元は、割り込み時点の混ざった形（_fromValues）を使う。
-                    v += _fromValues[i] * fromWeight;
-                    p += _fromPresence[i] * fromWeight;
-                }
-
-                values[i] += v;
-                if (writeCoverage)
-                {
-                    coverage[i] += p;
-                }
-            }
-
-            return true;
         }
 
         /// <summary>まだ一度も <see cref="Advance"/> していなければ、今の状態に合わせる。</summary>
@@ -295,8 +237,68 @@ namespace Hidano.FacialControl.Adapters.InputSources
             }
         }
 
+        /// <summary>
+        /// 今の形を <paramref name="values"/> / <paramref name="coverage"/> に <paramref name="scalar"/> 倍で足す。
+        /// 形ごとに、その Expression を止める抑止を掛ける（<paramref name="overlayExpressionId"/> の抑止は呼び出し側で掛け済み）。
+        /// 寄与が残らなければ false。
+        /// </summary>
+        public bool Accumulate(
+            Span<float> values,
+            Span<float> coverage,
+            float scalar,
+            ExpressionSuppressionState suppression,
+            string overlayExpressionId)
+        {
+            bool hasSuppression = suppression != null && suppression.HasAny;
+            bool any = false;
+            for (int s = 0; s < _shapes.Length; s++)
+            {
+                float weight = _weights[s];
+                if (weight <= 0f)
+                {
+                    continue;
+                }
+
+                Shape shape = _shapes[s];
+                if (hasSuppression && !string.Equals(shape.ExpressionId, overlayExpressionId, StringComparison.Ordinal))
+                {
+                    weight *= 1f - suppression.GetFactor(shape.ExpressionId);
+                    if (weight <= 0f)
+                    {
+                        continue;
+                    }
+                }
+
+                float w = weight * scalar;
+                int[] indices = shape.Indices;
+                float[] shapeValues = shape.Values;
+                for (int k = 0; k < indices.Length; k++)
+                {
+                    int index = indices[k];
+                    if (index < values.Length)
+                    {
+                        values[index] += shapeValues[k] * w;
+                    }
+                    if (index < coverage.Length)
+                    {
+                        coverage[index] += w;
+                    }
+                }
+
+                any = true;
+            }
+
+            return any;
+        }
+
+        private void SetSole(int index)
+        {
+            Array.Clear(_weights, 0, _weights.Length);
+            _weights[index] = 1f;
+        }
+
         // 差し替えを持つ表情のレイヤーを priority の高い順に調べ、一番上にアクティブな表情が差し替えを持てばその形。
-        private void Resolve(out Shape shape, out float duration)
+        private void Resolve(out int shapeIndex, out float duration)
         {
             for (int i = 0; i < _triggerLayers.Length; i++)
             {
@@ -305,13 +307,13 @@ namespace Hidano.FacialControl.Adapters.InputSources
                     && !string.IsNullOrEmpty(active.Value.Id)
                     && _candidatesByTriggerId.TryGetValue(active.Value.Id, out Candidate candidate))
                 {
-                    shape = candidate.Shape;
+                    shapeIndex = candidate.ShapeIndex;
                     duration = candidate.TransitionDuration;
                     return;
                 }
             }
 
-            shape = _default;
+            shapeIndex = 0;
             duration = 0f;
         }
 
@@ -321,22 +323,24 @@ namespace Hidano.FacialControl.Adapters.InputSources
             int blendShapeCount,
             BitArray contributeMask)
         {
-            var values = new float[blendShapeCount];
-            var presence = new float[blendShapeCount];
+            var indices = new List<int>();
+            var values = new List<float>();
             ReadOnlySpan<BlendShapeMapping> mappings = expression.BlendShapeValues.Span;
             for (int i = 0; i < mappings.Length; i++)
             {
-                if (!nameToIndex.TryGetValue(mappings[i].Name, out int index) || index >= blendShapeCount)
+                if (!nameToIndex.TryGetValue(mappings[i].Name, out int index)
+                    || index >= blendShapeCount
+                    || indices.Contains(index))
                 {
                     continue;
                 }
 
-                values[index] = mappings[i].Value;
-                presence[index] = 1f;
+                indices.Add(index);
+                values.Add(mappings[i].Value);
                 contributeMask[index] = true;
             }
 
-            return new Shape(expression.Id, values, presence);
+            return new Shape(expression.Id, indices.ToArray(), values.ToArray());
         }
 
         private static int FindLayerPriority(FacialProfile profile, string layerName)
@@ -356,25 +360,25 @@ namespace Hidano.FacialControl.Adapters.InputSources
         private sealed class Shape
         {
             public readonly string ExpressionId;
+            public readonly int[] Indices;
             public readonly float[] Values;
-            public readonly float[] Presence;
 
-            public Shape(string expressionId, float[] values, float[] presence)
+            public Shape(string expressionId, int[] indices, float[] values)
             {
                 ExpressionId = expressionId;
+                Indices = indices;
                 Values = values;
-                Presence = presence;
             }
         }
 
         private readonly struct Candidate
         {
-            public readonly Shape Shape;
+            public readonly int ShapeIndex;
             public readonly float TransitionDuration;
 
-            public Candidate(Shape shape, float transitionDuration)
+            public Candidate(int shapeIndex, float transitionDuration)
             {
-                Shape = shape;
+                ShapeIndex = shapeIndex;
                 TransitionDuration = transitionDuration;
             }
         }
