@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Adapters;
+using GazeChannel = Hidano.FacialControl.Adapters.ScriptableObject.GazeChannel;
 
 namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests.AdapterBindings
 {
@@ -23,5 +24,17 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests.Ada
         {
             _baseExpression = value;
         }
+
+        /// <summary>シリアライズ済み <c>_baseExpression</c> field をそのまま返す（getter の副作用検証用）。</summary>
+        public BaseExpressionSerializable RawBaseExpressionField => _baseExpression;
+
+        /// <summary>シリアライズ済み <c>_gazeChannels</c> field を直接差し替える（getter の副作用検証用）。</summary>
+        public void OverrideGazeChannelsField(List<GazeChannel> value)
+        {
+            _gazeChannels = value;
+        }
+
+        /// <summary>シリアライズ済み <c>_gazeChannels</c> field をそのまま返す（getter の副作用検証用）。</summary>
+        public List<GazeChannel> RawGazeChannelsField => _gazeChannels;
     }
 }

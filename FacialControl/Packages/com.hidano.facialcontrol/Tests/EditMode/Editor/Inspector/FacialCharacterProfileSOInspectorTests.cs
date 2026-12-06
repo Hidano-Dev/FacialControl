@@ -236,6 +236,72 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
                 "永続化対象の SerializedObject で animationClip が保持されていません。");
         }
 
+        [Test]
+        public void CreateInspectorGUI_DefaultOverlayWithStaleSnapshot_DoesNotRewriteData()
+        {
+            // HID-539: 描画でデータを書き換えない（以前は行の描画のたびに snapshot を消していた）。
+            _so = CreateProfileWithSlots(BlinkSlotName);
+            var binding = new OverlaySlotBindingSerializable
+            {
+                slot = BlinkSlotName,
+                cachedSnapshot = new Hidano.FacialControl.Adapters.Json.Dto.OverlaySnapshotDto
+                {
+                    blendShapes = new List<Hidano.FacialControl.Adapters.Json.Dto.BlendShapeSnapshotDto>
+                    {
+                        new Hidano.FacialControl.Adapters.Json.Dto.BlendShapeSnapshotDto { rendererPath = "Body", name = "Blink", value = 1f },
+                    },
+                },
+            };
+            _so.DefaultOverlays.Add(binding);
+
+            BuildInspectorRoot();
+
+            Assert.That(_so.DefaultOverlays[0], Is.SameAs(binding));
+            Assert.That(binding.cachedSnapshot.blendShapes, Has.Count.EqualTo(1),
+                "Inspector を表示しただけで Default Overlay の snapshot が書き換えられました。");
+        }
+
+        [Test]
+        public void DefaultOverlayClipSelection_BakesSnapshotThroughSerializedObject()
+        {
+            // HID-539: clip 割当時の cachedSnapshot ベイクは SerializedProperty 経由で確定する。
+            // managed へ直接書くと Inspector の SerializedObject に古い値が残り、後の Apply で消える。
+            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so.DefaultOverlays.Add(new OverlaySlotBindingSerializable { slot = BlinkSlotName });
+
+            var root = BuildInspectorRoot();
+            var clipField = root.Q<ObjectField>(FacialCharacterProfileSOInspector.DefaultOverlayAnimationClipFieldName);
+            clipField.value = CreateBlendShapeClip("DefaultOverlay_BakeClip", "Body", "Blink", 100f);
+
+            _editor.serializedObject.ApplyModifiedProperties();
+
+            var blendShapes = new SerializedObject(_so)
+                .FindProperty("_defaultOverlays")
+                .GetArrayElementAtIndex(0)
+                .FindPropertyRelative("cachedSnapshot")
+                .FindPropertyRelative("blendShapes");
+            Assert.That(blendShapes.arraySize, Is.EqualTo(1), "clip 割当で cachedSnapshot がベイクされていません。");
+            Assert.That(blendShapes.GetArrayElementAtIndex(0).FindPropertyRelative("name").stringValue, Is.EqualTo("Blink"));
+        }
+
+        [Test]
+        public void DefaultOverlayClipSelection_Undo_RestoresPreviousClipAndSnapshot()
+        {
+            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so.DefaultOverlays.Add(new OverlaySlotBindingSerializable { slot = BlinkSlotName });
+
+            var root = BuildInspectorRoot();
+            var clipField = root.Q<ObjectField>(FacialCharacterProfileSOInspector.DefaultOverlayAnimationClipFieldName);
+            clipField.value = CreateBlendShapeClip("DefaultOverlay_UndoClip", "Body", "Blink", 100f);
+            Assert.That(_so.DefaultOverlays[0].animationClip, Is.Not.Null, "前提: clip が割り当てられています。");
+
+            Undo.PerformUndo();
+
+            Assert.That(_so.DefaultOverlays[0].animationClip, Is.Null, "Undo で clip 割当が戻りません。");
+            Assert.That(_so.DefaultOverlays[0].cachedSnapshot.blendShapes, Is.Empty,
+                "Undo で clip と同時にベイクした snapshot も戻る必要があります。");
+        }
+
         // ====================================================================
         // smoke 3: 破棄・再構築で例外を出さない / 破棄時の取りこぼし防止
         // ====================================================================
@@ -387,6 +453,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         {
             var clip = new AnimationClip { name = name };
             _tracked.Add(clip);
+            return clip;
+        }
+
+        private AnimationClip CreateBlendShapeClip(string name, string rendererPath, string blendShape, float value)
+        {
+            var clip = CreateClip(name);
+            clip.SetCurve(rendererPath, typeof(SkinnedMeshRenderer), "blendShape." + blendShape, AnimationCurve.Constant(0f, 1f, value));
             return clip;
         }
 

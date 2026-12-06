@@ -32,6 +32,9 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         [NonSerialized] private List<string> _unusedLegacyIds;
         [NonSerialized] private bool _unusedLegacyDetected;
         [NonSerialized] private bool _unusedLegacyWarning;
+        // getter が異常時に返す保存されない既定値（getter からシリアライズ対象を書き換えないため）。
+        [NonSerialized] private List<GazeChannel> _fallbackGazeChannels;
+        [NonSerialized] private BaseExpressionSerializable _fallbackBaseExpression;
         // 依存側置換までのソース互換用。旧 root リストは保存しない。
         // 旧 SO スキーマを検出するためだけに旧キーを受け取る。通常の Gaze API には公開しない。
 
@@ -49,33 +52,31 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         public string SchemaVersion { get => _schemaVersion; set => _schemaVersion = value; }
         public List<LayerDefinitionSerializable> Layers => _layers;
         public List<ExpressionSerializable> Expressions => _expressions;
+        /// <summary>
+        /// ベース表情。読むだけでシリアライズ対象のフィールドを書き換えない。
+        /// 既定値の補完は <see cref="OnAfterDeserialize"/> で行い、コードから null を入れた異常時だけ
+        /// 保存されない空の値を返す。
+        /// </summary>
         public BaseExpressionSerializable BaseExpression
-        {
-            get
-            {
-                if (_baseExpression == null)
-                {
-                    _baseExpression = new BaseExpressionSerializable();
-                }
-
-                _baseExpression.EnsureCachedSnapshot();
-                return _baseExpression;
-            }
-        }
+            => _baseExpression ?? (_fallbackBaseExpression ??= new BaseExpressionSerializable());
 
         public List<string> RendererPaths => _rendererPaths;
+
+        /// <summary>
+        /// 目線チャネル。読むだけでシリアライズ対象のフィールドを書き換えない。
+        /// 既定チャネル (id "gaze") の補完は <see cref="OnAfterDeserialize"/> で行い、
+        /// コードから空にした異常時だけ保存されない既定チャネルを返す。
+        /// </summary>
         public IReadOnlyList<GazeChannel> GazeChannels
         {
             get
             {
-                if (_gazeChannels == null || _gazeChannels.Count == 0)
-                    _gazeChannels = new List<GazeChannel> { CreateDefaultGazeChannel() };
-                else if (_gazeChannels[0] == null)
-                    _gazeChannels[0] = CreateDefaultGazeChannel();
+                if (_gazeChannels != null && _gazeChannels.Count > 0 && _gazeChannels[0] != null)
+                {
+                    return _gazeChannels;
+                }
 
-                if (!string.Equals(_gazeChannels[0].id, "gaze", System.StringComparison.Ordinal))
-                    _gazeChannels[0].id = "gaze";
-                return _gazeChannels;
+                return _fallbackGazeChannels ??= new List<GazeChannel> { CreateDefaultGazeChannel() };
             }
         }
         public bool HasLegacyGazeConfigs => _legacyMigrationDetected;
@@ -85,8 +86,50 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         /// 旧データは自動変換せず、呼び出し側が警告して読み捨てるために使用する。
         /// </summary>
 
-        /// <summary>旧 _gazeConfigs YAML を新しい gaze channel へ一度だけ移行する。</summary>
+        /// <summary>
+        /// 旧 _gazeConfigs YAML を新しい gaze channel へ一度だけ移行し、読み込んだデータの既定値を補う。
+        /// </summary>
+        /// <remarks>
+        /// 既定値の補完はアセット読み込み・<c>SerializedObject.ApplyModifiedProperties</c> の直後に
+        /// ここで一度だけ行い、getter や Inspector の描画ではデータを書き換えない。
+        /// UnityEngine.Object の参照（AnimationClip 等）はこの時点で解決済みとは限らないため見ない。
+        /// </remarks>
         public void OnAfterDeserialize()
+        {
+            MigrateLegacyGazeConfigs();
+            NormalizeDeserializedData();
+        }
+
+        private void NormalizeDeserializedData()
+        {
+            // 目線: 先頭は常に既定チャネル "gaze"。
+            if (_gazeChannels == null)
+                _gazeChannels = new List<GazeChannel>();
+            if (_gazeChannels.Count == 0)
+                _gazeChannels.Add(CreateDefaultGazeChannel());
+            else if (_gazeChannels[0] == null)
+                _gazeChannels[0] = CreateDefaultGazeChannel();
+            if (!string.Equals(_gazeChannels[0].id, "gaze", StringComparison.Ordinal))
+                _gazeChannels[0].id = "gaze";
+
+            // ベース表情: 未設定でも空の snapshot を持つ。
+            if (_baseExpression == null)
+                _baseExpression = new BaseExpressionSerializable();
+            _baseExpression.EnsureCachedSnapshot();
+
+            // Default Overlays には Suppress が無い（UI で選べない）。旧データの suppress=true は落とす。
+            if (_defaultOverlays != null)
+            {
+                for (int i = 0; i < _defaultOverlays.Count; i++)
+                {
+                    if (_defaultOverlays[i] == null)
+                        _defaultOverlays[i] = new OverlaySlotBindingSerializable();
+                    _defaultOverlays[i].suppress = false;
+                }
+            }
+        }
+
+        private void MigrateLegacyGazeConfigs()
         {
             if (_legacyGazeConfigs == null || _legacyGazeConfigs.Count == 0)
                 return;

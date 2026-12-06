@@ -418,7 +418,12 @@ namespace Hidano.FacialControl.Editor.Inspector
         protected virtual void FlushAutoExport(
             FacialCharacterProfileSO so, IExpressionAnimationClipSampler sampler)
         {
-            FacialCharacterProfileExporter.SampleAnimationClipsIntoCachedSnapshots(so, sampler);
+            // cachedSnapshot は clip から作る派生データのため Undo には積まない。
+            // managed モデルへ直接書くと Inspector の SerializedObject に古い値が残るので、
+            // SerializedObject 経由でベイクして確定する。
+            serializedObject.Update();
+            FacialCharacterProfileExporter.SampleAnimationClipsIntoSerializedObject(serializedObject, sampler);
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
             FacialCharacterProfileExporter.ExportProfileJson(so);
         }
 
@@ -486,10 +491,13 @@ namespace Hidano.FacialControl.Editor.Inspector
         /// 自動保存（profile.json エクスポート + アセット保存）を次の delayCall で実行するよう予約する。
         /// </summary>
         /// <remarks>
-        /// SerializedProperty を経由せず managed モデルを直接書き換えるハンドラ
-        /// （Overlay の Suppress/Override 切替や clip 割当など）は <c>serializedObject.Update()</c> しか
-        /// 呼ばないため、<c>TrackSerializedObjectValue</c> による自動保存監視が発火しない。
-        /// それらのハンドラは本メソッドを明示的に呼び、保存を確実に予約する必要がある。
+        /// Inspector の編集はすべて SerializedProperty 経由で確定するため、通常は
+        /// <c>TrackSerializedObjectValue</c>（<see cref="OnSerializedObjectChanged"/>）から呼ばれる。
+        /// ただし <c>TrackSerializedObjectValue</c> は panel に接続された状態で一定間隔に差分を調べる仕組みで、
+        /// 編集直後・次の確認より前に Inspector が破棄される（別オブジェクトを選ぶ）と通知が来ず、
+        /// <see cref="OnDisable"/> の同期保存も予約が無いので走らない。
+        /// そのため Undo グループ付きで確定する編集（<see cref="ApplyModifiedPropertiesAndCollapseUndo"/>）は、
+        /// 確定と同時に本メソッドでも予約する。二重に呼ばれても予約は 1 回にまとまる。
         /// </remarks>
         private void ScheduleAutoSave()
         {
@@ -886,11 +894,11 @@ namespace Hidano.FacialControl.Editor.Inspector
             var addButton = new Button(() =>
             {
                 serializedObject.Update();
+                int undoGroup = BeginUndoGroup("Add Default Overlay");
                 int newIndex = _defaultOverlaysProperty.arraySize;
                 _defaultOverlaysProperty.InsertArrayElementAtIndex(newIndex);
-                serializedObject.ApplyModifiedProperties();
-                InitializeDefaultOverlayRow(newIndex);
-                serializedObject.Update();
+                InitializeDefaultOverlayRow(_defaultOverlaysProperty.GetArrayElementAtIndex(newIndex));
+                ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
                 RebuildDefaultOverlayRows(rows);
                 RefreshAllSlotDropdownChoices();
             })
@@ -952,8 +960,6 @@ namespace Hidano.FacialControl.Editor.Inspector
                 row.Add(MakeHelpBox("Default Overlay 行を解決できません。", HelpBoxMessageType.Warning));
                 return;
             }
-
-            NormalizeDefaultOverlayBinding(overlayIndex);
 
             var bindingProp = _defaultOverlaysProperty.GetArrayElementAtIndex(overlayIndex);
             var slotProp = bindingProp.FindPropertyRelative("slot");
@@ -1021,20 +1027,25 @@ namespace Hidano.FacialControl.Editor.Inspector
             row.Add(clipField);
         }
 
-        private void InitializeDefaultOverlayRow(int overlayIndex)
+        /// <summary>
+        /// 追加直後の Default Overlay 行を初期化する。<c>InsertArrayElementAtIndex</c> は直前の要素を
+        /// 複製するため、slot 以外（clip・snapshot・suppress）を空に戻す。確定は呼び出し側で行う。
+        /// </summary>
+        private void InitializeDefaultOverlayRow(SerializedProperty bindingProp)
         {
-            var binding = EnsureDefaultOverlayBinding(overlayIndex);
-            if (binding == null) return;
+            if (bindingProp == null) return;
 
-            if (string.IsNullOrWhiteSpace(binding.slot) && _slotNameChoices.Count > 0)
+            var slotProp = bindingProp.FindPropertyRelative("slot");
+            if (slotProp != null && string.IsNullOrWhiteSpace(slotProp.stringValue) && _slotNameChoices.Count > 0)
             {
-                binding.slot = _slotNameChoices[0];
+                slotProp.stringValue = _slotNameChoices[0];
             }
 
-            binding.suppress = false;
-            binding.animationClip = null;
-            binding.cachedSnapshot = OverlaySlotBindingSerializable.CreateEmptySnapshot();
-            EditorUtility.SetDirty(target);
+            var suppressProp = bindingProp.FindPropertyRelative("suppress");
+            if (suppressProp != null) suppressProp.boolValue = false;
+            var clipProp = bindingProp.FindPropertyRelative("animationClip");
+            if (clipProp != null) clipProp.objectReferenceValue = null;
+            ClearOverlaySnapshotProperty(bindingProp.FindPropertyRelative("cachedSnapshot"));
         }
 
         private void ApplyDefaultOverlayClip(int overlayIndex, AnimationClip clip)
@@ -1069,58 +1080,31 @@ namespace Hidano.FacialControl.Editor.Inspector
             var clipProp = bindingProp.FindPropertyRelative("animationClip");
             var snapshotProp = bindingProp.FindPropertyRelative("cachedSnapshot");
 
+            var slotProp = bindingProp.FindPropertyRelative("slot");
+
             if (suppressProp != null) suppressProp.boolValue = false;
             if (clipProp != null) clipProp.objectReferenceValue = clip;
+            BakeOverlaySnapshotProperty(snapshotProp, slotProp != null ? slotProp.stringValue : string.Empty, clip);
+
+            ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
+        }
+
+        /// <summary>
+        /// overlay binding の cachedSnapshot を、割り当てた clip のサンプリング結果（clip が null なら空）で
+        /// SerializedProperty へ書く。clip の割当と同じ Undo グループで確定させる。
+        /// </summary>
+        private void BakeOverlaySnapshotProperty(SerializedProperty snapshotProp, string slot, AnimationClip clip)
+        {
+            if (snapshotProp == null) return;
+
             if (clip == null)
             {
                 ClearOverlaySnapshotProperty(snapshotProp);
+                return;
             }
 
-            ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
-            EditorUtility.SetDirty(target);
-            ScheduleAutoSave();
-        }
-
-        private void NormalizeDefaultOverlayBinding(int overlayIndex)
-        {
-            var binding = EnsureDefaultOverlayBinding(overlayIndex);
-            if (binding == null) return;
-
-            bool changed = binding.suppress;
-            binding.suppress = false;
-            if (binding.animationClip == null && !OverlaySlotBindingSerializable.IsSnapshotEmpty(binding.cachedSnapshot))
-            {
-                binding.cachedSnapshot = OverlaySlotBindingSerializable.CreateEmptySnapshot();
-                changed = true;
-            }
-
-            if (changed)
-            {
-                EditorUtility.SetDirty(target);
-                serializedObject.Update();
-            }
-        }
-
-        private OverlaySlotBindingSerializable GetDefaultOverlayBinding(int overlayIndex)
-        {
-            var profileSO = target as FacialCharacterProfileSO;
-            if (profileSO == null || profileSO.DefaultOverlays == null) return null;
-            if (overlayIndex < 0 || overlayIndex >= profileSO.DefaultOverlays.Count) return null;
-            return profileSO.DefaultOverlays[overlayIndex];
-        }
-
-        private OverlaySlotBindingSerializable EnsureDefaultOverlayBinding(int overlayIndex)
-        {
-            var profileSO = target as FacialCharacterProfileSO;
-            if (profileSO == null || profileSO.DefaultOverlays == null) return null;
-            if (overlayIndex < 0 || overlayIndex >= profileSO.DefaultOverlays.Count) return null;
-
-            if (profileSO.DefaultOverlays[overlayIndex] == null)
-            {
-                profileSO.DefaultOverlays[overlayIndex] = new OverlaySlotBindingSerializable();
-            }
-
-            return profileSO.DefaultOverlays[overlayIndex];
+            snapshotProp.boxedValue = FacialCharacterProfileExporter.CreateOverlaySnapshot(
+                slot, suppress: false, clip, _sampler ?? new AnimationClipExpressionSampler());
         }
 
         private void BuildExpressionLibrarySection(VisualElement root)
@@ -1271,10 +1255,29 @@ namespace Hidano.FacialControl.Editor.Inspector
             serializedObject.Update();
             if (_gazeChannelsProperty.arraySize == 0)
             {
-                // SO の GazeChannels getter が既定チャネルを補う。
-                _ = (target as FacialCharacterProfileSO)?.GazeChannels;
-                serializedObject.Update();
-                if (_gazeChannelsProperty.arraySize == 0) return;
+                // 既定チャネルは読み込み時 (FacialCharacterProfileSO.OnAfterDeserialize) に補われる。
+                // コードから空にされた場合だけここに来るので、描画では書き換えずボタンで作らせる。
+                container.Add(MakeHelpBox("目線チャネルがありません。", HelpBoxMessageType.Warning));
+                var create = new Button(() =>
+                {
+                    serializedObject.Update();
+                    if (_gazeChannelsProperty.arraySize == 0)
+                    {
+                        int undoGroup = BeginUndoGroup("Create Gaze Channel");
+                        // 空配列への Insert は C# の既定値（可動範囲など）を入れないため、既定値ごと書く。
+                        _gazeChannelsProperty.InsertArrayElementAtIndex(0);
+                        _gazeChannelsProperty.GetArrayElementAtIndex(0).boxedValue =
+                            new Hidano.FacialControl.Adapters.ScriptableObject.GazeChannel { id = "gaze" };
+                        ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
+                    }
+                    BuildGazeChannelSettings(container);
+                })
+                {
+                    text = "既定の目線チャネルを作成",
+                };
+                create.style.alignSelf = Align.FlexStart;
+                container.Add(create);
+                return;
             }
 
             var channel = _gazeChannelsProperty.GetArrayElementAtIndex(0);
@@ -1537,8 +1540,14 @@ namespace Hidano.FacialControl.Editor.Inspector
 
         private void ApplyModifiedPropertiesAndCollapseUndo(int undoGroup)
         {
-            serializedObject.ApplyModifiedProperties();
+            bool changed = serializedObject.ApplyModifiedProperties();
             Undo.CollapseUndoOperations(undoGroup);
+
+            // 破棄直前の編集を取りこぼさないための予約（理由は ScheduleAutoSave の remarks）。
+            if (changed)
+            {
+                ScheduleAutoSave();
+            }
         }
 
         private static string ReadStringProperty(SerializedProperty owner, string propertyName)
@@ -2818,8 +2827,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             }
 
             ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
-            EditorUtility.SetDirty(target);
-            ScheduleAutoSave();
         }
 
         private void ApplyExpressionOverlayClip(int exprIndex, string slot, AnimationClip clip)
@@ -2849,26 +2856,9 @@ namespace Hidano.FacialControl.Editor.Inspector
 
             if (suppressProp != null) suppressProp.boolValue = false;
             if (clipProp != null) clipProp.objectReferenceValue = clip;
-            if (clip == null)
-            {
-                ClearOverlaySnapshotProperty(snapshotProp);
-            }
+            BakeOverlaySnapshotProperty(snapshotProp, slot, clip);
 
             ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
-
-            // cachedSnapshot のベイクは AnimationClip サンプリングを伴い SerializedProperty では
-            // 表現しづらいため、確定後に managed モデルへ反映してから再度確定する。
-            if (clip != null && target is FacialCharacterProfileSO profileSO)
-            {
-                serializedObject.Update();
-                FacialCharacterProfileExporter.SampleAnimationClipsIntoCachedSnapshots(
-                    profileSO,
-                    _sampler ?? new AnimationClipExpressionSampler());
-                serializedObject.ApplyModifiedPropertiesWithoutUndo();
-            }
-
-            EditorUtility.SetDirty(target);
-            ScheduleAutoSave();
         }
 
         /// <summary>
