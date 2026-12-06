@@ -392,6 +392,19 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
                         writer.WriteString(suppressed[s]);
                     }
                 }
+
+                // Overlay で重ねる Expression の差し替え (HID-544)。空のときは書かない。
+                ReadOnlySpan<OverlayOverride> overlayOverrides = expression.OverlayOverrides.Span;
+                if (overlayOverrides.Length > 0)
+                {
+                    writer.WriteString("overlay-overrides");
+                    writer.WriteInt32(overlayOverrides.Length);
+                    for (int o = 0; o < overlayOverrides.Length; o++)
+                    {
+                        writer.WriteString(overlayOverrides[o].OverlayExpressionId);
+                        writer.WriteString(overlayOverrides[o].ExpressionId);
+                    }
+                }
             }
         }
 

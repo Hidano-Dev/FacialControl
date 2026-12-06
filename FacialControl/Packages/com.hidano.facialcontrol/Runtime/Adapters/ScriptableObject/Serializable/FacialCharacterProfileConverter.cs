@@ -517,7 +517,8 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 var overrideMask = LayerOverrideMaskSerializable.ToMask(src.layerOverrideMask, orderedLayerNames);
                 result.Add(new Expression(
                     src.id, src.name, src.layer, duration, curve, blendShapes, phonemeOverrides, overrideMask,
-                    src.suppressedExpressions?.ToArray()));
+                    src.suppressedExpressions?.ToArray(),
+                    ConvertOverlayOverrides(src.overlayOverrides)));
             }
             return result.ToArray();
         }
@@ -530,6 +531,18 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
             {
                 var s = source[i];
                 result[i] = s == null ? default : new PhonemeOverride(s.phoneme, s.expressionId);
+            }
+            return result;
+        }
+
+        private static OverlayOverride[] ConvertOverlayOverrides(IReadOnlyList<OverlayOverrideSerializable> source)
+        {
+            if (source == null || source.Count == 0) return null;
+            var result = new OverlayOverride[source.Count];
+            for (int i = 0; i < source.Count; i++)
+            {
+                var s = source[i];
+                result[i] = s == null ? default : new OverlayOverride(s.overlayExpressionId, s.expressionId);
             }
             return result;
         }
@@ -585,6 +598,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 layerOverrideMask = new List<string>(),
                 suppressedExpressions = new List<string>(expression.SuppressedExpressionIds.ToArray()),
                 phonemeOverrides = BuildPhonemeOverrideDtoList(expression.PhonemeOverrides.Span),
+                overlayOverrides = BuildOverlayOverrideDtoList(expression.OverlayOverrides.Span),
                 snapshot = new ExpressionSnapshotDto
                 {
                     transitionDuration = expression.TransitionDuration,
@@ -617,6 +631,20 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 list.Add(new PhonemeOverrideDto
                 {
                     phoneme = overrides[i].Phoneme,
+                    expression = overrides[i].ExpressionId,
+                });
+            }
+            return list;
+        }
+
+        private static List<OverlayOverrideDto> BuildOverlayOverrideDtoList(ReadOnlySpan<OverlayOverride> overrides)
+        {
+            var list = new List<OverlayOverrideDto>(overrides.Length);
+            for (int i = 0; i < overrides.Length; i++)
+            {
+                list.Add(new OverlayOverrideDto
+                {
+                    overlay = overrides[i].OverlayExpressionId,
                     expression = overrides[i].ExpressionId,
                 });
             }

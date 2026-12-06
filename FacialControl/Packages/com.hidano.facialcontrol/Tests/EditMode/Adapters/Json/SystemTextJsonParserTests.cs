@@ -1292,6 +1292,74 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         }
 
         [Test]
+        public void SerializeParseProfile_OverlayOverrides_PreservesOverlayAndExpression()
+        {
+            var layers = new[]
+            {
+                new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                new LayerDefinition("overlay", 1, ExclusionMode.Blend),
+            };
+            var expressions = new[]
+            {
+                new Expression(
+                    "jitome", "Jitome", "emotion",
+                    blendShapeValues: new[] { new BlendShapeMapping("Eye", 0.5f, "Face") },
+                    overlayOverrides: new[] { new OverlayOverride("blink", "blink_jitome") }),
+                new Expression("blink", "Blink", "overlay",
+                    blendShapeValues: new[] { new BlendShapeMapping("Blink", 1f, "Face") }),
+                new Expression("blink_jitome", "BlinkJitome", "overlay",
+                    blendShapeValues: new[] { new BlendShapeMapping("BlinkHalf", 1f, "Face") }),
+            };
+            var profile = new FacialProfile(SystemTextJsonParser.SchemaVersionV2, layers, expressions, rendererPaths: new[] { "Face" });
+
+            var json = _parser.SerializeProfile(profile);
+            StringAssert.Contains(@"""overlayOverrides""", json);
+
+            var parsed = _parser.ParseProfile(json);
+
+            var overrides = parsed.FindExpressionById("jitome").Value.OverlayOverrides.Span;
+            Assert.AreEqual(1, overrides.Length);
+            Assert.AreEqual(new OverlayOverride("blink", "blink_jitome"), overrides[0]);
+            Assert.AreEqual(0, parsed.FindExpressionById("blink").Value.OverlayOverrides.Length);
+        }
+
+        [Test]
+        public void ParseProfile_OverlayOverrideWithEmptyValues_DropsEmptyEntries()
+        {
+            var json = @"{
+    ""schemaVersion"": ""1.0"",
+    ""layers"": [
+        {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [{""id"": ""input""}]}
+    ],
+    ""expressions"": [
+        {
+            ""id"": ""jitome"", ""name"": ""Jitome"", ""layer"": ""emotion"",
+            ""overlayOverrides"": [
+                {""overlay"": """", ""expression"": ""blink_jitome""},
+                {""overlay"": ""smile"", ""expression"": """"},
+                {""overlay"": ""blink"", ""expression"": ""blink_jitome""}
+            ]
+        }
+    ],
+    ""rendererPaths"": []
+}";
+
+            var profile = _parser.ParseProfile(json);
+
+            var overrides = profile.FindExpressionById("jitome").Value.OverlayOverrides.Span;
+            Assert.AreEqual(1, overrides.Length);
+            Assert.AreEqual(new OverlayOverride("blink", "blink_jitome"), overrides[0]);
+        }
+
+        [Test]
+        public void ParseProfile_OverlayOverridesMissing_IsEmpty()
+        {
+            var profile = _parser.ParseProfile(JsonSchemaDefinition.SampleProfileJson);
+
+            Assert.AreEqual(0, profile.FindExpressionById("mouth_a_smile").Value.OverlayOverrides.Length);
+        }
+
+        [Test]
         public void ParseProfile_NonEmptyLegacySlotFields_IgnoresThemAndWarnsOnce()
         {
             LogAssert.Expect(LogType.Warning, new Regex("slots"));

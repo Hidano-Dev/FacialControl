@@ -87,6 +87,10 @@ namespace Hidano.FacialControl.Adapters.InputSources
         /// 出力値は今までと同じ「Expression × 入力値」で、BlendShape ごとの補間率（入力値）を
         /// <see cref="IBlendCoverageSource"/> として出す。false なら Expression × 入力値で置き換える（Analog 行）。
         /// </param>
+        /// <param name="activeExpressionProvider">
+        /// レイヤーのアクティブな表情を返す provider。<paramref name="blendFromLower"/> が true のとき、
+        /// アクティブな表情の <see cref="Expression.OverlayOverrides"/> で重ねる Expression を差し替える（HID-544）。null なら差し替えない。
+        /// </param>
         public AnalogExpressionInputSource(
             InputSourceId id,
             int blendShapeCount,
@@ -94,7 +98,8 @@ namespace Hidano.FacialControl.Adapters.InputSources
             FacialProfile profile,
             IReadOnlyDictionary<string, IAnalogInputSource> sources,
             IReadOnlyList<AnalogExpressionBinding> bindings,
-            bool blendFromLower)
+            bool blendFromLower,
+            IActiveExpressionProvider activeExpressionProvider = null)
             : base(id, blendShapeCount)
         {
             if (blendShapeNames == null) throw new ArgumentNullException(nameof(blendShapeNames));
@@ -155,6 +160,13 @@ namespace Hidano.FacialControl.Adapters.InputSources
                     _contributeMask[idx] = true;
                 }
 
+                // 表情ごとの Overlay の差し替え（HID-544）は下から寄せるモードだけ。置き換えモードで差し替え先の
+                // BlendShape を mask に足すと、差し替えていない間それらを 0 で置き換えてしまうため。
+                OverlayShapeSelector selector = blendFromLower
+                    ? OverlayShapeSelector.TryCreate(
+                        b.ExpressionId, profile, nameToIndex, blendShapeCount, activeExpressionProvider, _contributeMask)
+                    : null;
+
                 resolved.Add(new ResolvedBinding(
                     sourceId: b.SourceId,
                     expressionId: b.ExpressionId,
@@ -163,7 +175,8 @@ namespace Hidano.FacialControl.Adapters.InputSources
                     scale: b.Scale,
                     responseCurve: b.ResponseCurve,
                     blendShapeIndices: indexList.ToArray(),
-                    blendShapeValues: valueList.ToArray()));
+                    blendShapeValues: valueList.ToArray(),
+                    selector: selector));
             }
 
             _resolvedBindings = resolved.Count == 0
@@ -247,6 +260,16 @@ namespace Hidano.FacialControl.Adapters.InputSources
         }
 
         /// <inheritdoc />
+        /// <remarks>表情ごとの Overlay の差し替え（HID-544）のクロスフェードを進める。</remarks>
+        public override void Tick(float deltaTime)
+        {
+            for (int i = 0; i < _resolvedBindings.Length; i++)
+            {
+                _resolvedBindings[i].Selector?.Advance(deltaTime);
+            }
+        }
+
+        /// <inheritdoc />
         public override bool TryWriteValues(Span<float> output)
         {
             int resolvedCount = _resolvedBindings.Length;
@@ -267,14 +290,40 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 if (!TryEvaluateScalar(rb, out float scalar)) continue;
                 if (scalar <= 0f) continue;
 
+                OverlayShapeSelector selector = rb.Selector;
+
                 // 抑止リスト (HID-531): 止められているぶんだけ弱める。
+                // 差し替え中（HID-544）は、Overlay 行の Expression と差し替え先のどちらを止める抑止も効かせる。
                 if (_suppression != null && _suppression.HasAny)
                 {
-                    scalar *= 1f - _suppression.GetFactor(rb.ExpressionId);
+                    float factor = _suppression.GetFactor(rb.ExpressionId);
+                    if (selector != null)
+                    {
+                        float targetFactor = _suppression.GetFactor(selector.TargetExpressionId);
+                        if (targetFactor > factor) factor = targetFactor;
+                    }
+                    scalar *= 1f - factor;
                     if (scalar <= 0f) continue;
                 }
 
                 anyContribution = true;
+                if (selector != null)
+                {
+                    selector.EnsureInitialized();
+                    float[] shapeValues = selector.Values;
+                    float[] shapePresence = selector.Presence;
+                    int shapeLength = shapeValues.Length < cache.Length ? shapeValues.Length : cache.Length;
+                    for (int k = 0; k < shapeLength; k++)
+                    {
+                        cache[k] += shapeValues[k] * scalar;
+                        if (_blendFromLower)
+                        {
+                            coverage[k] += shapePresence[k] * scalar;
+                        }
+                    }
+                    continue;
+                }
+
                 var indices = rb.BlendShapeIndices;
                 var values = rb.BlendShapeValues;
                 for (int k = 0; k < indices.Length; k++)
@@ -354,7 +403,10 @@ namespace Hidano.FacialControl.Adapters.InputSources
             for (int i = 0; i < _resolvedBindings.Length; i++)
             {
                 var rb = _resolvedBindings[i];
-                if (!string.Equals(rb.ExpressionId, expressionId, StringComparison.Ordinal))
+                // 差し替え中（HID-544）は差し替え先の Expression の適用度としても返す（目線バイアス等が差し替え先の設定を読めるように）。
+                bool matchesTarget = rb.Selector != null
+                    && string.Equals(rb.Selector.TargetExpressionId, expressionId, StringComparison.Ordinal);
+                if (!matchesTarget && !string.Equals(rb.ExpressionId, expressionId, StringComparison.Ordinal))
                 {
                     continue;
                 }
@@ -437,6 +489,9 @@ namespace Hidano.FacialControl.Adapters.InputSources
             public readonly int[] BlendShapeIndices;
             public readonly float[] BlendShapeValues;
 
+            /// <summary>表情ごとの Overlay の差し替えがあれば、今の形を決める selector（HID-544）。無ければ null。</summary>
+            public readonly OverlayShapeSelector Selector;
+
             public IAnalogInputSource Source;
 
             public ResolvedBinding(
@@ -447,8 +502,10 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 float scale,
                 AnimationCurve responseCurve,
                 int[] blendShapeIndices,
-                float[] blendShapeValues)
+                float[] blendShapeValues,
+                OverlayShapeSelector selector)
             {
+                Selector = selector;
                 SourceId = sourceId;
                 ExpressionId = expressionId;
                 OriginalSource = source;

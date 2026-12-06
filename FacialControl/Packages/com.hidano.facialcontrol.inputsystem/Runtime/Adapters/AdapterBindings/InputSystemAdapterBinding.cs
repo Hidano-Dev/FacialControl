@@ -673,6 +673,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
         // bindingMode == Overlay のエントリで、重ね先レイヤーごとに AnalogExpressionInputSource を 1 個作る (HID-531)。
         // 下のレイヤーの値から選んだ Expression へ、Action の値（応答カーブ適用後）の割合で寄せる（HID-544。
         // BlendShape ごとの補間率で合成する。Expression の値 0 のキーも下の値から少しずつ 0 へ寄る）。レイヤー weight には触れない。
+        // アクティブな表情が Expression.OverlayOverrides でこの Expression を差し替えていれば、差し替え先の形で重ねる（HID-544）。
         // ソースは <slug>:overlay.<重ね先レイヤー名> で登録し、FacialController が起動時に重ね先レイヤーへ自動で宣言する
         // (IAdapterBindingTargetLayerInputs。HID-536)。Profile の inputSources に書かなくてよい。
         // 同じレイヤーに複数のエントリを重ねられる（値は足し合わされる）。
@@ -762,7 +763,8 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
                     profile: ctx.Profile,
                     sources: sources,
                     bindings: bindingsByLayer[layer],
-                    blendFromLower: true);
+                    blendFromLower: true,
+                    activeExpressionProvider: ctx.ActiveExpressionProvider);
 
                 ctx.InputSourceRegistry.Register(slug, subId, sink);
                 sink.AttachRegistry(ctx.InputSourceRegistry, slug);

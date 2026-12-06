@@ -252,6 +252,69 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         }
 
         // ====================================================================
+        // Overlay の差し替え欄（HID-544）
+        // ====================================================================
+
+        [Test]
+        public void CreateInspectorGUI_OverlayOverrides_ShowsRowPerEntryWithOverlayAndTargetExpression()
+        {
+            _so = CreateProfile();
+            var jitome = CreateExpression("jitome", "Jitome", EmotionLayerName);
+            jitome.overlayOverrides = new List<OverlayOverrideSerializable>
+            {
+                new OverlayOverrideSerializable { overlayExpressionId = "blink", expressionId = "blink_jitome" },
+                new OverlayOverrideSerializable { overlayExpressionId = "blink", expressionId = "ghost_expression" },
+            };
+            _so.Expressions.Add(jitome);
+            _so.Expressions.Add(CreateExpression("blink", "Blink", LipSyncLayerName));
+            _so.Expressions.Add(CreateExpression("blink_jitome", "BlinkJitome", LipSyncLayerName));
+
+            var root = BuildInspectorRoot();
+            var section = FindOverlayOverridesSection(root, 0);
+
+            var rows = section.Query<VisualElement>(FacialCharacterProfileSOInspector.ExpressionOverlayOverrideRowName).ToList();
+            Assert.That(rows, Has.Count.EqualTo(2));
+            Assert.That(rows[0].Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionOverlayOverrideOverlayDropdownName).value,
+                Is.EqualTo("Blink"));
+            Assert.That(rows[0].Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionOverlayOverrideExpressionDropdownName).value,
+                Is.EqualTo("BlinkJitome"));
+            StringAssert.Contains("ghost_expression",
+                rows[1].Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionOverlayOverrideExpressionDropdownName).value);
+            Assert.That(_so.Expressions[0].overlayOverrides[1].expressionId, Is.EqualTo("ghost_expression"),
+                "Inspector を表示しただけでデータを書き換えてはいけません。");
+        }
+
+        [Test]
+        public void OverlayOverrideAddAndRemoveButtons_Click_EditEntries()
+        {
+            _so = CreateProfile();
+            var jitome = CreateExpression("jitome", "Jitome", EmotionLayerName);
+            jitome.overlayOverrides = new List<OverlayOverrideSerializable>
+            {
+                new OverlayOverrideSerializable { overlayExpressionId = "blink", expressionId = "blink_jitome" },
+            };
+            _so.Expressions.Add(jitome);
+            _so.Expressions.Add(CreateExpression("blink", "Blink", LipSyncLayerName));
+            _so.Expressions.Add(CreateExpression("blink_jitome", "BlinkJitome", LipSyncLayerName));
+
+            var root = BuildInspectorRoot();
+            var section = FindOverlayOverridesSection(root, 0);
+
+            Click(section.Q<Button>(FacialCharacterProfileSOInspector.ExpressionOverlayOverrideAddButtonName));
+
+            Assert.That(_so.Expressions[0].overlayOverrides, Has.Count.EqualTo(2));
+            Assert.That(_so.Expressions[0].overlayOverrides[1].overlayExpressionId, Is.Empty, "追加した行は空で始まること。");
+            Assert.That(_so.Expressions[0].overlayOverrides[1].expressionId, Is.Empty, "追加した行は空で始まること。");
+
+            var rows = section.Query<VisualElement>(FacialCharacterProfileSOInspector.ExpressionOverlayOverrideRowName).ToList();
+            Assert.That(rows, Has.Count.EqualTo(2));
+            Click(rows[0].Q<Button>(FacialCharacterProfileSOInspector.ExpressionOverlayOverrideRemoveButtonName));
+
+            Assert.That(_so.Expressions[0].overlayOverrides, Has.Count.EqualTo(1));
+            Assert.That(_so.Expressions[0].overlayOverrides[0].overlayExpressionId, Is.Empty, "残ったのは追加した空の行。");
+        }
+
+        // ====================================================================
         // smoke 3: 破棄・再構築で例外を出さない / 破棄時の取りこぼし防止
         // ====================================================================
 
@@ -422,6 +485,15 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             Assert.That(rows.Count, Is.GreaterThan(expressionIndex), "Expression の行が見つかりません。");
             var section = rows[expressionIndex].Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverridesFoldoutName);
             Assert.That(section, Is.Not.Null, "リップシンクの口形の差し替え欄が見つかりません。");
+            return section;
+        }
+
+        private static VisualElement FindOverlayOverridesSection(VisualElement root, int expressionIndex)
+        {
+            var rows = root.Query<Foldout>(FacialCharacterProfileSOInspector.ExpressionRowFoldoutName).ToList();
+            Assert.That(rows.Count, Is.GreaterThan(expressionIndex), "Expression の行が見つかりません。");
+            var section = rows[expressionIndex].Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionOverlayOverridesFoldoutName);
+            Assert.That(section, Is.Not.Null, "Overlay の差し替え欄が見つかりません。");
             return section;
         }
 

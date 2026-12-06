@@ -262,5 +262,64 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.IsTrue(expression.TryGetPhonemeOverride("A", out string id));
             Assert.AreEqual("mouth_a_smile", id, "防御コピーされている");
         }
+
+        // --- Overlay の差し替え表 (HID-544) ---
+
+        [Test]
+        public void Ctor_OverlayOverrides_DropsBlankEntriesAndKeepsFirstOfDuplicateOverlay()
+        {
+            var expression = new Expression(
+                "jitome", "jitome", "emotion", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("eye", 0.5f) },
+                overlayOverrides: new[]
+                {
+                    new OverlayOverride("blink", "blink_jitome"),
+                    new OverlayOverride("", "x"),
+                    new OverlayOverride("smile", ""),
+                    new OverlayOverride(null, null),
+                    new OverlayOverride("blink", "blink_other"),
+                    new OverlayOverride("smile", "smile_jitome"),
+                });
+
+            CollectionAssert.AreEqual(
+                new[] { new OverlayOverride("blink", "blink_jitome"), new OverlayOverride("smile", "smile_jitome") },
+                expression.OverlayOverrides.ToArray());
+        }
+
+        [Test]
+        public void TryGetOverlayOverride_MatchesOverlayExpressionIdOrdinal()
+        {
+            var expression = new Expression(
+                "jitome", "jitome", "emotion", LayerOverrideMask.None, "jitome",
+                overlayOverrides: new[] { new OverlayOverride("blink", "blink_jitome") });
+
+            Assert.IsTrue(expression.TryGetOverlayOverride("blink", out string hit));
+            Assert.AreEqual("blink_jitome", hit);
+            Assert.IsFalse(expression.TryGetOverlayOverride("Blink", out string miss), "Expression id は大文字小文字を区別する");
+            Assert.IsNull(miss);
+            Assert.IsFalse(expression.TryGetOverlayOverride(null, out _));
+        }
+
+        [Test]
+        public void Ctor_OverlayOverridesOmitted_IsEmpty()
+        {
+            var expression = new Expression("smile", "smile", "emotion", LayerOverrideMask.None, "smile");
+
+            Assert.AreEqual(0, expression.OverlayOverrides.Length);
+        }
+
+        [Test]
+        public void Ctor_OverlayOverrides_CallerArrayChangeDoesNotLeak()
+        {
+            var overrides = new[] { new OverlayOverride("blink", "blink_jitome") };
+            var expression = new Expression(
+                "jitome", "jitome", "emotion", LayerOverrideMask.None, "jitome",
+                overlayOverrides: overrides);
+
+            overrides[0] = new OverlayOverride("blink", "changed");
+
+            Assert.IsTrue(expression.TryGetOverlayOverride("blink", out string id));
+            Assert.AreEqual("blink_jitome", id, "防御コピーされている");
+        }
     }
 }

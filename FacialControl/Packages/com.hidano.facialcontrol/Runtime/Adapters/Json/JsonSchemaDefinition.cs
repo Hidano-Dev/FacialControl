@@ -136,6 +136,11 @@ namespace Hidano.FacialControl.Adapters.Json
                 /// 音素ごとの口形の差し替え表（この表情の間だけ音素の口形を別の Expression にする。HID-533）。
                 /// </summary>
                 public const string PhonemeOverrides = "phonemeOverrides";
+
+                /// <summary>
+                /// Overlay で重ねる Expression の差し替え表（この表情の間だけ Overlay の Expression を別の Expression にする。HID-544）。
+                /// </summary>
+                public const string OverlayOverrides = "overlayOverrides";
             }
 
             /// <summary>
@@ -145,6 +150,18 @@ namespace Hidano.FacialControl.Adapters.Json
             {
                 /// <summary>音素の id（大文字小文字を区別しない）</summary>
                 public const string Phoneme = "phoneme";
+
+                /// <summary>差し替え先 Expression の id</summary>
+                public const string Expression = "expression";
+            }
+
+            /// <summary>
+            /// <c>expressions[].overlayOverrides[]</c> の各エントリのフィールド名（HID-544）。
+            /// </summary>
+            public static class OverlayOverride
+            {
+                /// <summary>Overlay で重ねる Expression の id</summary>
+                public const string Overlay = "overlay";
 
                 /// <summary>差し替え先 Expression の id</summary>
                 public const string Expression = "expression";

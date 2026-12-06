@@ -27,6 +27,7 @@
                     "expression": "mouth_a_smile"
                 }
             ],
+            "overlayOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",
@@ -44,6 +45,7 @@
             ],
             "suppressedExpressions": [],
             "phonemeOverrides": [],
+            "overlayOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",
@@ -69,6 +71,7 @@
             ],
             "suppressedExpressions": [],
             "phonemeOverrides": [],
+            "overlayOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",
@@ -94,6 +97,7 @@
             ],
             "suppressedExpressions": [],
             "phonemeOverrides": [],
+            "overlayOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",
@@ -119,6 +123,7 @@
             ],
             "suppressedExpressions": [],
             "phonemeOverrides": [],
+            "overlayOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",
@@ -144,6 +149,7 @@
             ],
             "suppressedExpressions": [],
             "phonemeOverrides": [],
+            "overlayOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",
@@ -169,6 +175,7 @@
             ],
             "suppressedExpressions": [],
             "phonemeOverrides": [],
+            "overlayOverrides": [],
             "snapshot": {
                 "transitionDuration": 0.06666667014360428,
                 "transitionCurvePreset": "Linear",

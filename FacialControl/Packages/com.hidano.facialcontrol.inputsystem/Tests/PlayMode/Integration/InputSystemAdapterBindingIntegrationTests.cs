@@ -343,6 +343,85 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
         }
 
         [Test]
+        public void OnStart_OverlayPath_ActiveExpressionHasOverlayOverride_WritesReplacementExpression()
+        {
+            const string slug = "input-system-overlay-override";
+            _sourceAsset = CreateValueActionAsset("Expression", "CloseWeight", "<Gamepad>/rightTrigger");
+            _binding = CreateBinding(slug, _sourceAsset, "Expression", new List<ExpressionBindingEntry>
+            {
+                new ExpressionBindingEntry
+                {
+                    bindingMode = BindingMode.Overlay,
+                    actionName = "CloseWeight",
+                    expressionId = "expr-close",
+                    overlayTargetLayer = "overlay",
+                },
+            });
+
+            // ジト目（emotion）の間は、Overlay 行の expr-close を expr-close-alt に差し替える（HID-544）。
+            var profile = new FacialProfile(
+                "1.0",
+                layers: new[]
+                {
+                    new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                    new LayerDefinition("overlay", 1, ExclusionMode.Blend),
+                },
+                expressions: new[]
+                {
+                    new Expression("expr-jitome", "Jitome", "emotion", 0f, TransitionCurve.Linear,
+                        new[] { new BlendShapeMapping("smile", 0.1f) },
+                        overlayOverrides: new[] { new OverlayOverride("expr-close", "expr-close-alt") }),
+                    new Expression("expr-close", "Close", "overlay", 0.25f, TransitionCurve.Linear,
+                        new[] { new BlendShapeMapping("frown", 0.6f) }),
+                    new Expression("expr-close-alt", "CloseAlt", "overlay", 0.25f, TransitionCurve.Linear,
+                        new[] { new BlendShapeMapping("smile", 0.4f) }),
+                });
+            var active = new StubActiveExpressionProvider();
+            active.Set("emotion", profile.FindExpressionById("expr-jitome"));
+
+            var ctx = new AdapterBuildContext(
+                profile: profile,
+                blendShapeNames: new List<string> { "smile", "frown" },
+                inputSourceRegistry: _registry,
+                facialOutputBus: new FacialOutputBus(),
+                timeProvider: new UnityTimeProvider(),
+                hostGameObject: _hostGameObject,
+                lipSyncProvider: null,
+                activeExpressionProvider: active);
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+
+            Assert.IsTrue(_registry.TryResolve(slug + ":overlay.overlay", out IInputSource source));
+            _registry.Replace(AdapterSlug.Parse(slug), "CloseWeight", new StubAnalogInputSource("CloseWeight", 0.5f));
+            source.Tick(0f);
+
+            var output = new float[2];
+            Assert.IsTrue(source.TryWriteValues(output));
+            Assert.AreEqual(0.4f * 0.5f, output[0], 1e-5f, "差し替え先の expr-close-alt × Action の値。");
+            Assert.AreEqual(0f, output[1], 1e-5f);
+
+            var coverage = new float[2];
+            ((IBlendCoverageSource)source).WriteBlendCoverage(coverage);
+            Assert.AreEqual(0.5f, coverage[0], 1e-5f);
+            Assert.AreEqual(0f, coverage[1], 1e-5f, "差し替え中は元の expr-close の BlendShape を下の値のままにする。");
+        }
+
+        private sealed class StubActiveExpressionProvider : IActiveExpressionProvider
+        {
+            private readonly Dictionary<string, Expression?> _byLayer = new Dictionary<string, Expression?>();
+
+            public void Set(string layer, Expression? expression)
+            {
+                _byLayer[layer] = expression;
+            }
+
+            public Expression? TryGetTopActiveExpression(string layerName)
+            {
+                return layerName != null && _byLayer.TryGetValue(layerName, out var e) ? e : null;
+            }
+        }
+
+        [Test]
         public void OnStart_OverlayPath_TwoEntriesOnSameLayer_BothContribute()
         {
             const string slug = "input-system-overlay-two";

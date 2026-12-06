@@ -10,6 +10,8 @@
 
 ### Changed
 
+- **Overlay 行を、下の顔から Expression へ寄せる合成に変えた（HID-544）。** これまでは重ね先レイヤーの BlendShape を「Expression × 押し込み量」で置き換えていたため、押し込みが浅いと下の表情（笑顔の目など）が消えていた。今は BlendShape ごとに `下 + (Expression − 下) × 押し込み量` で寄せる（1.0.0 より前の、レイヤー重みで寄せていた見た目に戻る。レイヤー重みには触れないので、同じレイヤーに複数の Overlay 行を重ねても奪い合わない）。Analog 行は変わらない
+- アクティブな表情の「Overlay の差し替え」（core の `Expression.OverlayOverrides`、HID-544）で、Overlay 行の Expression を差し替えるようにした（例: ジト目の間はまばたきをジト目用にする）。表情の遷移時間でクロスフェードする
 - **（破壊的変更）ソース id を改めた（HID-536）。** 移行処理は無い
   - Analog 表情: `<slug>:analog-expression` → `<slug>:analog`
   - Overlay 行: `<slug>:overlay:<重ね先レイヤー名>` → `<slug>:overlay.<重ね先レイヤー名>`。Profile には書かず、起動時に重ね先レイヤーへ自動で足す（`IAdapterBindingTargetLayerInputs`）。同梱サンプルの overlay レイヤーの宣言も外した
