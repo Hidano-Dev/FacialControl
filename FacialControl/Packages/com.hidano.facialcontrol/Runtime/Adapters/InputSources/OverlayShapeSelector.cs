@@ -35,9 +35,11 @@ namespace Hidano.FacialControl.Adapters.InputSources
         private readonly float[] _fromPresence;
 
         private Shape _target;
+        private Shape _from;
         private float _targetDuration;
         private float _elapsed;
         private float _duration;
+        private float _progress = 1f;
         private bool _fading;
         private bool _initialized;
 
@@ -67,6 +69,45 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
         /// <summary>今向かっている形の Expression id（既定なら Overlay 行の Expression の id）。</summary>
         public string TargetExpressionId => _target.ExpressionId;
+
+        /// <summary><paramref name="expressionId"/> が既定または差し替え先の形として登録されていれば true。</summary>
+        public bool ContainsExpression(string expressionId)
+        {
+            if (string.Equals(_default.ExpressionId, expressionId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            foreach (Candidate candidate in _candidatesByTriggerId.Values)
+            {
+                if (string.Equals(candidate.Shape.ExpressionId, expressionId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 今の形のうち <paramref name="expressionId"/> の形が占める割合（0..1）。クロスフェード中は進行率で
+        /// 遷移元と遷移先に分ける（割り込まれた遷移の遷移元は、直前に向かっていた形として扱う）。
+        /// </summary>
+        public float GetShare(string expressionId)
+        {
+            float share = 0f;
+            if (string.Equals(_target.ExpressionId, expressionId, StringComparison.Ordinal))
+            {
+                share += _fading ? _progress : 1f;
+            }
+
+            if (_fading && _from != null && string.Equals(_from.ExpressionId, expressionId, StringComparison.Ordinal))
+            {
+                share += 1f - _progress;
+            }
+
+            return share > 1f ? 1f : share;
+        }
 
         /// <summary>
         /// Profile に <paramref name="overlayExpressionId"/> を差し替える表情があれば作る。無ければ null。
@@ -174,9 +215,11 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 Array.Copy(_presence, _fromPresence, _presence.Length);
                 // 差し替えに入るときは入る表情の、既定に戻るときは抜けた表情の遷移時間。
                 _duration = ReferenceEquals(desired, _default) ? _targetDuration : desiredDuration;
+                _from = _target;
                 _target = desired;
                 _targetDuration = desiredDuration;
                 _elapsed = 0f;
+                _progress = 0f;
                 _fading = true;
             }
 
@@ -191,7 +234,9 @@ namespace Hidano.FacialControl.Adapters.InputSources
             {
                 t = 1f;
                 _fading = false;
+                _from = null;
             }
+            _progress = t;
 
             float[] toValues = _target.Values;
             float[] toPresence = _target.Presence;

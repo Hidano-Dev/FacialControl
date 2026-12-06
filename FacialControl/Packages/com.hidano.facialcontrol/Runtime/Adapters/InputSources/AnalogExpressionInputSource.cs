@@ -403,18 +403,34 @@ namespace Hidano.FacialControl.Adapters.InputSources
             for (int i = 0; i < _resolvedBindings.Length; i++)
             {
                 var rb = _resolvedBindings[i];
-                // 差し替え中（HID-544）は差し替え先の Expression の適用度としても返す（目線バイアス等が差し替え先の設定を読めるように）。
-                bool matchesTarget = rb.Selector != null
-                    && string.Equals(rb.Selector.TargetExpressionId, expressionId, StringComparison.Ordinal);
-                if (!matchesTarget && !string.Equals(rb.ExpressionId, expressionId, StringComparison.Ordinal))
+                OverlayShapeSelector selector = rb.Selector;
+                if (selector == null)
+                {
+                    if (!string.Equals(rb.ExpressionId, expressionId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    found = true;
+                    if (TryEvaluateScalar(rb, out float plain) && plain > 0f)
+                    {
+                        sum += plain;
+                    }
+                    continue;
+                }
+
+                // 表情ごとの Overlay の差し替え（HID-544）があれば、今の形のうちその Expression の形が占める割合を掛ける。
+                // 目線バイアス等が、BlendShape と同じ速さで差し替え先へ移るようにするため。
+                if (!selector.ContainsExpression(expressionId))
                 {
                     continue;
                 }
 
                 found = true;
+                selector.EnsureInitialized();
                 if (TryEvaluateScalar(rb, out float scalar) && scalar > 0f)
                 {
-                    sum += scalar;
+                    sum += scalar * selector.GetShare(expressionId);
                 }
             }
 

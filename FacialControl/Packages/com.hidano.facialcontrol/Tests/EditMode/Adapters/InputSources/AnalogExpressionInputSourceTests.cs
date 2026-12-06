@@ -509,6 +509,48 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
         }
 
         [Test]
+        public void TryGetExpressionWeight_DuringCrossfade_SplitsWeightByCrossfadeProgress()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            sut.Tick(0f);
+
+            Assert.That(sut.TryGetExpressionWeight("smile_alt", out float altBefore), Is.True);
+            Assert.That(altBefore, Is.EqualTo(0f).Within(1e-6f), "差し替え前の差し替え先は 0。");
+            Assert.That(sut.TryGetExpressionWeight(ExpressionId, out float smileBefore), Is.True);
+            Assert.That(smileBefore, Is.EqualTo(OriginalValue).Within(1e-6f));
+
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0.05f);
+
+            // 目線バイアス等が形と同じ速さで動くよう、クロスフェードの進行率で分ける。
+            Assert.That(sut.TryGetExpressionWeight("smile_alt", out float altMid), Is.True);
+            Assert.That(altMid, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f));
+            Assert.That(sut.TryGetExpressionWeight(ExpressionId, out float smileMid), Is.True);
+            Assert.That(smileMid, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f));
+
+            sut.Tick(0.05f);
+            sut.TryGetExpressionWeight("smile_alt", out float altAfter);
+            Assert.That(altAfter, Is.EqualTo(OriginalValue).Within(1e-5f));
+        }
+
+        [Test]
+        public void TryGetExpressionWeight_ReturningToDefault_ReplacementFadesOutGradually()
+        {
+            var active = new FakeActiveExpressionProvider();
+            AnalogExpressionInputSource sut = BuildWithOverride(active, out FacialProfile profile);
+            active.Set("emotion", profile.FindExpressionById("jitome"));
+            sut.Tick(0f);
+
+            active.Set("emotion", null);
+            sut.Tick(0.05f);
+
+            sut.TryGetExpressionWeight("smile_alt", out float altMid);
+            Assert.That(altMid, Is.EqualTo(OriginalValue * 0.5f).Within(1e-5f),
+                "戻りの遷移中は、差し替え先の形が残っているぶんだけ適用度を残す。");
+        }
+
+        [Test]
         public void ContributeMask_WithOverride_CoversDefaultAndReplacementBlendShapes()
         {
             AnalogExpressionInputSource sut = BuildWithOverride(new FakeActiveExpressionProvider(), out _);
