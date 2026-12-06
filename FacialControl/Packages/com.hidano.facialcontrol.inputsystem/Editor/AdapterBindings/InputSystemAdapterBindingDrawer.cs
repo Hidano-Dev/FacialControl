@@ -131,6 +131,8 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
             {
                 name = ActionMapDropdownName,
             };
+            // コールバックで書き込むので、Profile Variant の上書きロックにフィールドを知らせる。
+            AdapterBindingsListView.MarkVariantField(dropdown, ActionMapNameFieldName);
             RefreshActionMapChoices(dropdown, property);
             dropdown.RegisterValueChangedCallback(evt =>
             {
@@ -188,6 +190,8 @@ namespace Hidano.FacialControl.InputSystem.Editor.AdapterBindings
             };
             // minHeight を指定すると折りたたみ時にもその高さ分の空白が残るため設定しない。
             listView.style.marginTop = 4;
+            // 行の追加・削除・並べ替えはコールバックで書き込むので、Profile Variant の上書きロックにフィールドを知らせる。
+            AdapterBindingsListView.MarkVariantField(listView, ExpressionBindingsFieldName);
             listView.SetViewController(new SafeListViewController());
             listView.itemsSource = indexProxy;
             // ヘッダー Foldout の開閉状態を SessionState へ永続化し、Inspector 再構築時に復元する。

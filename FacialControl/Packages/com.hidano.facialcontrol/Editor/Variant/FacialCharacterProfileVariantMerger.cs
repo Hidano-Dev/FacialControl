@@ -234,10 +234,12 @@ namespace Hidano.FacialControl.Editor.Variant
                 var baseBinding = source[i];
                 // 型が見つからない binding（null）も base と同じ位置に残す。
                 var binding = SerializableDeepCopy.Copy(baseBinding);
+                // InheritedBindingSlugs は実体と同じ位置で base 由来かを判定するので、null の位置にも 1 つ積む
+                // （積まないと後ろの base の binding が Variant だけの binding と誤判定されて複製が増える）。
+                inheritedSlugs.Add(binding != null ? binding.Slug ?? string.Empty : string.Empty);
                 if (binding != null)
                 {
                     string slug = binding.Slug ?? string.Empty;
-                    inheritedSlugs.Add(slug);
                     var record = FindInheritedBindingRecord(records, slug);
                     if (record != null && record.values != null && record.overriddenFields != null)
                     {

@@ -731,36 +731,124 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
             var enabledToggle = row.Q<Toggle>(className: HeaderEnabledToggleClassName);
             enabledToggle?.SetEnabled(_overrideContext.IsFieldOverridden(slug, nameof(AdapterBindingBase.Disabled)));
 
-            ApplyVariantFieldLocks(foldout, prop.propertyPath, slug);
+            var fieldNames = new List<string>();
+            foreach (var field in Variant.SerializableDeepCopy.GetSerializedFields(bindingType))
+            {
+                if (string.Equals(field.Name, nameof(AdapterBindingBase.Slug), StringComparison.Ordinal)) continue;
+                if (field.IsDefined(typeof(HideInInspector), inherit: false)) continue;
+                fieldNames.Add(field.Name);
+            }
+
+            // ロックは本文（contentContainer）だけにかける。ヘッダーの開閉・有効トグル・削除ボタンは上で扱う。
+            var body = foldout.contentContainer;
+            ApplyVariantFieldLocks(body, prop.propertyPath, slug, fieldNames);
             // Drawer が後から要素を足す場合に備えて、描画後にもう一度かける。
-            foldout.schedule.Execute(() => ApplyVariantFieldLocks(foldout, prop.propertyPath, slug));
+            foldout.schedule.Execute(() => ApplyVariantFieldLocks(body, prop.propertyPath, slug, fieldNames));
         }
 
-        private void ApplyVariantFieldLocks(VisualElement container, string elementPath, string slug)
+        /// <summary>
+        /// Drawer の編集要素が、binding のどのトップレベルフィールドを編集するかを Variant の上書きロックに知らせる。
+        /// <c>bindingPath</c> を使わずコールバックで SerializedProperty を書き換える要素（DropdownField や ListView など）に付ける。
+        /// 付けた要素の子孫もそのフィールドの編集要素として扱う。
+        /// </summary>
+        /// <param name="element">編集要素（または編集要素をまとめた親）。</param>
+        /// <param name="fieldName">binding のシリアライズフィールド名。</param>
+        public static void MarkVariantField(VisualElement element, string fieldName)
+        {
+            if (element == null || string.IsNullOrEmpty(fieldName)) return;
+            element.AddToClassList(VariantFieldClassPrefix + fieldName);
+        }
+
+        /// <summary><see cref="MarkVariantField"/> が付ける USS クラスの接頭辞。</summary>
+        public const string VariantFieldClassPrefix = "facial-adapter-binding-variant-field--";
+
+        private void ApplyVariantFieldLocks(VisualElement container, string elementPath, string slug, List<string> fieldNames)
         {
             if (container == null || _overrideContext == null) return;
             string prefix = elementPath + ".";
 
-            container.Query<VisualElement>().ForEach(element =>
+            // どのフィールドの要素か分からない編集要素は、全フィールドを上書きしているときだけ編集できる
+            // （分からないまま編集させると、上書きしていないフィールドの編集が次の合成で黙って消えるため）。
+            bool allOverridden = true;
+            for (int i = 0; i < fieldNames.Count; i++)
             {
-                if (element.ClassListContains(VariantFieldOverrideToggleClassName)) return;
-                if (element is AdapterBindingSlugField)
+                if (!_overrideContext.IsFieldOverridden(slug, fieldNames[i]))
                 {
-                    element.SetEnabled(false);
-                    return;
+                    allOverridden = false;
+                    break;
                 }
+            }
 
-                if (!(element is IBindable bindable)) return;
-                string path = bindable.bindingPath;
-                if (string.IsNullOrEmpty(path) || !path.StartsWith(prefix, StringComparison.Ordinal)) return;
+            LockVariantElement(container, prefix, slug, allOverridden, insideMarked: false);
+        }
 
-                string rest = path.Substring(prefix.Length);
-                int dot = rest.IndexOf('.');
-                string fieldName = dot >= 0 ? rest.Substring(0, dot) : rest;
+        private void LockVariantElement(VisualElement element, string prefix, string slug, bool allOverridden, bool insideMarked)
+        {
+            if (element.ClassListContains(VariantOverridesFoldoutClassName)) return;
+            if (element.ClassListContains(VariantFieldOverrideToggleClassName)) return;
+
+            if (element is AdapterBindingSlugField)
+            {
+                element.SetEnabled(false);
+                return;
+            }
+
+            string fieldName = GetMarkedVariantField(element) ?? GetBoundVariantField(element, prefix);
+            if (fieldName != null)
+            {
                 bool editable = !string.Equals(fieldName, nameof(AdapterBindingBase.Slug), StringComparison.Ordinal)
                                 && _overrideContext.IsFieldOverridden(slug, fieldName);
                 element.SetEnabled(editable);
-            });
+                // 子孫は同じフィールドの一部（リストの行など）。親の enabled に従う。
+                insideMarked = true;
+            }
+            else if (!insideMarked && IsEditingControl(element))
+            {
+                element.SetEnabled(allOverridden);
+                // 子孫は親の enabled に従う（ListView の行など、後から作られる要素も含めて）。
+                return;
+            }
+
+            int count = element.hierarchy.childCount;
+            for (int i = 0; i < count; i++)
+            {
+                LockVariantElement(element.hierarchy[i], prefix, slug, allOverridden, insideMarked);
+            }
+        }
+
+        private static string GetMarkedVariantField(VisualElement element)
+        {
+            foreach (var className in element.GetClasses())
+            {
+                if (className.StartsWith(VariantFieldClassPrefix, StringComparison.Ordinal))
+                {
+                    return className.Substring(VariantFieldClassPrefix.Length);
+                }
+            }
+
+            return null;
+        }
+
+        private static string GetBoundVariantField(VisualElement element, string prefix)
+        {
+            if (!(element is IBindable bindable)) return null;
+            string path = bindable.bindingPath;
+            if (string.IsNullOrEmpty(path) || !path.StartsWith(prefix, StringComparison.Ordinal)) return null;
+            string rest = path.Substring(prefix.Length);
+            int dot = rest.IndexOf('.');
+            return dot >= 0 ? rest.Substring(0, dot) : rest;
+        }
+
+        /// <summary>値を編集できる要素か。Foldout の開閉は編集ではないので含めない。</summary>
+        private static bool IsEditingControl(VisualElement element)
+        {
+            if (element is Foldout) return false;
+            if (element is Button) return true;
+            if (element is BaseVerticalCollectionView) return true;
+            // Label も BindableElement なので、表示だけの TextElement は除く。
+            if (element is TextElement) return false;
+            if (element is IBindable) return true; // BaseField<T> 系（DropdownField・Toggle・TextField・ObjectField など）
+            return false;
         }
 
         /// <summary>

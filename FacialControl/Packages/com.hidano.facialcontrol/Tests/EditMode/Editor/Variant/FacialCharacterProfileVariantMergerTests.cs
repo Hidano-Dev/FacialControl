@@ -291,6 +291,26 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Variant
         }
 
         [Test]
+        public void Sync_BaseHasNullBindingBeforeValidOne_DoesNotDuplicateBindings()
+        {
+            var baseProfile = CreateBase();
+            baseProfile.ReplaceAdapterBindings(new List<AdapterBindingBase>
+            {
+                null,
+                new VariantMergerTestBinding { Slug = "osc" },
+            });
+            var variant = CreateVariant(baseProfile);
+
+            FacialCharacterProfileVariantMerger.Sync(variant);
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            Assert.That(variant.AdapterBindings.Count, Is.EqualTo(2));
+            Assert.That(variant.AdapterBindings[0], Is.Null);
+            Assert.That(variant.AdapterBindings[1].Slug, Is.EqualTo("osc"));
+            Assert.That(variant.AdapterBindingOverrides, Is.Empty);
+        }
+
+        [Test]
         public void Sync_VariantOnlyBinding_IsKeptAfterBaseBindings()
         {
             var baseProfile = CreateBase();

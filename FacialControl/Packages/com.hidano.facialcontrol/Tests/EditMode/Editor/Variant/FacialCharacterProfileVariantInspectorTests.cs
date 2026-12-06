@@ -16,6 +16,35 @@ using Object = UnityEngine.Object;
 
 namespace Hidano.FacialControl.Tests.EditMode.Editor.Variant
 {
+    /// <summary>コールバックで書き込む編集要素を持つ Drawer の上書きロック確認用の binding。</summary>
+    [Serializable]
+    public sealed class VariantLockTestBinding : AdapterBindingBase
+    {
+        [SerializeField] private string _mode = "a";
+        [SerializeField] private List<string> _items = new List<string>();
+    }
+
+    /// <summary>
+    /// bindingPath を使わない編集要素だけを持つ Drawer。<c>_mode</c> の Dropdown にはフィールドの印を付け、
+    /// リストを編集する Button には付けない（どのフィールドか分からない要素の扱いを確かめる）。
+    /// </summary>
+    [CustomPropertyDrawer(typeof(VariantLockTestBinding))]
+    public sealed class VariantLockTestBindingDrawer : PropertyDrawer
+    {
+        public const string ModeDropdownName = "variant-lock-test-mode";
+        public const string AddItemButtonName = "variant-lock-test-add-item";
+
+        public override VisualElement CreatePropertyGUI(SerializedProperty property)
+        {
+            var root = new VisualElement();
+            var dropdown = new DropdownField("Mode", new List<string> { "a", "b" }, 0) { name = ModeDropdownName };
+            AdapterBindingsListView.MarkVariantField(dropdown, "_mode");
+            root.Add(dropdown);
+            root.Add(new Button { name = AddItemButtonName, text = "+" });
+            return root;
+        }
+    }
+
     /// <summary>
     /// Profile Variant (HID-540) の Inspector の smoke テスト。上書きできない欄がロックされ、
     /// 上書きのトグルが合成に反映されることだけを守る。
@@ -127,6 +156,34 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Variant
             Assert.That(overrides.Q<Toggle>("adapter-binding-variant-override-_port"), Is.Not.Null);
             var removeButton = root.Q<Button>(className: AdapterBindingsListView.HeaderRemoveButtonClassName);
             Assert.That(removeButton.enabledSelf, Is.False);
+        }
+
+        [Test]
+        public void CreateInspectorGUI_DrawerControlsWithoutBindingPath_AreLockedUntilOverridden()
+        {
+            var variant = CreateVariant();
+            variant.BaseProfile.ReplaceAdapterBindings(new List<AdapterBindingBase> { new VariantLockTestBinding { Slug = "lock" } });
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            var root = BuildInspectorRoot(variant);
+            Assert.That(root.Q(VariantLockTestBindingDrawer.ModeDropdownName).enabledSelf, Is.False);
+            Assert.That(root.Q(VariantLockTestBindingDrawer.AddItemButtonName).enabledSelf, Is.False);
+
+            // 印の付いたフィールドだけを上書きすると、その要素だけが編集できる。
+            FacialCharacterProfileVariantMerger.SetAdapterBindingFieldOverridden(variant, "lock", "_mode", true);
+            CancelPendingAutoSave(_editor);
+            Object.DestroyImmediate(_editor);
+            root = BuildInspectorRoot(variant);
+            Assert.That(root.Q(VariantLockTestBindingDrawer.ModeDropdownName).enabledSelf, Is.True);
+            Assert.That(root.Q(VariantLockTestBindingDrawer.AddItemButtonName).enabledSelf, Is.False);
+
+            // どのフィールドか分からない要素は、全フィールドを上書きしたときだけ編集できる。
+            FacialCharacterProfileVariantMerger.SetAdapterBindingFieldOverridden(variant, "lock", "_items", true);
+            FacialCharacterProfileVariantMerger.SetAdapterBindingFieldOverridden(variant, "lock", nameof(AdapterBindingBase.Disabled), true);
+            CancelPendingAutoSave(_editor);
+            Object.DestroyImmediate(_editor);
+            root = BuildInspectorRoot(variant);
+            Assert.That(root.Q(VariantLockTestBindingDrawer.AddItemButtonName).enabledSelf, Is.True);
         }
 
         [Test]
