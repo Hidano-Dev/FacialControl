@@ -14,13 +14,12 @@ namespace Hidano.FacialControl.Application.UseCases
     /// <remarks>
     /// <para>
     /// 背景: 実機の InputSystem 表情トリガーは <see cref="ExpressionTriggerInputSourceBase"/>（系2, input source）
-    /// に表情を積むが、従来 <c>OverlayInputSource</c> / layerOverrideMask が参照する
-    /// <see cref="ExpressionUseCase"/>（系1）には登録されない。そのため active provider が常に空となり
-    /// overlay suppress が実機で機能しなかった。本クラスは系2 の
+    /// に表情を積むが、<see cref="ExpressionUseCase"/>（系1）には登録されない。そのため系1 を読む
+    /// active provider は実機で常に空になる。本クラスは系2 の
     /// <see cref="ExpressionTriggerInputSourceBase.ActiveExpressionIds"/> を読み、実機経路の active 表情を提供する。
     /// </para>
     /// <para>
-    /// build-order（後期バインド）: <c>OverlayInputSource</c> はレイヤー入力源（系2）が解決される前に
+    /// build-order（後期バインド）: adapter binding の入力源（リップシンクの音素入力源等）はレイヤー入力源（系2）が解決される前に
     /// 構築されるため、本 provider は空で生成して先に注入し、系2 解決後に
     /// <see cref="SetSources"/> で実体（(layer, source) 群）を後から流し込む。
     /// 宣言の無い系2 入力源（Timeline の state sink 等）を実行中に増減させる場合は

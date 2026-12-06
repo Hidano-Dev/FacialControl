@@ -108,9 +108,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
         [Test]
         public void ExportAll_DirtyProfileSO_SavesUnsavedEditsToAssetFile()
         {
-            // 回帰テスト（dirty 未保存の overlay 編集が .asset へ確定されない不具合）。
+            // 回帰テスト（dirty 未保存の Inspector 編集が .asset へ確定されない不具合）。
             // Inspector の自動保存 delayCall は Editor 破棄（別オブジェクト選択等）で失われ、
-            // suppress 編集がメモリ上の SO にだけ存在し .asset ディスクに書かれないまま残り得る。
+            // 編集がメモリ上の SO にだけ存在し .asset ディスクに書かれないまま残り得る。
             // Play 突入 / ビルド時の ExportAll は profile.json だけでなく、未保存の .asset も
             // ディスクへ確定する必要がある（メモリとディスクの不整合を持ち越さないため）。
             var so = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
@@ -120,9 +120,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                 id = "smile",
                 name = "Smile",
                 layer = "emotion",
-                overlays = new List<OverlaySlotBindingSerializable>
+                phonemeOverrides = new List<PhonemeOverrideSerializable>
                 {
-                    new OverlaySlotBindingSerializable { slot = "blink" },
+                    new PhonemeOverrideSerializable { phoneme = "A", expressionId = "mouth_a" },
                 },
             });
 
@@ -134,28 +134,28 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
             AssetDatabase.CreateAsset(so, assetPath);
             AssetDatabase.SaveAssets();
 
-            // Inspector の suppress 編集相当を SerializedProperty 経由で加え、保存はしない。
+            // Inspector の口形の差し替え編集相当を SerializedProperty 経由で加え、保存はしない。
             var serialized = new SerializedObject(so);
-            var suppressProp = serialized
+            var expressionIdProp = serialized
                 .FindProperty("_expressions")
                 .GetArrayElementAtIndex(0)
-                .FindPropertyRelative("overlays")
+                .FindPropertyRelative("phonemeOverrides")
                 .GetArrayElementAtIndex(0)
-                .FindPropertyRelative("suppress");
-            suppressProp.boolValue = true;
+                .FindPropertyRelative("expressionId");
+            expressionIdProp.stringValue = "mouth_a_unsaved_edit";
             serialized.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(so);
             Assert.That(EditorUtility.IsDirty(so), Is.True,
-                "前提: suppress 編集直後の SO は dirty（未保存）である必要があります。");
+                "前提: 編集直後の SO は dirty（未保存）である必要があります。");
 
             FacialCharacterProfileAutoExporter.ExportAll("test");
 
             Assert.That(EditorUtility.IsDirty(so), Is.False,
                 "ExportAll 後も SO が dirty のままです。未保存編集を .asset へ確定する必要があります。");
             StringAssert.Contains(
-                "suppress: 1",
+                "mouth_a_unsaved_edit",
                 File.ReadAllText(assetPath),
-                ".asset ディスク上に suppress 編集が書き出されていません。");
+                ".asset ディスク上に編集が書き出されていません。");
         }
 
         [Test]

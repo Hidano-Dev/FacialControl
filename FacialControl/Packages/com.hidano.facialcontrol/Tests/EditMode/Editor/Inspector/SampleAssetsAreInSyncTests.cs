@@ -51,13 +51,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         }
 
         [Test]
-        public void MultiSourceBlendDemoCharacterAsset_DoesNotContainLegacyBlinkOverlayExpression()
-        {
-            AssertDoesNotContainLegacyBlinkOverlayExpression(ImportedSampleAssetPath, required: false);
-            AssertDoesNotContainLegacyBlinkOverlayExpression(PackageSampleAssetPath, required: false);
-        }
-
-        [Test]
         public void MultiSourceBlendDemoCharacterAsset_YamlKeySetMatchesPackageSample_WhenPackageAssetExists()
         {
             string importedPath = ResolveProjectPath(ImportedSampleAssetPath);
@@ -81,21 +74,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
                 "MultiSourceBlendDemoCharacter.asset YAML key set drift detected between imported dev sample and package Samples~.\n" +
                 $"Dev sample: {ImportedSampleAssetPath}\n" +
                 $"Samples~: {PackageSampleAssetPath}");
-        }
-
-        [Test]
-        public void ProfileJson_DefaultOverlaysSuppress_IsFalseInAllSampleCopies()
-        {
-            AssertDefaultOverlaysSuppressFalseInProfile(DevStreamingProfilePath, required: true);
-            AssertDefaultOverlaysSuppressFalseInProfile(PackageSampleProfilePath, required: true);
-            AssertDefaultOverlaysSuppressFalseInProfile(ImportedSampleStreamingProfilePath, required: false);
-        }
-
-        [Test]
-        public void MultiSourceBlendDemoCharacterAsset_DefaultOverlaysSuppress_IsFalseInAllSampleCopies()
-        {
-            AssertDefaultOverlaysSuppressFalseInAsset(ImportedSampleAssetPath, required: false);
-            AssertDefaultOverlaysSuppressFalseInAsset(PackageSampleAssetPath, required: false);
         }
 
         [Test]
@@ -124,39 +102,64 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         }
 
         [Test]
-        public void ProfileJson_ImportedSampleStreamingAssets_DoesNotContainLegacyExpressionIdField()
+        public void ProfileJson_AllSampleCopies_DoNotContainRemovedSlotFields()
         {
-            // 第 3 コピーが旧 `"expressionId"` フィールドを保持していると Sample Import 経路で
-            // SystemTextJsonParser.RejectLegacyExpressionIdInOverlays が FormatException を投げ、
-            // 起動できなくなる。legacy gaze の expressionId は別スコープなので除外する。
-            // Assets/Samples が存在しない場合は検証対象が無いため skip-pass する。
-            string importedPath = ResolveProjectPath(ImportedSampleStreamingProfilePath);
-            if (!File.Exists(importedPath))
-            {
-                Assert.Pass($"Imported sample profile does not exist ({ImportedSampleStreamingProfilePath}); legacy field check skipped.");
-            }
-
-            string text = NormalizeLineEndings(File.ReadAllText(importedPath, Encoding.UTF8));
-            string stripped = StripGazeConfigsSection(text);
-
-            StringAssert.DoesNotContain(
-                "\"expressionId\"",
-                stripped,
-                $"{ImportedSampleStreamingProfilePath} still contains a legacy \"expressionId\" field outside gaze scope.");
+            // 廃止した overlay slot の仕組み（HID-533）のフィールドがサンプルに残っていると、
+            // 読み込みのたびに「読み捨てました」警告が出る。
+            AssertProfileJsonHasNoRemovedSlotFields(DevStreamingProfilePath, required: true);
+            AssertProfileJsonHasNoRemovedSlotFields(PackageSampleProfilePath, required: true);
+            AssertProfileJsonHasNoRemovedSlotFields(ImportedSampleStreamingProfilePath, required: false);
         }
 
         [Test]
-        public void MultiSourceBlendDemoCharacterAsset_DefaultOverlaysBlinkSnapshot_HasNonZeroMabataki()
+        public void MultiSourceBlendDemoCharacterAsset_AllSampleCopies_DoNotContainRemovedSlotFields()
         {
-            // .asset の `_defaultOverlays[0].cachedSnapshot.blendShapes` に `まばたき` が含まれ、
-            // かつ value が 0 でないことを検証する。preview.2 移行中に旧 blink_overlay
-            // (`まばたき=1.0`) の値が新 `_defaultOverlays` へ転写されないまま 0.0 に化けると、
-            // Sample 起動時に blink overlay が見た目に乗らない (Req 7.6 違反)。
-            AssertMabatakiNonZeroInDefaultOverlays(ImportedSampleAssetPath, required: false);
-            AssertMabatakiNonZeroInDefaultOverlays(PackageSampleAssetPath, required: false);
+            AssertAssetHasNoRemovedSlotFields(ImportedSampleAssetPath, required: false);
+            AssertAssetHasNoRemovedSlotFields(PackageSampleAssetPath, required: false);
         }
 
-        private static void AssertDefaultOverlaysSuppressFalseInProfile(string relativePath, bool required)
+        [Test]
+        public void MultiSourceBlendDemoCharacterAsset_PhonemeOverrides_MatchPackageProfileJson()
+        {
+            // サンプルの .asset と profile.json で、Expression ごとのリップシンクの口形の差し替えが一致すること。
+            string assetPath = ResolveProjectPath(PackageSampleAssetPath);
+            string profilePath = ResolveProjectPath(PackageSampleProfilePath);
+            if (!File.Exists(assetPath))
+            {
+                Assert.Pass("Package Samples~ MultiSourceBlendDemoCharacter.asset does not exist; phonemeOverrides comparison is not applicable.");
+            }
+
+            AssertFileExists(profilePath, PackageSampleProfilePath);
+
+            var dto = new Hidano.FacialControl.Adapters.Json.SystemTextJsonParser()
+                .ParseProfileSnapshotV2(File.ReadAllText(profilePath, Encoding.UTF8));
+            var fromJson = new SortedSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < dto.expressions.Count; i++)
+            {
+                var expression = dto.expressions[i];
+                if (expression?.phonemeOverrides == null)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < expression.phonemeOverrides.Count; j++)
+                {
+                    var entry = expression.phonemeOverrides[j];
+                    fromJson.Add(FormatPhonemeOverride(expression.id, entry.phoneme, entry.expression));
+                }
+            }
+
+            IReadOnlyCollection<string> fromAsset = ExtractAssetPhonemeOverrides(File.ReadAllText(assetPath, Encoding.UTF8));
+
+            CollectionAssert.AreEquivalent(
+                fromJson,
+                fromAsset,
+                "MultiSourceBlendDemo の phonemeOverrides が .asset と profile.json で一致しません。\n" +
+                $"Asset: {PackageSampleAssetPath}\n" +
+                $"Profile: {PackageSampleProfilePath}");
+        }
+
+        private static void AssertProfileJsonHasNoRemovedSlotFields(string relativePath, bool required)
         {
             string path = ResolveProjectPath(relativePath);
             if (!File.Exists(path))
@@ -169,274 +172,104 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
                 return;
             }
 
-            string text = NormalizeLineEndings(File.ReadAllText(path, Encoding.UTF8));
-            string section = ExtractJsonArraySection(text, "\"defaultOverlays\"", relativePath);
-            int suppressCount = 0;
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            foreach (string key in new[] { "\"slots\"", "\"defaultOverlays\"", "\"overlays\"" })
+            {
+                StringAssert.DoesNotContain(key, text, $"{relativePath} still contains the removed field {key}.");
+            }
+        }
 
-            using (var reader = new StringReader(section))
+        private static void AssertAssetHasNoRemovedSlotFields(string relativePath, bool required)
+        {
+            string path = ResolveProjectPath(relativePath);
+            if (!File.Exists(path))
+            {
+                if (required)
+                {
+                    Assert.Fail($"Required sample asset is missing: {relativePath}");
+                }
+
+                return;
+            }
+
+            string text = NormalizeLineEndings(File.ReadAllText(path, Encoding.UTF8));
+            foreach (string key in new[] { "\n  _slots:", "\n  _defaultOverlays:", " overlays:" })
+            {
+                StringAssert.DoesNotContain(key, text, $"{relativePath} still contains the removed field '{key.Trim()}'.");
+            }
+        }
+
+        /// <summary>
+        /// .asset の YAML から <c>_expressions[].phonemeOverrides</c> を「expression id / phoneme / 差し替え先」の文字列で集める。
+        /// 行単位の簡易読み取りで、本サンプルの書式（Unity が書き出す既定の YAML）に限って有効。
+        /// </summary>
+        private static IReadOnlyCollection<string> ExtractAssetPhonemeOverrides(string yaml)
+        {
+            var result = new SortedSet<string>(StringComparer.Ordinal);
+            string currentExpressionId = null;
+            string pendingPhoneme = null;
+            bool inExpressions = false;
+
+            using (var reader = new StringReader(NormalizeLineEndings(yaml)))
             {
                 string line;
                 while ((line = reader.ReadLine()) != null)
                 {
-                    string trimmed = line.Trim();
-                    if (!trimmed.StartsWith("\"suppress\"", StringComparison.Ordinal))
+                    if (line.StartsWith("  _", StringComparison.Ordinal))
+                    {
+                        inExpressions = line.StartsWith("  _expressions:", StringComparison.Ordinal);
+                        currentExpressionId = null;
+                        pendingPhoneme = null;
+                        continue;
+                    }
+
+                    if (!inExpressions)
                     {
                         continue;
                     }
 
-                    suppressCount++;
-                    Assert.That(
-                        trimmed,
-                        Does.Contain("false"),
-                        $"{relativePath}: defaultOverlays suppress must be false, but found '{trimmed}'.");
-                    Assert.That(
-                        trimmed,
-                        Does.Not.Contain("true"),
-                        $"{relativePath}: defaultOverlays suppress must not be true.");
-                }
-            }
-
-            Assert.That(
-                suppressCount,
-                Is.GreaterThan(0),
-                $"{relativePath}: defaultOverlays section does not contain a suppress field.");
-        }
-
-        private static void AssertDefaultOverlaysSuppressFalseInAsset(string relativePath, bool required)
-        {
-            string path = ResolveProjectPath(relativePath);
-            if (!File.Exists(path))
-            {
-                if (required)
-                {
-                    Assert.Fail($"Required sample asset is missing: {relativePath}");
-                }
-
-                return;
-            }
-
-            string text = NormalizeLineEndings(File.ReadAllText(path, Encoding.UTF8));
-            string section = ExtractDefaultOverlaysSection(text, relativePath);
-            int suppressCount = 0;
-
-            using (var reader = new StringReader(section))
-            {
-                string line;
-                while ((line = reader.ReadLine()) != null)
-                {
-                    string trimmed = line.Trim();
-                    if (!trimmed.StartsWith("suppress:", StringComparison.Ordinal))
+                    if (line.StartsWith("  - id: ", StringComparison.Ordinal))
                     {
+                        currentExpressionId = UnquoteYamlScalar(line.Substring("  - id: ".Length));
+                        pendingPhoneme = null;
                         continue;
                     }
 
-                    suppressCount++;
-                    string value = trimmed.Substring("suppress:".Length).Trim();
-                    Assert.That(
-                        value,
-                        Is.EqualTo("0").Or.EqualTo("false"),
-                        $"{relativePath}: _defaultOverlays suppress must be false/0, but found '{value}'.");
-                }
-            }
-
-            Assert.That(
-                suppressCount,
-                Is.GreaterThan(0),
-                $"{relativePath}: _defaultOverlays section does not contain a suppress field.");
-        }
-
-        private static void AssertMabatakiNonZeroInDefaultOverlays(string relativePath, bool required)
-        {
-            string path = ResolveProjectPath(relativePath);
-            if (!File.Exists(path))
-            {
-                if (required)
-                {
-                    Assert.Fail($"Required sample asset is missing: {relativePath}");
-                }
-
-                return;
-            }
-
-            string text = NormalizeLineEndings(File.ReadAllText(path, Encoding.UTF8));
-            int defaultOverlaysIdx = text.IndexOf("\n  _defaultOverlays:\n", StringComparison.Ordinal);
-            Assert.That(
-                defaultOverlaysIdx,
-                Is.GreaterThanOrEqualTo(0),
-                $"{relativePath}: '_defaultOverlays' section not found in asset YAML.");
-
-            // _defaultOverlays セクションの直後 (次の同階層 key `_adapterBindings:` まで) を切り出す
-            int sectionStart = defaultOverlaysIdx;
-            int sectionEnd = text.IndexOf("\n  _adapterBindings:", sectionStart, StringComparison.Ordinal);
-            if (sectionEnd < 0)
-            {
-                sectionEnd = text.Length;
-            }
-            string section = text.Substring(sectionStart, sectionEnd - sectionStart);
-
-            // section 中の `name: まばたき` 直後の `value: <num>` を探す
-            int nameIdx = section.IndexOf("name: まばたき", StringComparison.Ordinal);
-            Assert.That(
-                nameIdx,
-                Is.GreaterThanOrEqualTo(0),
-                $"{relativePath}: '_defaultOverlays[*].cachedSnapshot.blendShapes' does not contain a 'まばたき' entry.\n" +
-                "preview.2 移行で旧 blink_overlay の snapshot が転写されていない可能性があります。");
-
-            int valueIdx = section.IndexOf("value:", nameIdx, StringComparison.Ordinal);
-            Assert.That(
-                valueIdx,
-                Is.GreaterThanOrEqualTo(0),
-                $"{relativePath}: 'まばたき' entry found but no 'value:' line follows.");
-
-            int valueStart = valueIdx + "value:".Length;
-            int valueEnd = section.IndexOf('\n', valueStart);
-            if (valueEnd < 0)
-            {
-                valueEnd = section.Length;
-            }
-            string valueStr = section.Substring(valueStart, valueEnd - valueStart).Trim();
-            Assert.That(
-                float.TryParse(valueStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value),
-                Is.True,
-                $"{relativePath}: 'まばたき' value '{valueStr}' is not a valid float.");
-            Assert.That(
-                value,
-                Is.Not.EqualTo(0f),
-                $"{relativePath}: 'まばたき' value in _defaultOverlays cachedSnapshot is 0 — preview.2 移行で旧 blink_overlay の '{nameof(value)}=1.0' が転写されず blink overlay が機能しません (Req 7.6 違反)。");
-        }
-
-        private static string ExtractDefaultOverlaysSection(string text, string relativePath)
-        {
-            int defaultOverlaysIdx = text.IndexOf("\n  _defaultOverlays:\n", StringComparison.Ordinal);
-            Assert.That(
-                defaultOverlaysIdx,
-                Is.GreaterThanOrEqualTo(0),
-                $"{relativePath}: '_defaultOverlays' section not found in asset YAML.");
-
-            int sectionStart = defaultOverlaysIdx;
-            int sectionEnd = text.IndexOf("\n  _adapterBindings:", sectionStart, StringComparison.Ordinal);
-            if (sectionEnd < 0)
-            {
-                sectionEnd = text.Length;
-            }
-
-            return text.Substring(sectionStart, sectionEnd - sectionStart);
-        }
-
-        private static string ExtractJsonArraySection(string json, string propertyName, string relativePath)
-        {
-            int propertyIdx = json.IndexOf(propertyName, StringComparison.Ordinal);
-            Assert.That(
-                propertyIdx,
-                Is.GreaterThanOrEqualTo(0),
-                $"{relativePath}: JSON property {propertyName} was not found.");
-
-            int bracketStart = json.IndexOf('[', propertyIdx);
-            Assert.That(
-                bracketStart,
-                Is.GreaterThanOrEqualTo(0),
-                $"{relativePath}: JSON property {propertyName} does not start an array.");
-
-            int depth = 0;
-            bool inString = false;
-            bool escaped = false;
-
-            for (int i = bracketStart; i < json.Length; i++)
-            {
-                char c = json[i];
-                if (inString)
-                {
-                    if (escaped)
+                    string trimmed = line.Trim();
+                    if (trimmed.StartsWith("- phoneme:", StringComparison.Ordinal))
                     {
-                        escaped = false;
+                        pendingPhoneme = UnquoteYamlScalar(trimmed.Substring("- phoneme:".Length));
                     }
-                    else if (c == '\\')
+                    else if (pendingPhoneme != null && trimmed.StartsWith("expressionId:", StringComparison.Ordinal))
                     {
-                        escaped = true;
-                    }
-                    else if (c == '"')
-                    {
-                        inString = false;
-                    }
-
-                    continue;
-                }
-
-                if (c == '"')
-                {
-                    inString = true;
-                }
-                else if (c == '[')
-                {
-                    depth++;
-                }
-                else if (c == ']')
-                {
-                    depth--;
-                    if (depth == 0)
-                    {
-                        return json.Substring(bracketStart, i - bracketStart + 1);
+                        result.Add(FormatPhonemeOverride(
+                            currentExpressionId,
+                            pendingPhoneme,
+                            UnquoteYamlScalar(trimmed.Substring("expressionId:".Length))));
+                        pendingPhoneme = null;
                     }
                 }
             }
 
-            Assert.Fail($"{relativePath}: JSON property {propertyName} array was not closed.");
-            return string.Empty;
+            return result;
         }
 
-        // legacy gaze セクションを
-        // 文字列レベルで除去する。JSON 階層解析ではないため、本サンプル profile.json の構造
-        // ルート配列に限定して有効。
-        private static string StripGazeConfigsSection(string json)
+        private static string UnquoteYamlScalar(string value)
         {
-            int idx = json.IndexOf("\"legacyGazeKey\"", StringComparison.Ordinal);
-            if (idx < 0)
+            string trimmed = value.Trim();
+            if (trimmed.Length >= 2
+                && ((trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')
+                    || (trimmed[0] == '\'' && trimmed[trimmed.Length - 1] == '\'')))
             {
-                return json;
+                return trimmed.Substring(1, trimmed.Length - 2);
             }
 
-            int bracketStart = json.IndexOf('[', idx);
-            if (bracketStart < 0)
-            {
-                return json;
-            }
-
-            int depth = 0;
-            for (int i = bracketStart; i < json.Length; i++)
-            {
-                char c = json[i];
-                if (c == '[') depth++;
-                else if (c == ']')
-                {
-                    depth--;
-                    if (depth == 0)
-                    {
-                        return json.Substring(0, idx) + json.Substring(i + 1);
-                    }
-                }
-            }
-
-            return json;
+            return trimmed;
         }
 
-        private static void AssertDoesNotContainLegacyBlinkOverlayExpression(string relativePath, bool required)
+        private static string FormatPhonemeOverride(string expressionId, string phoneme, string target)
         {
-            string path = ResolveProjectPath(relativePath);
-            if (!File.Exists(path))
-            {
-                if (required)
-                {
-                    Assert.Fail($"Required sample asset is missing: {relativePath}");
-                }
-
-                return;
-            }
-
-            string text = NormalizeLineEndings(File.ReadAllText(path, Encoding.UTF8));
-            StringAssert.DoesNotContain(
-                "\n  - id: blink_overlay\n",
-                text,
-                $"{relativePath} still contains the legacy blink_overlay Expression entry.");
+            return $"{expressionId}: {phoneme} -> {target}";
         }
 
         private static IReadOnlyCollection<string> ExtractYamlKeySet(string yaml)

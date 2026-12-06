@@ -49,79 +49,6 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
         }
 
         [Test]
-        public void BlendShapePhonemeEntry_SerializedPropertyRoundTrip_PreservesCommonAndBlendShapeFields()
-        {
-            var asset = ScriptableObject.CreateInstance<PhonemeEntryTestAsset>();
-            AssetDatabase.CreateAsset(asset, _assetPath);
-
-            using (var serialized = new SerializedObject(asset))
-            {
-                SetManagedReference(serialized, new BlendShapePhonemeEntry());
-
-                var entry = serialized.FindProperty(EntryFieldName);
-                entry.FindPropertyRelative(nameof(PhonemeEntryBase.PhonemeId)).stringValue = "A";
-                entry.FindPropertyRelative(nameof(PhonemeEntryBase.MaxWeight)).floatValue = 87.5f;
-                entry.FindPropertyRelative(nameof(BlendShapePhonemeEntry.BlendShapeName)).stringValue = "Mouth_A";
-                serialized.ApplyModifiedPropertiesWithoutUndo();
-            }
-
-            var loaded = SaveAndReload(asset);
-
-            Assert.That(loaded.Entry, Is.InstanceOf<BlendShapePhonemeEntry>());
-            var entryValue = (BlendShapePhonemeEntry)loaded.Entry;
-            Assert.That(entryValue.PhonemeId, Is.EqualTo("A"));
-            Assert.That(entryValue.MaxWeight, Is.EqualTo(87.5f).Within(1e-6f));
-            Assert.That(entryValue.BlendShapeName, Is.EqualTo("Mouth_A"));
-
-            using (var serialized = new SerializedObject(loaded))
-            {
-                var entry = serialized.FindProperty(EntryFieldName);
-                Assert.That(entry.propertyType, Is.EqualTo(SerializedPropertyType.ManagedReference));
-                Assert.That(entry.managedReferenceFullTypename,
-                    Does.Contain(typeof(BlendShapePhonemeEntry).FullName));
-            }
-        }
-
-        [Test]
-        public void AnimationClipPhonemeEntry_SerializedPropertyRoundTrip_PreservesCommonAndClipFields()
-        {
-            var asset = ScriptableObject.CreateInstance<PhonemeEntryTestAsset>();
-            AssetDatabase.CreateAsset(asset, _assetPath);
-
-            var clip = new AnimationClip { name = "Phoneme_O_TimeZero" };
-            AssetDatabase.AddObjectToAsset(clip, asset);
-
-            using (var serialized = new SerializedObject(asset))
-            {
-                SetManagedReference(serialized, new AnimationClipPhonemeEntry());
-
-                var entry = serialized.FindProperty(EntryFieldName);
-                entry.FindPropertyRelative(nameof(PhonemeEntryBase.PhonemeId)).stringValue = "O";
-                entry.FindPropertyRelative(nameof(PhonemeEntryBase.MaxWeight)).floatValue = 62.25f;
-                entry.FindPropertyRelative(nameof(AnimationClipPhonemeEntry.Clip)).objectReferenceValue = clip;
-                serialized.ApplyModifiedPropertiesWithoutUndo();
-            }
-
-            EditorUtility.SetDirty(clip);
-            var loaded = SaveAndReload(asset);
-
-            Assert.That(loaded.Entry, Is.InstanceOf<AnimationClipPhonemeEntry>());
-            var entryValue = (AnimationClipPhonemeEntry)loaded.Entry;
-            Assert.That(entryValue.PhonemeId, Is.EqualTo("O"));
-            Assert.That(entryValue.MaxWeight, Is.EqualTo(62.25f).Within(1e-6f));
-            Assert.That(entryValue.Clip, Is.Not.Null);
-            Assert.That(entryValue.Clip.name, Is.EqualTo("Phoneme_O_TimeZero"));
-
-            using (var serialized = new SerializedObject(loaded))
-            {
-                var entry = serialized.FindProperty(EntryFieldName);
-                Assert.That(entry.propertyType, Is.EqualTo(SerializedPropertyType.ManagedReference));
-                Assert.That(entry.managedReferenceFullTypename,
-                    Does.Contain(typeof(AnimationClipPhonemeEntry).FullName));
-            }
-        }
-
-        [Test]
         public void ExpressionPhonemeEntry_SerializedPropertyRoundTrip_PreservesCommonAndExpressionId()
         {
             var asset = ScriptableObject.CreateInstance<PhonemeEntryTestAsset>();
@@ -159,7 +86,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
         public void MaxWeight_SerializedProperty_PreservesZeroAndHundredPercentBoundaries()
         {
             var asset = ScriptableObject.CreateInstance<PhonemeEntryTestAsset>();
-            SetEntryInMemory(asset, new BlendShapePhonemeEntry());
+            SetEntryInMemory(asset, new ExpressionPhonemeEntry());
 
             using (var serialized = new SerializedObject(asset))
             {
@@ -168,7 +95,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
 
                 maxWeight.floatValue = 0f;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
-                Assert.That(((BlendShapePhonemeEntry)asset.Entry).MaxWeight, Is.EqualTo(0f));
+                Assert.That(((ExpressionPhonemeEntry)asset.Entry).MaxWeight, Is.EqualTo(0f));
 
                 serialized.Update();
                 entry = serialized.FindProperty(EntryFieldName);
@@ -176,7 +103,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
                 maxWeight.floatValue = 100f;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
 
-                Assert.That(((BlendShapePhonemeEntry)asset.Entry).MaxWeight, Is.EqualTo(100f),
+                Assert.That(((ExpressionPhonemeEntry)asset.Entry).MaxWeight, Is.EqualTo(100f),
                     "MaxWeight is stored as a 0..100 BlendShape percentage; snapshot builders normalize with maxWeight / 100.");
             }
 

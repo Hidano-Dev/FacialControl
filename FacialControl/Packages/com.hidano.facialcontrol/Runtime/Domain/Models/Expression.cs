@@ -66,17 +66,14 @@ namespace Hidano.FacialControl.Domain.Models
         public ReadOnlyMemory<BlendShapeMapping> BlendShapeValues { get; }
 
         /// <summary>
-        /// Trigger / Analog 入力で重ね合わせる overlay の解決状態を slot 単位で宣言する。
-        /// 各要素は <see cref="OverlaySlotBinding.Suppress"/> と
-        /// <see cref="OverlaySlotBinding.Snapshot"/> の組み合わせで default fallback /
-        /// 明示 suppress / 個別 snapshot override の 3 状態を表す。
+        /// この表情の間だけリップシンクの口形を差し替える、音素ごとの Expression の対応表（HID-533）。
         /// </summary>
         /// <remarks>
-        /// 解決経路 (<c>OverlayInputSource</c>) は本フィールドを優先し、
-        /// 該当 slot が未宣言、または binding が default fallback の場合に
-        /// <see cref="FacialProfile.DefaultOverlays"/> へ fallback する。
+        /// 例: smile の表に <c>A → mouth_a_smile</c> があれば、smile がアクティブな間の音素 A は
+        /// mouth_a_smile の口形で出す（口を動かす強さはリップシンクの値のまま）。
+        /// 音素は大文字小文字を区別しない。空の値の要素は取り除き、同じ音素が重なれば先の要素を使う。
         /// </remarks>
-        public ReadOnlyMemory<OverlaySlotBinding> Overlays { get; }
+        public ReadOnlyMemory<PhonemeOverride> PhonemeOverrides { get; }
 
         /// <summary>
         /// この表情がアクティブな間、出力を止める Expression の id 一覧（抑止リスト。HID-531）。
@@ -103,7 +100,7 @@ namespace Hidano.FacialControl.Domain.Models
             string layer,
             LayerOverrideMask overrideMask,
             string snapshotId,
-            OverlaySlotBinding[] overlays = null,
+            PhonemeOverride[] phonemeOverrides = null,
             string[] suppressedExpressionIds = null)
         {
             if (id == null)
@@ -132,7 +129,7 @@ namespace Hidano.FacialControl.Domain.Models
             TransitionDuration = DefaultTransitionDuration;
             TransitionCurve = default;
             BlendShapeValues = Array.Empty<BlendShapeMapping>();
-            Overlays = CopyOverlays(overlays);
+            PhonemeOverrides = CopyPhonemeOverrides(phonemeOverrides);
             SuppressedExpressionIds = CopySuppressedIds(suppressedExpressionIds);
         }
 
@@ -147,7 +144,7 @@ namespace Hidano.FacialControl.Domain.Models
         /// <param name="transitionDuration">遷移時間（0〜1 秒、範囲外は自動クランプ）</param>
         /// <param name="transitionCurve">遷移カーブ設定</param>
         /// <param name="blendShapeValues">BlendShape 値の配列。null の場合は空配列</param>
-        /// <param name="overlays">overlay slot binding の配列。null の場合は空配列</param>
+        /// <param name="phonemeOverrides">音素ごとの口形の差し替え表（HID-533）。null の場合は空配列</param>
         /// <param name="overrideMask">
         /// この表情がアクティブな間、抑制対象とする他レイヤーのビットフラグ。
         /// 既定値 <see cref="LayerOverrideMask.None"/>（後方互換）。
@@ -162,7 +159,7 @@ namespace Hidano.FacialControl.Domain.Models
             float transitionDuration = DefaultTransitionDuration,
             TransitionCurve transitionCurve = default,
             BlendShapeMapping[] blendShapeValues = null,
-            OverlaySlotBinding[] overlays = null,
+            PhonemeOverride[] phonemeOverrides = null,
             LayerOverrideMask overrideMask = LayerOverrideMask.None,
             string[] suppressedExpressionIds = null)
         {
@@ -198,8 +195,77 @@ namespace Hidano.FacialControl.Domain.Models
                 BlendShapeValues = Array.Empty<BlendShapeMapping>();
             }
 
-            Overlays = CopyOverlays(overlays);
+            PhonemeOverrides = CopyPhonemeOverrides(phonemeOverrides);
             SuppressedExpressionIds = CopySuppressedIds(suppressedExpressionIds);
+        }
+
+        // 音素か Expression id が空の要素と、同じ音素の 2 件目以降を取り除いてコピーする。
+        private static ReadOnlyMemory<PhonemeOverride> CopyPhonemeOverrides(PhonemeOverride[] source)
+        {
+            if (source == null || source.Length == 0)
+            {
+                return Array.Empty<PhonemeOverride>();
+            }
+
+            var buffer = new PhonemeOverride[source.Length];
+            int count = 0;
+            for (int i = 0; i < source.Length; i++)
+            {
+                var entry = source[i];
+                if (string.IsNullOrWhiteSpace(entry.Phoneme) || string.IsNullOrWhiteSpace(entry.ExpressionId))
+                {
+                    continue;
+                }
+
+                bool duplicate = false;
+                for (int j = 0; j < count; j++)
+                {
+                    if (PhonemeOverride.PhonemeEquals(buffer[j].Phoneme, entry.Phoneme))
+                    {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate)
+                {
+                    buffer[count++] = entry;
+                }
+            }
+
+            if (count == 0)
+            {
+                return Array.Empty<PhonemeOverride>();
+            }
+            if (count != buffer.Length)
+            {
+                Array.Resize(ref buffer, count);
+            }
+            return buffer;
+        }
+
+        /// <summary>
+        /// 音素 <paramref name="phoneme"/> の口形の差し替え先 Expression id を探す（大文字小文字を区別しない）。
+        /// </summary>
+        /// <param name="phoneme">音素の id。null / 空文字なら false。</param>
+        /// <param name="expressionId">見つかった差し替え先の id。見つからなければ null。</param>
+        public bool TryGetPhonemeOverride(string phoneme, out string expressionId)
+        {
+            expressionId = null;
+            if (string.IsNullOrEmpty(phoneme))
+            {
+                return false;
+            }
+
+            var span = PhonemeOverrides.Span;
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (PhonemeOverride.PhonemeEquals(span[i].Phoneme, phoneme))
+                {
+                    expressionId = span[i].ExpressionId;
+                    return true;
+                }
+            }
+            return false;
         }
 
         // null / 空白の要素と重複を取り除いてコピーする。
@@ -249,43 +315,6 @@ namespace Hidano.FacialControl.Domain.Models
             {
                 if (string.Equals(span[i], expressionId, StringComparison.Ordinal))
                 {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private static ReadOnlyMemory<OverlaySlotBinding> CopyOverlays(OverlaySlotBinding[] source)
-        {
-            if (source == null || source.Length == 0)
-            {
-                return Array.Empty<OverlaySlotBinding>();
-            }
-            var copy = new OverlaySlotBinding[source.Length];
-            Array.Copy(source, copy, source.Length);
-            return copy;
-        }
-
-        /// <summary>
-        /// 指定 slot の overlay 解決状態を表す <see cref="OverlaySlotBinding"/> を検索する。
-        /// </summary>
-        /// <param name="slot">検索対象 slot 名。null / 空文字なら false。</param>
-        /// <param name="binding">見つかった binding。見つからなければ default。</param>
-        /// <returns>当該 slot の binding を宣言していれば true（suppress / snapshot / default fallback を含む）、未宣言なら false。</returns>
-        public bool TryGetOverlay(string slot, out OverlaySlotBinding binding)
-        {
-            binding = default;
-            if (string.IsNullOrEmpty(slot))
-            {
-                return false;
-            }
-
-            var span = Overlays.Span;
-            for (int i = 0; i < span.Length; i++)
-            {
-                if (string.Equals(span[i].Slot, slot, StringComparison.Ordinal))
-                {
-                    binding = span[i];
                     return true;
                 }
             }

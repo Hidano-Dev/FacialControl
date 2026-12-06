@@ -38,12 +38,6 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         [NonSerialized] private int _fallbackGazeSourceCount;
         [NonSerialized] private GazeChannel _fallbackGazeSourceHead;
         [NonSerialized] private BaseExpressionSerializable _fallbackBaseExpression;
-        // 依存側置換までのソース互換用。旧 root リストは保存しない。
-        // 旧 SO スキーマを検出するためだけに旧キーを受け取る。通常の Gaze API には公開しない。
-
-        // 既存の拡張コードとのコンパイル互換用。Unity のシリアライズ対象にはしない。
-        [SerializeField] private List<string> _slots = new();
-        [SerializeField] protected List<OverlaySlotBindingSerializable> _defaultOverlays = new List<OverlaySlotBindingSerializable>();
         [SerializeReference] protected List<AdapterBindingBase> _adapterBindings = new List<AdapterBindingBase>();
 
 #if UNITY_EDITOR
@@ -155,17 +149,6 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
             if (_baseExpression == null)
                 _baseExpression = new BaseExpressionSerializable();
             _baseExpression.EnsureCachedSnapshot();
-
-            // Default Overlays には Suppress が無い（UI で選べない）。旧データの suppress=true は落とす。
-            if (_defaultOverlays != null)
-            {
-                for (int i = 0; i < _defaultOverlays.Count; i++)
-                {
-                    if (_defaultOverlays[i] == null)
-                        _defaultOverlays[i] = new OverlaySlotBindingSerializable();
-                    _defaultOverlays[i].suppress = false;
-                }
-            }
         }
 
         private void MigrateLegacyGazeConfigs()
@@ -215,10 +198,6 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
 
         public void OnBeforeSerialize() { }
 
-        /// <summary>Overlay slot 識別子の宣言一覧。Expression / DefaultOverlays / リップシンクの音素 overlay はここに宣言された値だけを参照できる。</summary>
-        public IReadOnlyList<string> Slots => _slots ?? (_slots = new List<string>());
-        public List<OverlaySlotBindingSerializable> DefaultOverlays
-            => _defaultOverlays ?? (_defaultOverlays = new List<OverlaySlotBindingSerializable>());
         public IReadOnlyList<AdapterBindingBase> AdapterBindings => _adapterBindings;
 
         private static GazeChannel CreateDefaultGazeChannel()
@@ -233,8 +212,6 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 layers: _layers,
                 expressions: _expressions,
                 rendererPaths: _rendererPaths,
-                defaultOverlays: DefaultOverlays,
-                slots: Slots,
                 // StreamingAssets の profile.json が未生成でも SO の bake 済みベース表情を適用する。
                 baseExpression: BaseExpression.EnsureCachedSnapshot().blendShapes);
         }

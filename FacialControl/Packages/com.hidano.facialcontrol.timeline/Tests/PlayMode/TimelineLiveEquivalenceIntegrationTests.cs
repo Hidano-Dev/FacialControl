@@ -27,8 +27,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         private const float CurveTolerance = 0.02f;
         private const double ClipStartTime = 0.025d;
         private const double ClipDuration = 0.50d;
-        private const string OverlayLayerName = "Overlay";
-        private const string OverlaySlotName = "blink";
         private static readonly string[] BlendShapeNames = { "Smile" };
 
         [Test]
@@ -72,28 +70,10 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         [Test]
-        public void TimelineJump_WithOverrideOverlay_MatchesLinearAndScrubReset()
+        public void TimelineJump_ToClipMiddleAndBack_MatchesLinearAndScrubReset()
         {
             AssertJumpAndScrubMatchLinear(
-                expressionId: "smile_override",
-                activeBinding: new OverlaySlotBinding(
-                    OverlaySlotName,
-                    suppress: false,
-                    snapshot: CreateOverlaySnapshot("override_blink", ("Blink", 1f))),
-                expectedActiveValue: 1f,
-                expectedResetValue: 0f,
-                expectedResetActiveExpressionIds: Array.Empty<string>());
-        }
-
-        [Test]
-        public void TimelineJump_WithSuppressOverlay_MatchesLinearAndScrubReset()
-        {
-            AssertJumpAndScrubMatchLinear(
-                expressionId: "smile_suppress",
-                activeBinding: new OverlaySlotBinding(
-                    OverlaySlotName,
-                    suppress: true,
-                    snapshot: null),
+                expressionId: "smile_jump",
                 expectedActiveValue: 1f,
                 expectedResetValue: 0f,
                 expectedResetActiveExpressionIds: Array.Empty<string>());
@@ -121,7 +101,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
         private static void AssertJumpAndScrubMatchLinear(
             string expressionId,
-            OverlaySlotBinding activeBinding,
             float expectedActiveValue,
             float expectedResetValue,
             IReadOnlyList<string> expectedResetActiveExpressionIds)
@@ -129,8 +108,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             const float targetTime = 0.30f;
             const float baselineTime = 0f;
 
-            using var fixture = new OverlayIntegrationFixture(expressionId, activeBinding);
-            using var baseline = new OverlayIntegrationFixture(expressionId, activeBinding);
+            using var fixture = new JumpIntegrationFixture(expressionId);
+            using var baseline = new JumpIntegrationFixture(expressionId);
 
             fixture.Linear.AdvanceTo(targetTime);
             fixture.Jump.JumpTo(targetTime);
@@ -160,7 +139,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         private static void AssertHarnessState(
-            TimelineOverlayHarness harness,
+            TimelineJumpHarness harness,
             float expectedValue,
             IReadOnlyList<string> expectedActiveExpressionIds,
             string label)
@@ -209,26 +188,26 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             }
         }
 
-        private sealed class OverlayIntegrationFixture : IDisposable
+        private sealed class JumpIntegrationFixture : IDisposable
         {
             private readonly TimelineAsset _timeline;
 
-            public OverlayIntegrationFixture(string expressionId, OverlaySlotBinding activeBinding)
+            public JumpIntegrationFixture(string expressionId)
             {
-                Profile = CreateOverlayProfile(expressionId, activeBinding);
+                Profile = CreateJumpProfile(expressionId);
                 _timeline = CreateTimeline(expressionId);
                 Bake = TimelineBakeService.Bake(_timeline, Profile);
-                Linear = new TimelineOverlayHarness(_timeline, Profile, Bake);
-                Jump = new TimelineOverlayHarness(_timeline, Profile, Bake);
+                Linear = new TimelineJumpHarness(_timeline, Profile, Bake);
+                Jump = new TimelineJumpHarness(_timeline, Profile, Bake);
             }
 
             public FacialProfile Profile { get; }
 
             public FacialTimelineBakeAsset Bake { get; }
 
-            public TimelineOverlayHarness Linear { get; }
+            public TimelineJumpHarness Linear { get; }
 
-            public TimelineOverlayHarness Jump { get; }
+            public TimelineJumpHarness Jump { get; }
 
             public void Dispose()
             {
@@ -370,7 +349,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             }
         }
 
-        private sealed class TimelineOverlayHarness : IDisposable
+        private sealed class TimelineJumpHarness : IDisposable
         {
             private readonly TimelinePlayModeRig _rig;
             private readonly TimelineBakedValueSink _valueSink;
@@ -379,10 +358,10 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             private float _currentTime;
 
-            public TimelineOverlayHarness(TimelineAsset timeline, FacialProfile profile, FacialTimelineBakeAsset bake)
+            public TimelineJumpHarness(TimelineAsset timeline, FacialProfile profile, FacialTimelineBakeAsset bake)
             {
                 // レイヤーはトラック名から自動導出され、Receiver 内の Connector が接続する（Target Layer Names の設定は不要）。
-                _rig = TimelinePlayModeRig.CreateActive("TimelineLiveEquivalence_Overlay", profile, BlendShapeNames, timeline, bake);
+                _rig = TimelinePlayModeRig.CreateActive("TimelineLiveEquivalence_Jump", profile, BlendShapeNames, timeline, bake);
                 _expressionSink = _rig.GetStateSink("Expressions");
                 _valueSink = _rig.GetValueSink("Expressions");
                 RefreshOutput();
@@ -396,7 +375,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             {
                 if (targetTime + 1e-9f < _currentTime)
                 {
-                    throw new InvalidOperationException("Timeline overlay harness cannot scrub backward via linear advance.");
+                    throw new InvalidOperationException("Timeline jump harness cannot scrub backward via linear advance.");
                 }
 
                 _rig.Director.playableGraph.Evaluate(targetTime - _currentTime);
@@ -488,14 +467,13 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             return timeline;
         }
 
-        private static FacialProfile CreateOverlayProfile(string expressionId, OverlaySlotBinding activeBinding)
+        private static FacialProfile CreateJumpProfile(string expressionId)
         {
             return new FacialProfile(
                 schemaVersion: "1.0.0",
                 layers: new[]
                 {
                     new LayerDefinition("Expressions", 0, ExclusionMode.LastWins),
-                    new LayerDefinition(OverlayLayerName, 1, ExclusionMode.LastWins),
                 },
                 expressions: new[]
                 {
@@ -508,36 +486,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                         blendShapeValues: new[]
                         {
                             new BlendShapeMapping("Smile", 1f),
-                        },
-                        overlays: new[] { activeBinding }),
-                },
-                rendererPaths: null,
-                layerInputSources: null,
-                defaultOverlays: new[]
-                {
-                    new OverlaySlotBinding(
-                        OverlaySlotName,
-                        suppress: false,
-                        snapshot: CreateOverlaySnapshot("default_blink", ("Blink", 0.2f))),
-                },
-                slots: new[] { OverlaySlotName });
-        }
-
-        private static ExpressionSnapshot CreateOverlaySnapshot(string id, params (string name, float value)[] blendShapes)
-        {
-            var snapshots = new BlendShapeSnapshot[blendShapes.Length];
-            for (int i = 0; i < blendShapes.Length; i++)
-            {
-                snapshots[i] = new BlendShapeSnapshot(string.Empty, blendShapes[i].name, blendShapes[i].value);
-            }
-
-            return new ExpressionSnapshot(
-                id: id,
-                transitionDuration: Expression.DefaultTransitionDuration,
-                transitionCurvePreset: TransitionCurvePreset.Linear,
-                blendShapes: snapshots,
-                bones: null,
-                rendererPaths: null);
+                        }),
+                });
         }
 
         private static void Dispatch(ExpressionTriggerInputSourceBase source, TimelineStateEvent stateEvent)

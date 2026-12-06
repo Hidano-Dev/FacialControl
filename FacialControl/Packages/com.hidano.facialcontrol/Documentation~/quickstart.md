@@ -27,7 +27,7 @@ FacialControl で 3D キャラクターの表情をリアルタイム制御す�
 3. **表情ライブラリ** タブで Expression を追加する
    - **id**（スクリプトや入力 binding から参照する文字列）、**名前**、**所属レイヤー**、**AnimationClip**、**遷移時間** を設定
    - AnimationClip は `com.hidano.facialcontrol.expression-creator` の **Tools → FacialControl → Expression 作成** で、モデルを見ながら BlendShape スライダーを動かしてベイクできる
-   - まばたきや音素を重ねたい場合は **Slots** を宣言し、**Default Overlays** と各 Expression の **Overlays** で Default / Suppress / Override を選ぶ
+   - ある表情の間だけ別の表情（まばたき・口形など）を出したくない場合は、その表情の **抑止する表情** に入れる。リップシンクの口形を表情ごとに変えたい場合は **詳細設定 → リップシンクの口形の差し替え** で音素ごとに Expression を選ぶ
 4. **レイヤー** タブでレイヤー名・優先度・排他モード・入力源 id を確認する。サブパッケージの binding を Add すると既定レイヤーが自動追加されるので、通常は手で書く必要はない
 5. **Adapter Bindings** タブで **Add** から入力源を追加し、slug と設定を埋める（例: `Input System` → InputActionAsset とキーバインディング）
 

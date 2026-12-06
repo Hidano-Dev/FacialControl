@@ -1,112 +1,117 @@
-using System;
-using System.Collections;
-using System.Text.RegularExpressions;
-using Hidano.FacialControl.Adapters.InputSources;
+using System.Collections.Generic;
+using System.Linq;
 using Hidano.FacialControl.Domain.Adapters;
-using Hidano.FacialControl.Domain.Interfaces;
-using Hidano.FacialControl.Domain.Models;
-using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.LipSync.Adapters;
+using Hidano.FacialControl.LipSync.Adapters.PhonemeEntries;
 using NUnit.Framework;
-using UnityEngine;
-using UnityEngine.TestTools;
 
 using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
 {
     /// <summary>
     /// <see cref="ULipSyncAdapterBinding"/> の EditMode 単体テスト。
-    /// PlayMode を必要としない振る舞い、すなわち素の slug で登録されたソースと
-    /// phoneme overlay slot の二重書き込み警告検出を検証する。
+    /// 起動しなくても決まる振る舞い（音素ソースを対象レイヤーへ自動でつなぐ設定上の一覧、初期プリセット）を検証する。
     /// </summary>
     [TestFixture]
     [SmallTest]
     public sealed class ULipSyncAdapterBindingTests : SizedTestFixture
     {
-        private const string Slug = ULipSyncAdapterBinding.DefaultSlug;
-        private const string BlendShapeName = "Mouth_A";
-
-        private InputSourceRegistry _registry;
-        private GameObject _hostGameObject;
-
-        [SetUp]
-        public void SetUp()
+        [Test]
+        public void TargetLayer_NewBinding_IsDefaultTargetLayer()
         {
-            _registry = new InputSourceRegistry();
-            _hostGameObject = new GameObject("ULipSyncAdapterBindingTestsHost");
-        }
+            var binding = new ULipSyncAdapterBinding();
 
-        [TearDown]
-        public void TearDown()
-        {
-            if (_hostGameObject != null)
-            {
-                UnityEngine.Object.DestroyImmediate(_hostGameObject);
-                _hostGameObject = null;
-            }
+            Assert.That(binding.TargetLayer, Is.EqualTo(ULipSyncAdapterBinding.DefaultTargetLayer));
+            Assert.That(binding.Slug, Is.EqualTo(ULipSyncAdapterBinding.DefaultSlug));
         }
-
-        #region 二重書き込み警告（素の slug 入力源との競合検出）
 
         [Test]
-        public void WarnIfLegacyLipSyncSourceAlsoRegistered_BareSlugSourceRegistered_LogsWarningAndReturnsTrue()
+        public void GetTargetLayerInputs_ConfiguredWithPhonemeEntries_ReturnsSlugAndLowercasePhonemeOnTargetLayer()
         {
-            _registry.Register(AdapterSlug.Parse(Slug), new StubInputSource(Slug));
-            AdapterBuildContext ctx = CreateContext();
+            var binding = CreateBinding(Entry("A"), Entry("I"));
 
-            LogAssert.Expect(
-                LogType.Warning,
-                new Regex("ULipSyncAdapterBinding.*'lipsync'"));
+            IReadOnlyList<TargetLayerInput> inputs = binding.GetTargetLayerInputs(true);
 
-            bool warned = ULipSyncAdapterBinding.WarnIfLegacyLipSyncSourceAlsoRegistered(
-                in ctx,
-                AdapterSlug.Parse(Slug));
-
-            Assert.That(warned, Is.True);
-            Assert.That(_registry.TryResolve(Slug, out IInputSource bareSlugSource), Is.True);
-            Assert.That(bareSlugSource, Is.InstanceOf<StubInputSource>());
+            CollectionAssert.AreEqual(
+                new[] { "lipsync:a", "lipsync:i" },
+                inputs.Select(input => input.InputSourceId).ToArray());
+            CollectionAssert.AreEqual(
+                new[] { ULipSyncAdapterBinding.DefaultTargetLayer, ULipSyncAdapterBinding.DefaultTargetLayer },
+                inputs.Select(input => input.LayerName).ToArray());
         }
 
-        #endregion
-
-        private AdapterBuildContext CreateContext()
+        [Test]
+        public void GetTargetLayerInputs_CustomSlugAndTargetLayer_UsesThem()
         {
-            return new AdapterBuildContext(
-                profile: new FacialProfile("1.0", slots: new[] { PhonemeOverlaySlots.A }),
-                blendShapeNames: new[] { BlendShapeName },
-                inputSourceRegistry: _registry,
-                facialOutputBus: new FacialOutputBus(),
-                timeProvider: new UnityTimeProvider(),
-                hostGameObject: _hostGameObject,
-                lipSyncProvider: null);
+            var binding = CreateBinding(Entry("O"));
+            binding.Slug = "mic";
+            binding.TargetLayer = "mouth";
+
+            IReadOnlyList<TargetLayerInput> inputs = binding.GetTargetLayerInputs(true);
+
+            Assert.That(inputs, Has.Count.EqualTo(1));
+            Assert.That(inputs[0].InputSourceId, Is.EqualTo("mic:o"));
+            Assert.That(inputs[0].LayerName, Is.EqualTo("mouth"));
         }
 
-        private sealed class StubInputSource : IInputSource
+        [Test]
+        public void GetTargetLayerInputs_EmptyTargetLayer_ReturnsEmptyLayerNameForFirstLayer()
         {
-            public StubInputSource(string id)
+            var binding = CreateBinding(Entry("A"));
+            binding.TargetLayer = string.Empty;
+
+            IReadOnlyList<TargetLayerInput> inputs = binding.GetTargetLayerInputs(true);
+
+            Assert.That(inputs, Has.Count.EqualTo(1));
+            Assert.That(inputs[0].LayerName, Is.Empty, "空のレイヤー名は先頭レイヤーを意味する。");
+        }
+
+        [Test]
+        public void GetTargetLayerInputs_DuplicatePhonemeIgnoringCaseAndEmptyPhoneme_ReturnsOncePerSource()
+        {
+            var binding = CreateBinding(Entry("A"), Entry("a"), Entry(string.Empty), null);
+
+            IReadOnlyList<TargetLayerInput> inputs = binding.GetTargetLayerInputs(true);
+
+            CollectionAssert.AreEqual(
+                new[] { "lipsync:a" },
+                inputs.Select(input => input.InputSourceId).ToArray());
+        }
+
+        [Test]
+        public void GetTargetLayerInputs_NotStarted_RuntimeListIsEmpty()
+        {
+            var binding = CreateBinding(Entry("A"));
+
+            Assert.That(binding.GetTargetLayerInputs(false), Is.Empty);
+        }
+
+        [Test]
+        public void ApplyInitialDefaults_NoEntries_PresetsAiueoExpressionEntries()
+        {
+            var binding = new ULipSyncAdapterBinding();
+
+            binding.ApplyInitialDefaults();
+
+            CollectionAssert.AreEqual(
+                new[] { "lipsync:a", "lipsync:i", "lipsync:u", "lipsync:e", "lipsync:o" },
+                binding.GetTargetLayerInputs(true).Select(input => input.InputSourceId).ToArray());
+        }
+
+        private static ULipSyncAdapterBinding CreateBinding(params PhonemeEntryBase[] entries)
+        {
+            var binding = new ULipSyncAdapterBinding();
+            binding.Configure(null, entries);
+            return binding;
+        }
+
+        private static ExpressionPhonemeEntry Entry(string phonemeId)
+        {
+            return new ExpressionPhonemeEntry
             {
-                Id = id;
-                Type = InputSourceType.ValueProvider;
-                BlendShapeCount = 1;
-                ContributeMask = new BitArray(BlendShapeCount, true);
-            }
-
-            public string Id { get; }
-            public InputSourceType Type { get; }
-            public int BlendShapeCount { get; }
-            public BitArray ContributeMask { get; }
-
-            public void Tick(float deltaTime) { }
-
-            public bool TryWriteValues(Span<float> output)
-            {
-                if (output.Length > 0)
-                {
-                    output[0] = 1f;
-                }
-
-                return true;
-            }
+                PhonemeId = phonemeId,
+                MaxWeight = 100f,
+            };
         }
     }
 }

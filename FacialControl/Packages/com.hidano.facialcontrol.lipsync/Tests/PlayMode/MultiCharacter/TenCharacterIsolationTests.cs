@@ -36,6 +36,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.MultiCharacter
         private const string OverlayASlug = Slug + ":a";
         private const string BlendShapeName = "Mouth_A";
         private const string PhonemeId = "A";
+        private const string MouthExpressionId = "mouth_a";
 
         private CharacterRuntime[] _characters = Array.Empty<CharacterRuntime>();
         private uLipSync.Profile _profile;
@@ -261,10 +262,10 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.MultiCharacter
                     profile,
                     new PhonemeEntryBase[]
                     {
-                        new BlendShapePhonemeEntry
+                        new ExpressionPhonemeEntry
                         {
                             PhonemeId = PhonemeId,
-                            BlendShapeName = BlendShapeName,
+                            ExpressionId = MouthExpressionId,
                             MaxWeight = 40f + i,
                         },
                     },
@@ -286,7 +287,16 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.MultiCharacter
         private static AdapterBuildContext CreateContext(GameObject hostGameObject, InputSourceRegistry registry)
         {
             return new AdapterBuildContext(
-                profile: new FacialProfile("1.0", slots: new[] { PhonemeOverlaySlots.A }),
+                profile: new FacialProfile(
+                    "1.0",
+                    expressions: new[]
+                    {
+                        new Expression(
+                            MouthExpressionId,
+                            "mouth A",
+                            "lipsync",
+                            blendShapeValues: new[] { new BlendShapeMapping(BlendShapeName, 1f) }),
+                    }),
                 blendShapeNames: new List<string> { BlendShapeName },
                 inputSourceRegistry: registry,
                 facialOutputBus: new FacialOutputBus(),

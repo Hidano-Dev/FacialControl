@@ -1636,415 +1636,27 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
     }
 
     /// <summary>
-    /// emotion + overlay の 2 レイヤー構成で、overlay レイヤーの <see cref="OverlayInputSource"/> が
-    /// active な Expression の slot / snapshot binding（inline overlay スキーマ）から blink overlay を解決することを検証する。
-    /// overlay レイヤーの weight は <see cref="LayerUseCase.SetLayerWeight"/> で直接与えるか、
-    /// アナログ入力値（<see cref="FakeScalarSource"/>）から転写して与える。
-    /// </summary>
-    [TestFixture]
-    [SmallTest]
-    public class LayerUseCaseWithOverlayLayerTests : SizedTestFixture
-    {
-        private const string BlinkSlot = "blink";
-        private const string EmotionLayer = "emotion";
-        private const string OverlayLayer = "overlay";
-        private const string BrowName = "bs_brow";
-        private const string EyeMakeupName = "bs_eye_lift";
-        private const string EyeBlinkName = "bs_eye_blink";
-        private const string MouthName = "bs_mouth";
-
-        private static (FacialProfile profile, string[] blendShapeNames) BuildProfile()
-        {
-            var blendShapeNames = new[] { BrowName, EyeMakeupName, EyeBlinkName, MouthName };
-            var layers = new[]
-            {
-                new LayerDefinition(EmotionLayer, 0, ExclusionMode.LastWins),
-                new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
-            };
-
-            var smileBlinkSnapshot = LayerUseCaseTestSupport.CreateSnapshot(
-                "smile_blink_snapshot",
-                new BlendShapeSnapshot(string.Empty, EyeMakeupName, 0.0f),
-                new BlendShapeSnapshot(string.Empty, EyeBlinkName, 1.0f));
-
-            var defaultBlinkSnapshot = LayerUseCaseTestSupport.CreateSnapshot(
-                "default_blink_snapshot",
-                new BlendShapeSnapshot(string.Empty, EyeMakeupName, 0.0f),
-                new BlendShapeSnapshot(string.Empty, EyeBlinkName, 1.0f));
-
-            var smile = new Expression(
-                id: "smile",
-                name: "Smile",
-                layer: EmotionLayer,
-                transitionDuration: 0f,
-                transitionCurve: TransitionCurve.Linear,
-                blendShapeValues: new[]
-                {
-                    new BlendShapeMapping(BrowName, 1.0f),
-                    new BlendShapeMapping(EyeMakeupName, 1.0f),
-                    new BlendShapeMapping(MouthName, 0.5f),
-                },
-                overlays: new[]
-                {
-                    new OverlaySlotBinding(BlinkSlot, suppress: false, snapshot: smileBlinkSnapshot),
-                });
-
-            var smileClosedEye = new Expression(
-                id: "smile_closed_eye",
-                name: "SmileClosedEye",
-                layer: EmotionLayer,
-                transitionDuration: 0f,
-                transitionCurve: TransitionCurve.Linear,
-                blendShapeValues: new[]
-                {
-                    new BlendShapeMapping(EyeMakeupName, 0.75f),
-                    new BlendShapeMapping(EyeBlinkName, 1.0f),
-                    new BlendShapeMapping(MouthName, 0.5f),
-                },
-                overlays: new[]
-                {
-                    new OverlaySlotBinding(BlinkSlot, suppress: true, snapshot: null),
-                });
-
-            var neutral = new Expression(
-                id: "neutral",
-                name: "Neutral",
-                layer: EmotionLayer,
-                transitionDuration: 0f,
-                transitionCurve: TransitionCurve.Linear,
-                blendShapeValues: new[]
-                {
-                    new BlendShapeMapping(EyeMakeupName, 1.0f),
-                    new BlendShapeMapping(MouthName, 0.25f),
-                });
-
-            var inputSources = new[]
-            {
-                new[] { new InputSourceDeclaration("input", null) },
-                new[] { new InputSourceDeclaration("input:overlay:blink", null) },
-            };
-
-            var profile = new FacialProfile(
-                schemaVersion: "1.0",
-                layers: layers,
-                expressions: new[] { smile, smileClosedEye, neutral },
-                rendererPaths: null,
-                layerInputSources: inputSources,
-                defaultOverlays: new[]
-                {
-                    new OverlaySlotBinding(BlinkSlot, suppress: false, snapshot: defaultBlinkSnapshot),
-                },
-                slots: new[] { BlinkSlot });
-
-            return (profile, blendShapeNames);
-        }
-
-        private static (LayerUseCase useCase, ExpressionUseCase exprUseCase, FakeScalarSource trigger)
-            BuildPipeline(FacialProfile profile, string[] blendShapeNames)
-        {
-            var exprUseCase = new ExpressionUseCase(profile);
-            var trigger = new FakeScalarSource("trigger");
-
-            var overlayInputSource = new OverlayInputSource(
-                id: InputSourceId.Parse("overlay:blink"),
-                slot: BlinkSlot,
-                blendShapeCount: blendShapeNames.Length,
-                blendShapeNames: blendShapeNames,
-                profile: profile,
-                activeProvider: exprUseCase,
-                emotionLayerName: EmotionLayer);
-
-            var additional = new List<(int layerIdx, IInputSource source)>
-            {
-                (1, overlayInputSource),
-            };
-            var useCase = new LayerUseCase(profile, exprUseCase, blendShapeNames, additional);
-            return (useCase, exprUseCase, trigger);
-        }
-
-        private static void Activate(ExpressionUseCase exprUseCase, FacialProfile profile, string expressionId)
-        {
-            var expression = profile.FindExpressionById(expressionId);
-            Assert.IsTrue(expression.HasValue, $"テスト profile に '{expressionId}' が存在すること。");
-            exprUseCase.Activate(expression.Value);
-        }
-
-        private static void ApplyAnalogOverlayWeight(LayerUseCase useCase, FakeScalarSource trigger)
-        {
-            Assert.IsTrue(trigger.TryReadScalar(out float value));
-            useCase.SetLayerWeight(OverlayLayer, value);
-        }
-
-        [Test]
-        public void BuildProfile_UsesInlineOverlaySchema()
-        {
-            var (profile, _) = BuildProfile();
-
-            Assert.AreEqual(1, profile.Slots.Length);
-            Assert.AreEqual(BlinkSlot, profile.Slots.Span[0]);
-            Assert.AreEqual(3, profile.Expressions.Length);
-            Assert.IsFalse(profile.FindExpressionById("blink_overlay").HasValue);
-
-            var smile = profile.FindExpressionById("smile").Value;
-            Assert.IsTrue(smile.TryGetOverlay(BlinkSlot, out var smileBinding));
-            Assert.IsFalse(smileBinding.Suppress);
-            Assert.IsTrue(smileBinding.Snapshot.HasValue);
-            Assert.AreEqual("smile_blink_snapshot", smileBinding.Snapshot.Value.Id);
-
-            var smileClosedEye = profile.FindExpressionById("smile_closed_eye").Value;
-            Assert.IsTrue(smileClosedEye.TryGetOverlay(BlinkSlot, out var closedEyeBinding));
-            Assert.IsTrue(closedEyeBinding.Suppress);
-            Assert.IsFalse(closedEyeBinding.Snapshot.HasValue);
-        }
-
-        // --- overlay weight を SetLayerWeight で直接与える ---
-
-        [Test]
-        public void SmileHold_FullTrigger_InlineOverlayReplacesEyeBlendShapes()
-        {
-            var (profile, bsNames) = BuildProfile();
-            var (useCase, exprUseCase, _) = BuildPipeline(profile, bsNames);
-            using (useCase)
-            {
-                exprUseCase.Activate(profile.FindExpressionById("smile").Value);
-                useCase.SetLayerWeight("overlay", 1f);
-                useCase.UpdateWeights(1f);
-
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(1.0f, output[0], 1e-3f);
-                Assert.AreEqual(0.0f, output[1], 1e-3f);
-                Assert.AreEqual(1.0f, output[2], 1e-3f);
-                Assert.AreEqual(0.5f, output[3], 1e-3f);
-            }
-        }
-
-        [Test]
-        public void SmileHold_HalfTrigger_InlineOverlayInterpolatesLinearly()
-        {
-            var (profile, bsNames) = BuildProfile();
-            var (useCase, exprUseCase, _) = BuildPipeline(profile, bsNames);
-            using (useCase)
-            {
-                exprUseCase.Activate(profile.FindExpressionById("smile").Value);
-                useCase.SetLayerWeight("overlay", 0.5f);
-                useCase.UpdateWeights(1f);
-
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(1.0f, output[0], 1e-3f);
-                Assert.AreEqual(0.5f, output[1], 1e-3f);
-                Assert.AreEqual(0.5f, output[2], 1e-3f);
-                Assert.AreEqual(0.5f, output[3], 1e-3f);
-            }
-        }
-
-        [Test]
-        public void SmileClosedEyeHold_FullTrigger_OverlaySuppressed()
-        {
-            var (profile, bsNames) = BuildProfile();
-            var (useCase, exprUseCase, _) = BuildPipeline(profile, bsNames);
-            using (useCase)
-            {
-                exprUseCase.Activate(profile.FindExpressionById("smile_closed_eye").Value);
-                useCase.SetLayerWeight("overlay", 1f);
-                useCase.UpdateWeights(1f);
-
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(0.75f, output[1], 1e-3f);
-                Assert.AreEqual(1.0f, output[2], 1e-3f);
-                Assert.AreEqual(0.5f, output[3], 1e-3f);
-            }
-        }
-
-        [Test]
-        public void NoActiveExpression_FullTrigger_DefaultBlinkFires()
-        {
-            var (profile, bsNames) = BuildProfile();
-            var (useCase, _, _) = BuildPipeline(profile, bsNames);
-            using (useCase)
-            {
-                useCase.SetLayerWeight("overlay", 1f);
-                useCase.UpdateWeights(1f);
-
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(0.0f, output[0], 1e-3f);
-                Assert.AreEqual(0.0f, output[1], 1e-3f);
-                Assert.AreEqual(1.0f, output[2], 1e-3f);
-                Assert.AreEqual(0.0f, output[3], 1e-3f);
-            }
-        }
-
-        [Test]
-        public void NeutralHold_FullTrigger_FallsBackToDefaultBlink()
-        {
-            var (profile, bsNames) = BuildProfile();
-            var (useCase, exprUseCase, _) = BuildPipeline(profile, bsNames);
-            using (useCase)
-            {
-                exprUseCase.Activate(profile.FindExpressionById("neutral").Value);
-                useCase.SetLayerWeight("overlay", 1f);
-                useCase.UpdateWeights(1f);
-
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(0.0f, output[1], 1e-3f);
-                Assert.AreEqual(1.0f, output[2], 1e-3f);
-                Assert.AreEqual(0.25f, output[3], 1e-3f);
-            }
-        }
-
-        // --- overlay weight をアナログ入力値から転写する ---
-
-        [Test]
-        public void AnalogZero_SmileInlineOverlayDoesNotAffectBaseExpression()
-        {
-            var (profile, blendShapeNames) = BuildProfile();
-            var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
-            using (useCase)
-            {
-                Activate(exprUseCase, profile, "smile");
-                trigger.Value = 0f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
-
-                useCase.UpdateWeights(1f);
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(1.0f, output[0], 1e-4f);
-                Assert.AreEqual(1.0f, output[1], 1e-4f);
-                Assert.AreEqual(0.0f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-            }
-        }
-
-        [Test]
-        public void AnalogHalf_SmileInlineOverlayInterpolatesBlinkSlot()
-        {
-            var (profile, blendShapeNames) = BuildProfile();
-            var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
-            using (useCase)
-            {
-                Activate(exprUseCase, profile, "smile");
-                trigger.Value = 0.5f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
-
-                useCase.UpdateWeights(1f);
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(1.0f, output[0], 1e-4f);
-                Assert.AreEqual(0.5f, output[1], 1e-4f);
-                Assert.AreEqual(0.5f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-            }
-        }
-
-        [Test]
-        public void AnalogFull_SmileInlineOverlayReplacesBlinkSlot()
-        {
-            var (profile, blendShapeNames) = BuildProfile();
-            var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
-            using (useCase)
-            {
-                Activate(exprUseCase, profile, "smile");
-                trigger.Value = 1f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
-
-                useCase.UpdateWeights(1f);
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(1.0f, output[0], 1e-4f);
-                Assert.AreEqual(0.0f, output[1], 1e-4f);
-                Assert.AreEqual(1.0f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-            }
-        }
-
-        [Test]
-        public void AnalogFull_SmileClosedEyeSuppressesOverlay()
-        {
-            var (profile, blendShapeNames) = BuildProfile();
-            var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
-            using (useCase)
-            {
-                Activate(exprUseCase, profile, "smile_closed_eye");
-                trigger.Value = 1f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
-
-                useCase.UpdateWeights(1f);
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(0.0f, output[0], 1e-4f);
-                Assert.AreEqual(0.75f, output[1], 1e-4f);
-                Assert.AreEqual(1.0f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-            }
-        }
-
-        [Test]
-        public void AnalogSweep_SmileInlineOverlayFollowsTriggerLinearly()
-        {
-            var (profile, blendShapeNames) = BuildProfile();
-            var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
-            using (useCase)
-            {
-                Activate(exprUseCase, profile, "smile");
-                useCase.UpdateWeights(1f);
-
-                foreach (var t in new[] { 0f, 0.25f, 0.5f, 0.75f, 1.0f })
-                {
-                    trigger.Value = t;
-                    ApplyAnalogOverlayWeight(useCase, trigger);
-                    useCase.UpdateWeights(0.016f);
-                    var output = useCase.GetBlendedOutput();
-
-                    Assert.AreEqual(1.0f, output[0], 1e-4f, $"Trigger={t} で Brow が smile の値を維持すること。");
-                    Assert.AreEqual(1f - t, output[1], 1e-4f, $"Trigger={t} で EyeMakeup が線形に blend out すること。");
-                    Assert.AreEqual(t, output[2], 1e-4f, $"Trigger={t} に Blink が線形追従すること。");
-                    Assert.AreEqual(0.5f, output[3], 1e-4f, $"Trigger={t} で Mouth が smile の値を維持すること。");
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// emotion レイヤー内でアナログ入力により加算される Expression（<see cref="AnalogExpressionInputSource"/>）と、
-    /// 同じアナログ値で weight 付けされる overlay レイヤー（<see cref="OverlayInputSource"/>）が共存する構成の回帰テスト。
-    /// アナログ加算表情と inline overlay がともにトリガー値へ線形に追従することを検証する。
+    /// emotion レイヤー内でアナログ入力により加算される Expression（<see cref="AnalogExpressionInputSource"/>）が、
+    /// トリガーで active にした表情を保ったままトリガー値へ線形に追従することを検証する。
     /// </summary>
     [TestFixture]
     [SmallTest]
     public class LayerUseCaseWithAnalogExpressionAdditionTests : SizedTestFixture
     {
-        private const string BlinkSlot = "blink";
         private const string EmotionLayer = "emotion";
-        private const string OverlayLayer = "overlay";
         private const string BrowName = "bs_brow";
         private const string EyeMakeupName = "bs_eye_lift";
-        private const string EyeBlinkName = "bs_eye_blink";
         private const string MouthName = "bs_mouth";
         private const string CheekName = "bs_cheek";
         private const string AnalogExpressionId = "analog_cheek";
 
         private static (FacialProfile profile, string[] blendShapeNames) BuildProfile()
         {
-            var blendShapeNames = new[] { BrowName, EyeMakeupName, EyeBlinkName, MouthName, CheekName };
+            var blendShapeNames = new[] { BrowName, EyeMakeupName, MouthName, CheekName };
             var layers = new[]
             {
                 new LayerDefinition(EmotionLayer, 0, ExclusionMode.LastWins),
-                new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
             };
-
-            var smileBlinkSnapshot = LayerUseCaseTestSupport.CreateSnapshot(
-                "smile_blink_snapshot",
-                new BlendShapeSnapshot(string.Empty, EyeMakeupName, 0.0f),
-                new BlendShapeSnapshot(string.Empty, EyeBlinkName, 1.0f));
-
-            var defaultBlinkSnapshot = LayerUseCaseTestSupport.CreateSnapshot(
-                "default_blink_snapshot",
-                new BlendShapeSnapshot(string.Empty, EyeMakeupName, 0.0f),
-                new BlendShapeSnapshot(string.Empty, EyeBlinkName, 1.0f));
 
             var smile = new Expression(
                 id: "smile",
@@ -2057,27 +1669,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
                     new BlendShapeMapping(BrowName, 1.0f),
                     new BlendShapeMapping(EyeMakeupName, 1.0f),
                     new BlendShapeMapping(MouthName, 0.5f),
-                },
-                overlays: new[]
-                {
-                    new OverlaySlotBinding(BlinkSlot, suppress: false, snapshot: smileBlinkSnapshot),
-                });
-
-            var smileClosedEye = new Expression(
-                id: "smile_closed_eye",
-                name: "SmileClosedEye",
-                layer: EmotionLayer,
-                transitionDuration: 0f,
-                transitionCurve: TransitionCurve.Linear,
-                blendShapeValues: new[]
-                {
-                    new BlendShapeMapping(EyeMakeupName, 0.75f),
-                    new BlendShapeMapping(EyeBlinkName, 1.0f),
-                    new BlendShapeMapping(MouthName, 0.5f),
-                },
-                overlays: new[]
-                {
-                    new OverlaySlotBinding(BlinkSlot, suppress: true, snapshot: null),
                 });
 
             var analogCheek = new Expression(
@@ -2091,29 +1682,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
                     new BlendShapeMapping(CheekName, 1.0f),
                 });
 
-            var neutral = new Expression(
-                id: "neutral",
-                name: "Neutral",
-                layer: EmotionLayer,
-                transitionDuration: 0f,
-                transitionCurve: TransitionCurve.Linear,
-                blendShapeValues: new[]
-                {
-                    new BlendShapeMapping(EyeMakeupName, 1.0f),
-                    new BlendShapeMapping(MouthName, 0.25f),
-                });
-
             var profile = new FacialProfile(
                 schemaVersion: "1.0",
                 layers: layers,
-                expressions: new[] { smile, smileClosedEye, analogCheek, neutral },
+                expressions: new[] { smile, analogCheek },
                 rendererPaths: null,
-                layerInputSources: null,
-                defaultOverlays: new[]
-                {
-                    new OverlaySlotBinding(BlinkSlot, suppress: false, snapshot: defaultBlinkSnapshot),
-                },
-                slots: new[] { BlinkSlot });
+                layerInputSources: null);
 
             return (profile, blendShapeNames);
         }
@@ -2145,19 +1719,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
                 sources: sources,
                 bindings: bindings);
 
-            var overlayInputSource = new OverlayInputSource(
-                id: InputSourceId.Parse("overlay:blink"),
-                slot: BlinkSlot,
-                blendShapeCount: blendShapeNames.Length,
-                blendShapeNames: blendShapeNames,
-                profile: profile,
-                activeProvider: exprUseCase,
-                emotionLayerName: EmotionLayer);
-
             var additional = new List<(int layerIdx, IInputSource source)>
             {
                 (0, analogExpression),
-                (1, overlayInputSource),
             };
 
             var useCase = new LayerUseCase(profile, exprUseCase, blendShapeNames, additional);
@@ -2171,36 +1735,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             exprUseCase.Activate(expression.Value);
         }
 
-        private static void ApplyAnalogOverlayWeight(LayerUseCase useCase, FakeScalarSource trigger)
-        {
-            Assert.IsTrue(trigger.TryReadScalar(out float value));
-            useCase.SetLayerWeight(OverlayLayer, value);
-        }
-
         [Test]
-        public void BuildProfile_UsesInlineOverlaySchema()
-        {
-            var (profile, _) = BuildProfile();
-
-            Assert.AreEqual(1, profile.Slots.Length);
-            Assert.AreEqual(BlinkSlot, profile.Slots.Span[0]);
-            Assert.IsFalse(profile.FindExpressionById("blink_overlay").HasValue);
-            Assert.IsEmpty(profile.ValidateSlotReferences());
-
-            var smile = profile.FindExpressionById("smile").Value;
-            Assert.IsTrue(smile.TryGetOverlay(BlinkSlot, out var smileBinding));
-            Assert.IsFalse(smileBinding.Suppress);
-            Assert.IsTrue(smileBinding.Snapshot.HasValue);
-            Assert.AreEqual("smile_blink_snapshot", smileBinding.Snapshot.Value.Id);
-
-            var smileClosedEye = profile.FindExpressionById("smile_closed_eye").Value;
-            Assert.IsTrue(smileClosedEye.TryGetOverlay(BlinkSlot, out var closedEyeBinding));
-            Assert.IsTrue(closedEyeBinding.Suppress);
-            Assert.IsFalse(closedEyeBinding.Snapshot.HasValue);
-        }
-
-        [Test]
-        public void TriggerZero_KeepsExpressionAndLeavesAnalogPathsInactive()
+        public void UpdateWeights_TriggerZero_KeepsExpressionAndLeavesAnalogExpressionInactive()
         {
             var (profile, blendShapeNames) = BuildProfile();
             var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
@@ -2208,43 +1744,19 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             {
                 Activate(exprUseCase, profile, "smile");
                 trigger.Value = 0f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
 
                 useCase.UpdateWeights(1f);
                 var output = useCase.GetBlendedOutput();
 
                 Assert.AreEqual(1.0f, output[0], 1e-4f);
                 Assert.AreEqual(1.0f, output[1], 1e-4f);
-                Assert.AreEqual(0.0f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-                Assert.AreEqual(0.0f, output[4], 1e-4f);
-            }
-        }
-
-        [Test]
-        public void TriggerHalf_AddsAnalogExpressionAndInterpolatesInlineOverlay()
-        {
-            var (profile, blendShapeNames) = BuildProfile();
-            var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
-            using (useCase)
-            {
-                Activate(exprUseCase, profile, "smile");
-                trigger.Value = 0.5f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
-
-                useCase.UpdateWeights(1f);
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(1.0f, output[0], 1e-4f);
-                Assert.AreEqual(0.5f, output[1], 1e-4f);
                 Assert.AreEqual(0.5f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-                Assert.AreEqual(0.5f, output[4], 1e-4f);
+                Assert.AreEqual(0.0f, output[3], 1e-4f);
             }
         }
 
         [Test]
-        public void TriggerFull_AddsAnalogExpressionAndReplacesBlinkSlot()
+        public void UpdateWeights_TriggerFull_AddsAnalogExpressionOnTopOfActiveExpression()
         {
             var (profile, blendShapeNames) = BuildProfile();
             var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
@@ -2252,43 +1764,19 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             {
                 Activate(exprUseCase, profile, "smile");
                 trigger.Value = 1f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
 
                 useCase.UpdateWeights(1f);
                 var output = useCase.GetBlendedOutput();
 
                 Assert.AreEqual(1.0f, output[0], 1e-4f);
-                Assert.AreEqual(0.0f, output[1], 1e-4f);
-                Assert.AreEqual(1.0f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-                Assert.AreEqual(1.0f, output[4], 1e-4f);
+                Assert.AreEqual(1.0f, output[1], 1e-4f);
+                Assert.AreEqual(0.5f, output[2], 1e-4f);
+                Assert.AreEqual(1.0f, output[3], 1e-4f);
             }
         }
 
         [Test]
-        public void TriggerFull_SuppressedOverlayStillAddsAnalogExpression()
-        {
-            var (profile, blendShapeNames) = BuildProfile();
-            var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
-            using (useCase)
-            {
-                Activate(exprUseCase, profile, "smile_closed_eye");
-                trigger.Value = 1f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
-
-                useCase.UpdateWeights(1f);
-                var output = useCase.GetBlendedOutput();
-
-                Assert.AreEqual(0.0f, output[0], 1e-4f);
-                Assert.AreEqual(0.75f, output[1], 1e-4f);
-                Assert.AreEqual(1.0f, output[2], 1e-4f);
-                Assert.AreEqual(0.5f, output[3], 1e-4f);
-                Assert.AreEqual(1.0f, output[4], 1e-4f);
-            }
-        }
-
-        [Test]
-        public void TriggerSweep_AnalogExpressionAndInlineOverlayFollowTriggerLinearly()
+        public void UpdateWeights_TriggerSweep_AnalogExpressionFollowsTriggerLinearly()
         {
             var (profile, blendShapeNames) = BuildProfile();
             var (useCase, exprUseCase, trigger) = BuildPipeline(profile, blendShapeNames);
@@ -2296,43 +1784,20 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             {
                 Activate(exprUseCase, profile, "smile");
                 trigger.Value = 0f;
-                ApplyAnalogOverlayWeight(useCase, trigger);
                 useCase.UpdateWeights(1f);
 
                 foreach (var t in new[] { 0f, 0.25f, 0.5f, 0.75f, 1.0f })
                 {
                     trigger.Value = t;
-                    ApplyAnalogOverlayWeight(useCase, trigger);
                     useCase.UpdateWeights(0.016f);
                     var output = useCase.GetBlendedOutput();
 
                     Assert.AreEqual(1.0f, output[0], 1e-4f, $"Trigger={t} should keep brow from smile.");
-                    Assert.AreEqual(1f - t, output[1], 1e-4f, $"Trigger={t} should blend eye makeup out.");
-                    Assert.AreEqual(t, output[2], 1e-4f, $"Trigger={t} should blend blink in.");
-                    Assert.AreEqual(0.5f, output[3], 1e-4f, $"Trigger={t} should keep mouth from smile.");
-                    Assert.AreEqual(t, output[4], 1e-4f, $"Trigger={t} should add analog cheek expression.");
+                    Assert.AreEqual(1.0f, output[1], 1e-4f, $"Trigger={t} should keep eye makeup from smile.");
+                    Assert.AreEqual(0.5f, output[2], 1e-4f, $"Trigger={t} should keep mouth from smile.");
+                    Assert.AreEqual(t, output[3], 1e-4f, $"Trigger={t} should add analog cheek expression.");
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// <see cref="LayerUseCase"/> テスト共用の補助。overlay slot に割り当てる
-    /// <see cref="ExpressionSnapshot"/> を最小引数で生成する。
-    /// </summary>
-    internal static class LayerUseCaseTestSupport
-    {
-        public static ExpressionSnapshot CreateSnapshot(
-            string id,
-            params BlendShapeSnapshot[] blendShapes)
-        {
-            return new ExpressionSnapshot(
-                id,
-                transitionDuration: Expression.DefaultTransitionDuration,
-                transitionCurvePreset: TransitionCurvePreset.Linear,
-                blendShapes: blendShapes,
-                bones: null,
-                rendererPaths: null);
         }
     }
 

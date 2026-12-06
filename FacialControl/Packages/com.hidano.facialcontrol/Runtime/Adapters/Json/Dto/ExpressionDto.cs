@@ -40,6 +40,12 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
         public List<string> suppressedExpressions;
 
         /// <summary>
+        /// この表情の間だけリップシンクの口形を差し替える、音素ごとの Expression の対応表（HID-533）。
+        /// 欠落時はパーサが空配列に正規化する。
+        /// </summary>
+        public List<PhonemeOverrideDto> phonemeOverrides;
+
+        /// <summary>
         /// AnimationClip サンプリング結果の snapshot。
         /// 欠落時はパーサが空 snapshot（デフォルト値 + 空配列）に正規化する。
         /// </summary>

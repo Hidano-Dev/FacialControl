@@ -16,25 +16,21 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
         private const string LayerNamePropertyName = "name";
         private const string InputSourcesPropertyName = "inputSources";
         private const string DeclarationIdPropertyName = "id";
-        private const string OverlayLayerName = "overlay";
         private const string UndoGroupName = "Auto Wire Routing";
 
         private readonly ISourcePortEnumerator _sourcePortEnumerator;
-        private readonly IPhonemeSlotInitializer _phonemeSlotInitializer;
         private readonly IWiringSerializedMapper _wiringSerializedMapper;
 
         public AutoWireService()
-            : this(new SourcePortEnumerator(), new PhonemeSlotInitializer(), new WiringSerializedMapper())
+            : this(new SourcePortEnumerator(), new WiringSerializedMapper())
         {
         }
 
         public AutoWireService(
             ISourcePortEnumerator sourcePortEnumerator,
-            IPhonemeSlotInitializer phonemeSlotInitializer,
             IWiringSerializedMapper wiringSerializedMapper)
         {
             _sourcePortEnumerator = sourcePortEnumerator ?? throw new ArgumentNullException(nameof(sourcePortEnumerator));
-            _phonemeSlotInitializer = phonemeSlotInitializer ?? throw new ArgumentNullException(nameof(phonemeSlotInitializer));
             _wiringSerializedMapper = wiringSerializedMapper ?? throw new ArgumentNullException(nameof(wiringSerializedMapper));
         }
 
@@ -63,8 +59,8 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                 return;
             }
 
-            var additions = CollectMissingDeclarations(serializedObject, binding, allLayerNames, out bool needsReservedSlots);
-            if (additions.Count == 0 && !needsReservedSlots)
+            var additions = CollectMissingDeclarations(serializedObject, binding, allLayerNames);
+            if (additions.Count == 0)
             {
                 return;
             }
@@ -75,11 +71,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
 
             try
             {
-                if (needsReservedSlots)
-                {
-                    _phonemeSlotInitializer.EnsureReservedSlots(serializedObject);
-                }
-
                 for (int i = 0; i < additions.Count; i++)
                 {
                     PendingDeclaration addition = additions[i];
@@ -95,8 +86,7 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
         private List<PendingDeclaration> CollectMissingDeclarations(
             SerializedObject serializedObject,
             AdapterBindingBase binding,
-            IReadOnlyList<string> allLayerNames,
-            out bool needsReservedSlots)
+            IReadOnlyList<string> allLayerNames)
         {
             serializedObject.Update();
             SerializedProperty layersProperty = serializedObject.FindProperty(LayersPropertyName);
@@ -106,7 +96,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
             }
 
             var additions = new List<PendingDeclaration>();
-            needsReservedSlots = false;
             var seenLayerNames = new HashSet<string>(StringComparer.Ordinal);
 
             for (int i = 0; i < allLayerNames.Count; i++)
@@ -121,11 +110,6 @@ namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
                 if (ports.Count == 0)
                 {
                     continue;
-                }
-
-                if (string.Equals(layerName, OverlayLayerName, StringComparison.Ordinal))
-                {
-                    needsReservedSlots = true;
                 }
 
                 for (int layerIndex = 0; layerIndex < layersProperty.arraySize; layerIndex++)

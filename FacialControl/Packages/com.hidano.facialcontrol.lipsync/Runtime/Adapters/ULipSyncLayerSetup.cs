@@ -13,13 +13,13 @@ namespace Hidano.FacialControl.LipSync.Adapters
     /// </summary>
     /// <remarks>
     /// <para>
-    /// uLipSync のソース id は <c>&lt;binding slug&gt;:{a|i|u|e|o}</c>（既定 slug なら <c>lipsync:a</c> 等）で登録される。
+    /// uLipSync のソース id は <c>&lt;binding slug&gt;:&lt;音素 id の小文字&gt;</c>（既定 slug・音素 A なら <c>lipsync:a</c>）で登録され、
+    /// binding の対象レイヤーへ起動時に自動で足される（HID-533）。
     /// 旧構成の素の binding slug（既定 <c>lipsync</c>）を宣言したレイヤーも uLipSync のレイヤーとして扱う。
     /// </para>
     /// <para>
     /// 発話ゲートがレイヤー weight を書くのは、uLipSync のソース<b>だけ</b>を宣言したレイヤーに限る。
-    /// binding 追加時に自動で作られる <c>overlay</c> レイヤーのように他のソース（<c>overlay:{slot}</c> 等）と
-    /// 同居するレイヤーの weight を書くと、無言の間それらも一緒に消えるため。同居レイヤーはソースの
+    /// 他のソース（キャプチャや表情入力）と同居するレイヤーの weight を書くと、無言の間それらも一緒に消えるため。同居レイヤーはソースの
     /// 有効 / 無効だけで制御し、Inspector で警告する。
     /// </para>
     /// </remarks>
@@ -229,7 +229,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
             if (!hasGateLayer)
             {
                 warnings.Add(
-                    $"uLipSync のソース（{bindingSlug}:a〜o）を選んだレイヤーがありません。"
+                    $"uLipSync のソース（{bindingSlug}:<音素>）を受けるレイヤーがありません。"
                     + "発話ゲートはレイヤー weight を書けず、ソースの有効 / 無効だけで制御します。");
                 return warnings;
             }

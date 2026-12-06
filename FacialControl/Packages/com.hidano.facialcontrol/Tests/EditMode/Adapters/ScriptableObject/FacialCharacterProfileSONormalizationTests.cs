@@ -97,18 +97,5 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests
 
             Assert.That(_so.RawGazeChannelsField[0].id, Is.EqualTo("gaze"));
         }
-
-        [Test]
-        public void OnAfterDeserialize_DefaultOverlaySuppressed_ClearsSuppress()
-        {
-            // Default Overlays に Suppress は無い。旧データの suppress=true は読み込み時に落とす
-            // （以前は Inspector が行の描画のたびに書き換えていた）。
-            _so.DefaultOverlays.Add(new OverlaySlotBindingSerializable { slot = "blink" });
-            var serialized = new SerializedObject(_so);
-            serialized.FindProperty("_defaultOverlays").GetArrayElementAtIndex(0).FindPropertyRelative("suppress").boolValue = true;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-
-            Assert.That(_so.DefaultOverlays[0].suppress, Is.False);
-        }
     }
 }

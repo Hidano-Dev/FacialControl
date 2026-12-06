@@ -22,7 +22,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
     /// <see cref="ULipSyncAdapterBinding"/> の PlayMode ライフサイクルテスト。
     /// OnStart / OnFixedTick / Dispose によるコンポーネント追加・除去と入力源登録、
     /// <see cref="LipSyncDeviceStore"/> 経由のデバイス解決と既定マイクへのフォールバック、
-    /// FacialProfile の予約 slot 宣言に応じた phoneme overlay 入力源の登録・解除を検証する。
+    /// 音素エントリごとの音素ソース（<c>&lt;slug&gt;:&lt;音素 id の小文字&gt;</c>）の登録・解除と対象レイヤーへの自動宣言を検証する。
     /// </summary>
     /// <remarks>
     /// <see cref="LipSyncDeviceStoreTestBase"/> を継承して Fake PlayerPrefs backend を全テストに適用する。
@@ -40,6 +40,9 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
         private const string SecondaryMicDeviceName = "DeviceStore Secondary Mic";
         private const string BlendShapeName = "Mouth_A";
         private const string PhonemeId = "A";
+        private const string TargetLayer = ULipSyncAdapterBinding.DefaultTargetLayer;
+
+        private static readonly string[] PhonemeIds = { "A", "I", "U", "E", "O" };
 
         private static readonly string[] BlendShapeNames =
         {
@@ -467,33 +470,62 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
 
         #endregion
 
-        #region PhonemeOverlay（予約 slot 宣言に応じた overlay 入力源の登録・解除）
+        #region 音素ソース（音素エントリごとの登録・解除と対象レイヤーへの自動宣言）
 
         [Test]
-        public void OnStart_WithReservedSlotsDeclared_RegistersLipSyncPhonemeOverlayInputSources()
+        public void OnStart_AiueoEntriesWithoutSlotDeclaration_RegistersSlugAndLowercasePhonemeSources()
         {
-            _binding = CreateAllReservedSlotsBinding();
-            AdapterBuildContext ctx = CreateContext(PhonemeOverlaySlots.ReservedNames.ToArray());
+            _binding = CreateAiueoBinding(CreateAiueoPhonemeEntries());
+            AdapterBuildContext ctx = CreateAiueoContext();
 
             _binding.OnStart(in ctx);
             _bindingStarted = true;
 
-            AssertRegistered(PhonemeOverlaySlots.A);
-            AssertRegistered(PhonemeOverlaySlots.I);
-            AssertRegistered(PhonemeOverlaySlots.U);
-            AssertRegistered(PhonemeOverlaySlots.E);
-            AssertRegistered(PhonemeOverlaySlots.O);
+            foreach (string phonemeId in PhonemeIds)
+            {
+                AssertRegistered(phonemeId);
+            }
+
+            CollectionAssert.AreEquivalent(
+                new[] { "lipsync:a", "lipsync:i", "lipsync:u", "lipsync:e", "lipsync:o" },
+                _registry.RegisteredIds);
         }
 
         [Test]
-        public void OnStart_NoReservedSlotsDeclared_LogsWarningAndSkips()
+        public void OnStart_EntryWithUnresolvableExpression_RegistersOnlyResolvedPhonemes()
         {
-            _binding = CreateAllReservedSlotsBinding();
-            AdapterBuildContext ctx = CreateContext(Array.Empty<string>());
+            _binding = CreateAiueoBinding(new PhonemeEntryBase[]
+            {
+                ExpressionEntry("A", "mouth_a"),
+                ExpressionEntry("I", "missing-expression"),
+            });
+            AdapterBuildContext ctx = CreateAiueoContext();
 
             LogAssert.Expect(
                 LogType.Warning,
-                new Regex("ULipSyncAdapterBinding.*slot"));
+                new Regex("ULipSyncAdapterBinding.*ExpressionId='missing-expression'"));
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+
+            AssertRegistered("A");
+            AssertNotRegistered("I");
+        }
+
+        [Test]
+        public void OnStart_NoResolvablePhoneme_LogsWarningAndRegistersNothing()
+        {
+            _binding = CreateAiueoBinding(new PhonemeEntryBase[]
+            {
+                ExpressionEntry("A", "missing-expression"),
+            });
+            AdapterBuildContext ctx = CreateAiueoContext();
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex("ULipSyncAdapterBinding.*ExpressionId='missing-expression'"));
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex("ULipSyncAdapterBinding.*Slug='lipsync'"));
             _binding.OnStart(in ctx);
             _bindingStarted = true;
 
@@ -501,26 +533,10 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
         }
 
         [Test]
-        public void OnStart_PartialSlotsDeclared_RegistersOnlyDeclaredSlots()
+        public void OnStart_PhonemeSourcesRegistered_DoesNotRegisterBareSlugSource()
         {
-            _binding = CreateAllReservedSlotsBinding();
-            AdapterBuildContext ctx = CreateContext(new[] { PhonemeOverlaySlots.A, PhonemeOverlaySlots.U });
-
-            _binding.OnStart(in ctx);
-            _bindingStarted = true;
-
-            AssertRegistered(PhonemeOverlaySlots.A);
-            AssertRegistered(PhonemeOverlaySlots.U);
-            AssertNotRegistered(PhonemeOverlaySlots.I);
-            AssertNotRegistered(PhonemeOverlaySlots.E);
-            AssertNotRegistered(PhonemeOverlaySlots.O);
-        }
-
-        [Test]
-        public void OnStart_ReservedSlotsDeclared_DoesNotRegisterBareSlugSource()
-        {
-            _binding = CreateAllReservedSlotsBinding();
-            AdapterBuildContext ctx = CreateContext(PhonemeOverlaySlots.ReservedNames.ToArray());
+            _binding = CreateAiueoBinding(CreateAiueoPhonemeEntries());
+            AdapterBuildContext ctx = CreateAiueoContext();
 
             _binding.OnStart(in ctx);
             _bindingStarted = true;
@@ -530,41 +546,127 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
             CollectionAssert.DoesNotContain(_registry.RegisteredIds, Slug);
         }
 
-        [UnityTest]
-        public IEnumerator Dispose_UnregistersAllPhonemeOverlaySlots()
+        [Test]
+        public void GetTargetLayerInputs_AfterStart_RuntimeListHasOnlyRegisteredPhonemesOnTargetLayer()
         {
-            _binding = CreateAllReservedSlotsBinding();
-            AdapterBuildContext ctx = CreateContext(PhonemeOverlaySlots.ReservedNames.ToArray());
+            _binding = CreateAiueoBinding(new PhonemeEntryBase[]
+            {
+                ExpressionEntry("A", "mouth_a"),
+                ExpressionEntry("I", "missing-expression"),
+            });
+            AdapterBuildContext ctx = CreateAiueoContext();
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex("ULipSyncAdapterBinding.*ExpressionId='missing-expression'"));
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+
+            IReadOnlyList<TargetLayerInput> runtime = _binding.GetTargetLayerInputs(false);
+            Assert.That(runtime.Count, Is.EqualTo(1), "起動時に登録できなかった音素は含めない。");
+            Assert.That(runtime[0].InputSourceId, Is.EqualTo("lipsync:a"));
+            Assert.That(runtime[0].LayerName, Is.EqualTo(TargetLayer));
+
+            IReadOnlyList<TargetLayerInput> configured = _binding.GetTargetLayerInputs(true);
+            Assert.That(configured.Count, Is.EqualTo(2), "設定上の一覧は起動結果に依存しない。");
+        }
+
+        [Test]
+        public void OnStart_VoiceGateWithUndeclaredTargetLayer_UsesTargetLayerAsGateLayer()
+        {
+            // 音素ソースはレイヤーの inputSources に宣言しなくても、binding の対象レイヤーへ自動で足される。
+            // 発話ゲートもその自動宣言を見て、対象レイヤーの weight を書く。
+            _binding = CreateAiueoBinding(CreateAiueoPhonemeEntries());
+            _binding.VoiceGateEnabled = true;
+            AdapterBuildContext ctx = CreateAiueoContext(new AdapterBindingBase[] { _binding });
 
             _binding.OnStart(in ctx);
             _bindingStarted = true;
-            Assert.That(_registry.RegisteredIds.Count, Is.EqualTo(PhonemeOverlaySlots.ReservedNames.Length));
+
+            Assert.That(_binding.GateLayerNames, Is.EqualTo(new[] { TargetLayer }));
+        }
+
+        [Test]
+        public void OnStart_ProfileExpressionWithPhonemeOverride_RegisteredSourceSwitchesShapeWhileTriggerActive()
+        {
+            // Profile の Expression.PhonemeOverrides（smile: A → mouth_a_smile）から差し替え表が組まれ、
+            // smile がアクティブな間だけ音素 A の口形が差し替わる。
+            _binding = CreateAiueoBinding(new PhonemeEntryBase[] { ExpressionEntry("A", "mouth_a") });
+            var activeProvider = new StubActiveExpressionProvider();
+            AdapterBuildContext ctx = CreateOverrideContext(activeProvider, out Expression smile);
+
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+            Assert.That(_registry.TryResolve("lipsync:a", out IInputSource source), Is.True);
+
+            var output = new float[BlendShapeNames.Length];
+            activeProvider.Active = null;
+            WriteSpeakingFrame(source, output);
+            Assert.That(output[0], Is.GreaterThan(0f), "差し替えが無ければ既定の口形（Mouth_A）。");
+            Assert.That(output[1], Is.EqualTo(0f));
+
+            activeProvider.Active = smile;
+            WriteSpeakingFrame(source, output);
+            Assert.That(output[0], Is.EqualTo(0f), "smile がアクティブな間は差し替え先の口形（Mouth_I）。");
+            Assert.That(output[1], Is.GreaterThan(0f));
+        }
+
+        [Test]
+        public void OnStart_TriggerExpressionOnMissingLayer_UsesEffectiveLayerForOverride()
+        {
+            // 削除・改名済みのレイヤーを指す表情は GetEffectiveLayer で emotion にフォールバックして動く。
+            // 差し替えもそのフォールバック先のレイヤーで判定しないと、表情がアクティブでも口形が変わらない。
+            _binding = CreateAiueoBinding(new PhonemeEntryBase[] { ExpressionEntry("A", "mouth_a") });
+            var activeProvider = new StubActiveExpressionProvider();
+            AdapterBuildContext ctx = CreateOverrideContext(activeProvider, "deleted_layer", out Expression smile);
+
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+            Assert.That(_registry.TryResolve("lipsync:a", out IInputSource source), Is.True);
+
+            var output = new float[BlendShapeNames.Length];
+            activeProvider.Active = smile;
+            WriteSpeakingFrame(source, output);
+            Assert.That(output[0], Is.EqualTo(0f), "フォールバック先の emotion で smile がアクティブなら差し替え先の口形。");
+            Assert.That(output[1], Is.GreaterThan(0f));
+        }
+
+        [UnityTest]
+        public IEnumerator Dispose_AfterStart_UnregistersAllPhonemeSourcesAndClearsRuntimeTargetLayerInputs()
+        {
+            _binding = CreateAiueoBinding(CreateAiueoPhonemeEntries());
+            AdapterBuildContext ctx = CreateAiueoContext();
+
+            _binding.OnStart(in ctx);
+            _bindingStarted = true;
+            Assert.That(_registry.RegisteredIds.Count, Is.EqualTo(PhonemeIds.Length));
 
             _binding.Dispose();
             _bindingStarted = false;
 
             yield return null;
 
-            AssertNotRegistered(PhonemeOverlaySlots.A);
-            AssertNotRegistered(PhonemeOverlaySlots.I);
-            AssertNotRegistered(PhonemeOverlaySlots.U);
-            AssertNotRegistered(PhonemeOverlaySlots.E);
-            AssertNotRegistered(PhonemeOverlaySlots.O);
+            foreach (string phonemeId in PhonemeIds)
+            {
+                AssertNotRegistered(phonemeId);
+            }
+
             Assert.That(_registry.RegisteredIds, Is.Empty);
+            Assert.That(_binding.GetTargetLayerInputs(false), Is.Empty);
         }
 
-        private void AssertRegistered(string slot)
+        private void AssertRegistered(string phonemeId)
         {
-            // 登録キーはレイヤーのソース id と同じ "<binding slug>:{slot}" でなければ
+            // 登録キーは対象レイヤーへ自動宣言するソース id と同じ "<binding slug>:<音素の小文字>" でなければ
             // FacialController.ResolveLayerInputSourcesFromRegistry が解決できず集約に乗らない。
-            string id = LipSyncPhonemeOverlayInputSource.ComposeId(Slug, slot);
+            string id = LipSyncPhonemeOverlayInputSource.ComposeId(Slug, phonemeId);
             Assert.That(_registry.TryResolve(id, out IInputSource source), Is.True, id);
             Assert.That(source, Is.InstanceOf<LipSyncPhonemeOverlayInputSource>(), id);
         }
 
-        private void AssertNotRegistered(string slot)
+        private void AssertNotRegistered(string phonemeId)
         {
-            string id = LipSyncPhonemeOverlayInputSource.ComposeId(Slug, slot);
+            string id = LipSyncPhonemeOverlayInputSource.ComposeId(Slug, phonemeId);
             Assert.That(_registry.TryResolve(id, out IInputSource source), Is.False, id);
             Assert.That(source, Is.Null, id);
         }
@@ -623,9 +725,9 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
         }
 
         /// <summary>
-        /// 予約 slot a/i/u/e/o 全てに BlendShape 音素エントリを持つ binding を生成する（PhonemeOverlay 用）。
+        /// 指定の音素エントリを持ち、5 音素分の口形を解決できる binding を生成する（音素ソース用）。
         /// </summary>
-        private ULipSyncAdapterBinding CreateAllReservedSlotsBinding()
+        private ULipSyncAdapterBinding CreateAiueoBinding(PhonemeEntryBase[] entries)
         {
             var binding = new ULipSyncAdapterBinding
             {
@@ -640,7 +742,7 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
                     DisambiguatorIndex = 0,
                 },
                 _profile,
-                CreateAllReservedSlotPhonemeEntries(),
+                entries,
                 new FakeAsioDriverEnumerator(),
                 new FakeMicrophoneDeviceEnumerator(MicDeviceName));
             return binding;
@@ -650,39 +752,48 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
         {
             return new PhonemeEntryBase[]
             {
-                new BlendShapePhonemeEntry
-                {
-                    PhonemeId = PhonemeId,
-                    BlendShapeName = BlendShapeName,
-                    MaxWeight = 80f,
-                },
+                ExpressionEntry(PhonemeId, "mouth_a", 80f),
             };
         }
 
-        private static PhonemeEntryBase[] CreateAllReservedSlotPhonemeEntries()
+        private static PhonemeEntryBase[] CreateAiueoPhonemeEntries()
         {
-            ReadOnlySpan<string> slots = PhonemeOverlaySlots.ReservedNames;
-            var entries = new PhonemeEntryBase[slots.Length];
-            for (int i = 0; i < slots.Length; i++)
+            var entries = new PhonemeEntryBase[PhonemeIds.Length];
+            for (int i = 0; i < PhonemeIds.Length; i++)
             {
-                entries[i] = new BlendShapePhonemeEntry
-                {
-                    PhonemeId = PhonemeOverlaySlots.MapReservedToPhonemeId(slots[i]),
-                    BlendShapeName = BlendShapeNames[i],
-                    MaxWeight = 100f,
-                };
+                entries[i] = ExpressionEntry(PhonemeIds[i], MouthExpressionId(PhonemeIds[i]));
             }
 
             return entries;
         }
 
+        private static ExpressionPhonemeEntry ExpressionEntry(string phonemeId, string expressionId, float maxWeight = 100f)
+        {
+            return new ExpressionPhonemeEntry
+            {
+                PhonemeId = phonemeId,
+                ExpressionId = expressionId,
+                MaxWeight = maxWeight,
+            };
+        }
+
+        private static string MouthExpressionId(string phonemeId)
+        {
+            return "mouth_" + phonemeId.ToLowerInvariant();
+        }
+
         /// <summary>
-        /// 予約 slot A のみを宣言し、BlendShape は Mouth_A 1 件のコンテキストを生成する。
+        /// 音素 A の口形 Expression（mouth_a → Mouth_A）だけを持ち、BlendShape は Mouth_A 1 件のコンテキストを生成する。
+        /// レイヤーで音素ソースを宣言しない（slot 宣言も不要）。
         /// </summary>
         private AdapterBuildContext CreateContext()
         {
+            var profile = new FacialProfile(
+                "1.0",
+                layers: new[] { new LayerDefinition(TargetLayer, 1, ExclusionMode.Blend) },
+                expressions: new[] { MouthExpression("A", BlendShapeName) });
             return new AdapterBuildContext(
-                profile: new FacialProfile("1.0", slots: new[] { PhonemeOverlaySlots.A }),
+                profile: profile,
                 blendShapeNames: new List<string> { BlendShapeName },
                 inputSourceRegistry: _registry,
                 facialOutputBus: new FacialOutputBus(),
@@ -692,31 +803,126 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Lifecycle
         }
 
         /// <summary>
-        /// 任意の slot 宣言と 5 音素分の BlendShape 名を持つコンテキストを生成する。
+        /// AIUEO の口形 Expression（mouth_a 〜 mouth_o）と 5 音素分の BlendShape 名を持つコンテキストを生成する。
+        /// 対象レイヤーは inputSources を宣言しない。
         /// </summary>
-        private AdapterBuildContext CreateContext(string[] slots)
+        private AdapterBuildContext CreateAiueoContext(IReadOnlyList<AdapterBindingBase> bindings = null)
         {
+            var expressions = new Expression[PhonemeIds.Length];
+            for (int i = 0; i < PhonemeIds.Length; i++)
+            {
+                expressions[i] = MouthExpression(PhonemeIds[i], BlendShapeNames[i]);
+            }
+
+            var profile = new FacialProfile(
+                "1.0",
+                layers: new[] { new LayerDefinition(TargetLayer, 1, ExclusionMode.Blend) },
+                expressions: expressions);
             return new AdapterBuildContext(
-                profile: new FacialProfile("1.0", slots: slots),
+                profile: profile,
                 blendShapeNames: BlendShapeNames,
                 inputSourceRegistry: _registry,
                 facialOutputBus: new FacialOutputBus(),
                 timeProvider: new UnityTimeProvider(),
                 hostGameObject: _hostGameObject,
-                lipSyncProvider: null);
+                lipSyncProvider: null,
+                adapterBindings: bindings);
         }
 
         /// <summary>
-        /// 予約 slot 全音素の MFCC を持つ Analyzer Profile を生成する。
+        /// 音素 A の既定の口形 mouth_a（Mouth_A）と、smile（emotion レイヤー）が A を差し替える先 mouth_a_smile（Mouth_I）を持つコンテキスト。
+        /// </summary>
+        private AdapterBuildContext CreateOverrideContext(IActiveExpressionProvider activeProvider, out Expression smile)
+        {
+            return CreateOverrideContext(activeProvider, "emotion", out smile);
+        }
+
+        private AdapterBuildContext CreateOverrideContext(
+            IActiveExpressionProvider activeProvider,
+            string smileLayer,
+            out Expression smile)
+        {
+            smile = new Expression(
+                "smile",
+                "Smile",
+                smileLayer,
+                phonemeOverrides: new[] { new PhonemeOverride("A", "mouth_a_smile") });
+            var profile = new FacialProfile(
+                "1.0",
+                layers: new[]
+                {
+                    new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                    new LayerDefinition(TargetLayer, 1, ExclusionMode.Blend),
+                },
+                expressions: new[]
+                {
+                    smile,
+                    MouthExpression("A", BlendShapeNames[0]),
+                    new Expression(
+                        "mouth_a_smile",
+                        "A (smile)",
+                        TargetLayer,
+                        blendShapeValues: new[] { new BlendShapeMapping(BlendShapeNames[1], 1f) }),
+                });
+            return new AdapterBuildContext(
+                profile: profile,
+                blendShapeNames: BlendShapeNames,
+                inputSourceRegistry: _registry,
+                facialOutputBus: new FacialOutputBus(),
+                timeProvider: new UnityTimeProvider(),
+                hostGameObject: _hostGameObject,
+                lipSyncProvider: null,
+                activeExpressionProvider: activeProvider);
+        }
+
+        /// <summary>
+        /// 音素 A を発話中のフレームを流して source に書かせる。OnStart 直後の 1 回目の読み出しはゼロ化されるため 2 回流す。
+        /// </summary>
+        private void WriteSpeakingFrame(IInputSource source, float[] output)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                _binding.Analyzer.onLipSyncUpdate.Invoke(new uLipSync.LipSyncInfo
+                {
+                    phoneme = PhonemeId,
+                    volume = 1f,
+                    rawVolume = 1f,
+                    phonemeRatios = new Dictionary<string, float> { { PhonemeId, 1f } },
+                });
+                Array.Clear(output, 0, output.Length);
+                source.TryWriteValues(output);
+            }
+        }
+
+        private sealed class StubActiveExpressionProvider : IActiveExpressionProvider
+        {
+            public Expression? Active;
+
+            public Expression? TryGetTopActiveExpression(string layerName)
+            {
+                return layerName == "emotion" ? Active : null;
+            }
+        }
+
+        private static Expression MouthExpression(string phonemeId, string blendShapeName)
+        {
+            return new Expression(
+                MouthExpressionId(phonemeId),
+                "mouth " + phonemeId,
+                TargetLayer,
+                blendShapeValues: new[] { new BlendShapeMapping(blendShapeName, 1f) });
+        }
+
+        /// <summary>
+        /// AIUEO 全音素の MFCC を持つ Analyzer Profile を生成する。
         /// 音素 A のみを使うテストにとっても上位互換（Profile の MFCC 内容は FacialControl 側では参照しない）。
         /// </summary>
         private static uLipSync.Profile CreateAnalyzerProfile()
         {
             uLipSync.Profile profile = ScriptableObject.CreateInstance<uLipSync.Profile>();
-            ReadOnlySpan<string> slots = PhonemeOverlaySlots.ReservedNames;
-            for (int i = 0; i < slots.Length; i++)
+            for (int i = 0; i < PhonemeIds.Length; i++)
             {
-                profile.AddMfcc(PhonemeOverlaySlots.MapReservedToPhonemeId(slots[i]));
+                profile.AddMfcc(PhonemeIds[i]);
             }
 
             return profile;

@@ -17,7 +17,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     /// <see cref="SystemTextJsonParser"/> の profile.json パース / シリアライズ契約テスト。
     /// schemaVersion 検証、Serialize → Parse → Serialize の round-trip、baseExpression、
     /// layers[].inputSources（必須フィールド / 検証エラー / options 抽出）、
-    /// overlays（slots / suppress / snapshot）、gaze セクションの読み取りを扱う。
+    /// expressions[].phonemeOverrides と廃止した slot フィールドの読み捨て、gaze セクションの読み取りを扱う。
     /// </summary>
     [TestFixture]
     [SmallTest]
@@ -328,17 +328,40 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         [Test]
         public void SerializeProfile_InputSources_DoesNotEmitWeight()
         {
-            // 入力源ごとの weight は廃止済み（HID-535）。既定の入力源宣言にも weight を出力しない。
+            // 入力源ごとの weight は廃止済み（HID-535）。入力源宣言に weight を出力しない。
             var layers = new[]
             {
                 new LayerDefinition("emotion", 0, ExclusionMode.LastWins)
+            };
+            var layerInputSources = new[]
+            {
+                new[] { new InputSourceDeclaration("input-system", null) }
+            };
+            var profile = new FacialProfile(
+                SystemTextJsonParser.SchemaVersionV2,
+                layers,
+                layerInputSources: layerInputSources);
+
+            var serialized = _parser.SerializeProfile(profile);
+
+            StringAssert.Contains("\"input-system\"", serialized);
+            StringAssert.DoesNotContain("\"weight\"", serialized);
+        }
+
+        [Test]
+        public void SerializeProfile_LayerWithoutInputSources_EmitsEmptyArray()
+        {
+            // 手で選んだソースが無いレイヤーは空のまま書く。架空の "input" を補わない（HID-533）。
+            var layers = new[]
+            {
+                new LayerDefinition("lipsync", 10, ExclusionMode.Blend)
             };
             var profile = new FacialProfile(SystemTextJsonParser.SchemaVersionV2, layers);
 
             var serialized = _parser.SerializeProfile(profile);
 
-            StringAssert.Contains("\"input\"", serialized);
-            StringAssert.DoesNotContain("\"weight\"", serialized);
+            StringAssert.Contains("\"inputSources\": []", serialized);
+            StringAssert.DoesNotContain("\"input\"", serialized);
         }
 
         [Test]
@@ -1196,151 +1219,147 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
 
         #endregion
 
-        #region Overlays（slots / suppress / snapshot）
+        #region phonemeOverrides（リップシンクの口形の差し替え）と廃止した slot フィールド
 
         [Test]
-        public void ParseProfile_OverlayWithExpressionIdField_ThrowsFormatException()
+        public void SerializeParseProfile_PhonemeOverrides_PreservesPhonemeAndExpression()
         {
-            // overlay の参照は slot + suppress / snapshot で表現する。expressionId フィールドは受理しない。
-            var ex = Assert.Throws<FormatException>(() =>
-                _parser.ParseProfile(ExpressionIdOverlayJson));
-
-            StringAssert.Contains("expressionId", ex.Message);
-            StringAssert.Contains("defaultOverlays[0].expressionId", ex.Message);
-        }
-
-        [Test]
-        public void ParseProfile_OverlaySuppressWithSnapshot_ThrowsFormatException()
-        {
-            var ex = Assert.Throws<FormatException>(() =>
-                _parser.ParseProfile(SuppressWithSnapshotOverlayJson));
-
-            StringAssert.Contains("blink", ex.Message);
-            StringAssert.Contains("suppress=true", ex.Message);
-            StringAssert.Contains("snapshot", ex.Message);
-        }
-
-        [Test]
-        public void SerializeParseProfile_ThreeOverlayStates_PreservesEquivalentProfile()
-        {
-            var profile = BuildThreeStateProfile();
+            var profile = BuildPhonemeOverrideProfile();
 
             var json = _parser.SerializeProfile(profile);
-            StringAssert.Contains(@"""slots""", json);
-            StringAssert.Contains(@"""suppress""", json);
-            StringAssert.Contains(@"""snapshot""", json);
-            Assert.IsFalse(json.Contains("expressionId"));
+            StringAssert.Contains(@"""phonemeOverrides""", json);
+            StringAssert.DoesNotContain(@"""slots""", json);
+            StringAssert.DoesNotContain(@"""defaultOverlays""", json);
+            StringAssert.DoesNotContain(@"""overlays""", json);
 
             var parsed = _parser.ParseProfile(json);
 
-            AssertSlots(parsed, "blink", "blush", "sparkle", "default_blink");
+            var smile = parsed.FindExpressionById("smile");
+            Assert.IsTrue(smile.HasValue);
+            var overrides = smile.Value.PhonemeOverrides.Span;
+            Assert.AreEqual(2, overrides.Length);
+            Assert.AreEqual(new PhonemeOverride("A", "mouth_a_smile"), overrides[0]);
+            Assert.AreEqual(new PhonemeOverride("O", "mouth_o_smile"), overrides[1]);
 
-            var anger = parsed.FindExpressionById("anger");
-            Assert.IsTrue(anger.HasValue);
-            Assert.AreEqual(3, anger.Value.Overlays.Length);
-
-            var overlays = anger.Value.Overlays.Span;
-            AssertDefaultFallback(overlays[0], "blink");
-            AssertSuppress(overlays[1], "blush");
-            AssertSnapshotOverride(overlays[2], "sparkle", "SparkleOverlay", "Face", 0.75f);
-
-            Assert.AreEqual(1, parsed.DefaultOverlays.Length);
-            AssertSnapshotOverride(
-                parsed.DefaultOverlays.Span[0],
-                "default_blink",
-                "DefaultBlink",
-                "Face",
-                1f);
+            var mouth = parsed.FindExpressionById("mouth_a_smile");
+            Assert.IsTrue(mouth.HasValue);
+            Assert.AreEqual(0, mouth.Value.PhonemeOverrides.Length);
         }
 
         [Test]
-        public void ParseProfile_WithoutSlots_NormalizesSlotsToEmpty()
+        public void ParseProfile_PhonemeOverrideWithEmptyValues_DropsEmptyEntries()
         {
-            var dto = _parser.ParseProfileSnapshotV2(ProfileWithoutSlotsJson);
-            Assert.IsNotNull(dto.slots);
-            Assert.AreEqual(0, dto.slots.Count);
+            var json = @"{
+    ""schemaVersion"": ""1.0"",
+    ""layers"": [
+        {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [{""id"": ""input""}]}
+    ],
+    ""expressions"": [
+        {
+            ""id"": ""smile"", ""name"": ""Smile"", ""layer"": ""emotion"",
+            ""phonemeOverrides"": [
+                {""phoneme"": """", ""expression"": ""mouth_a_smile""},
+                {""phoneme"": ""I"", ""expression"": """"},
+                {""phoneme"": ""U"", ""expression"": ""mouth_u_smile""}
+            ]
+        }
+    ],
+    ""rendererPaths"": []
+}";
 
-            var profile = _parser.ParseProfile(ProfileWithoutSlotsJson);
-            Assert.AreEqual(0, profile.Slots.Length);
+            var profile = _parser.ParseProfile(json);
+
+            var overrides = profile.FindExpressionById("smile").Value.PhonemeOverrides.Span;
+            Assert.AreEqual(1, overrides.Length);
+            Assert.AreEqual(new PhonemeOverride("U", "mouth_u_smile"), overrides[0]);
         }
 
         [Test]
-        public void ParseProfile_SampleProfileJson_RoundTripsEquivalentOverlaySchema()
+        public void ParseProfile_SampleProfileJson_ReadsPhonemeOverridesAndRoundTrips()
         {
             var profile = _parser.ParseProfile(JsonSchemaDefinition.SampleProfileJson);
 
-            AssertSlots(profile, "blink");
-
             var smile = profile.FindExpressionById("smile");
             Assert.IsTrue(smile.HasValue);
-            Assert.AreEqual(1, smile.Value.Overlays.Length);
-            AssertSnapshotOverride(
-                smile.Value.Overlays.Span[0],
-                "blink",
-                "Fcl_EYE_Close_L",
-                "Face",
-                1f);
+            Assert.IsTrue(smile.Value.TryGetPhonemeOverride("A", out var expressionId));
+            Assert.AreEqual("mouth_a_smile", expressionId);
+            Assert.IsTrue(profile.FindExpressionById("mouth_a_smile").HasValue,
+                "差し替え先の Expression がサンプルに含まれる");
 
-            var smileClosedEye = profile.FindExpressionById("smile_closed_eye");
-            Assert.IsTrue(smileClosedEye.HasValue);
-            Assert.AreEqual(1, smileClosedEye.Value.Overlays.Length);
-            AssertSuppress(smileClosedEye.Value.Overlays.Span[0], "blink");
-
-            Assert.AreEqual(1, profile.DefaultOverlays.Length);
-            AssertDefaultFallback(profile.DefaultOverlays.Span[0], "blink");
-
-            var serialized = _parser.SerializeProfile(profile);
-            var reparsed = _parser.ParseProfile(serialized);
-
-            AssertSlots(reparsed, "blink");
-            AssertDefaultFallback(reparsed.DefaultOverlays.Span[0], "blink");
-            AssertSuppress(
-                reparsed.FindExpressionById("smile_closed_eye").Value.Overlays.Span[0],
-                "blink");
-            AssertSnapshotOverride(
-                reparsed.FindExpressionById("smile").Value.Overlays.Span[0],
-                "blink",
-                "Fcl_EYE_Close_L",
-                "Face",
-                1f);
+            var reparsed = _parser.ParseProfile(_parser.SerializeProfile(profile));
+            Assert.IsTrue(reparsed.FindExpressionById("smile").Value.TryGetPhonemeOverride("a", out var reparsedId));
+            Assert.AreEqual("mouth_a_smile", reparsedId);
         }
 
-        private static FacialProfile BuildThreeStateProfile()
+        [Test]
+        public void ParseProfile_NonEmptyLegacySlotFields_IgnoresThemAndWarnsOnce()
+        {
+            LogAssert.Expect(LogType.Warning, new Regex("slots"));
+
+            var profile = _parser.ParseProfile(LegacySlotFieldsJson);
+
+            Assert.AreEqual(1, profile.Expressions.Length);
+            Assert.AreEqual(0, profile.Expressions.Span[0].PhonemeOverrides.Length);
+
+            // 同じ parser での 2 回目は警告しない（LogAssert.NoUnexpectedReceived で検出される）。
+            _parser.ParseProfile(LegacySlotFieldsJson);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void ParseProfile_EmptyLegacySlotFields_DoesNotWarn()
+        {
+            var json = @"{
+    ""schemaVersion"": ""1.0"",
+    ""slots"": [],
+    ""layers"": [],
+    ""expressions"": [],
+    ""rendererPaths"": [],
+    ""defaultOverlays"": []
+}";
+
+            var profile = _parser.ParseProfile(json);
+
+            Assert.AreEqual(0, profile.Expressions.Length);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        private static FacialProfile BuildPhonemeOverrideProfile()
         {
             var layers = new[]
             {
                 new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                new LayerDefinition("lipsync", 1, ExclusionMode.Blend),
             };
             var layerInputSources = new[]
             {
                 new[] { new InputSourceDeclaration("input", null) },
-            };
-            var expressionOverlays = new[]
-            {
-                new OverlaySlotBinding("blink", suppress: false, snapshot: null),
-                new OverlaySlotBinding("blush", suppress: true, snapshot: null),
-                new OverlaySlotBinding(
-                    "sparkle",
-                    suppress: false,
-                    snapshot: CreateSnapshot("sparkle-override", "SparkleOverlay", 0.75f)),
+                new[] { new InputSourceDeclaration("input", null) },
             };
             var expressions = new[]
             {
                 new Expression(
-                    "anger",
-                    "Anger",
+                    "smile",
+                    "Smile",
                     "emotion",
                     Expression.DefaultTransitionDuration,
                     default,
-                    new[] { new BlendShapeMapping("Anger", 1f, "Face") },
-                    expressionOverlays),
-            };
-            var defaultOverlays = new[]
-            {
-                new OverlaySlotBinding(
-                    "default_blink",
-                    suppress: false,
-                    snapshot: CreateSnapshot("default-blink", "DefaultBlink", 1f)),
+                    new[] { new BlendShapeMapping("Smile", 1f, "Face") },
+                    new[]
+                    {
+                        new PhonemeOverride("A", "mouth_a_smile"),
+                        new PhonemeOverride("O", "mouth_o_smile"),
+                    }),
+                new Expression(
+                    "mouth_a_smile",
+                    "MouthASmile",
+                    "lipsync",
+                    blendShapeValues: new[] { new BlendShapeMapping("MouthA", 1f, "Face") }),
+                new Expression(
+                    "mouth_o_smile",
+                    "MouthOSmile",
+                    "lipsync",
+                    blendShapeValues: new[] { new BlendShapeMapping("MouthO", 1f, "Face") }),
             };
 
             return new FacialProfile(
@@ -1348,119 +1367,32 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                 layers,
                 expressions,
                 rendererPaths: new[] { "Face" },
-                layerInputSources: layerInputSources,
-                defaultOverlays: defaultOverlays,
-                slots: new[] { "blink", "blush", "sparkle", "default_blink" });
+                layerInputSources: layerInputSources);
         }
 
-        private static ExpressionSnapshot CreateSnapshot(string id, string blendShapeName, float value)
+        private const string LegacySlotFieldsJson = @"{
+    ""schemaVersion"": ""1.0"",
+    ""slots"": [""blink""],
+    ""layers"": [
+        {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
+            {""id"": ""input""}
+        ]}
+    ],
+    ""expressions"": [
         {
-            return new ExpressionSnapshot(
-                id,
-                transitionDuration: 0.08f,
-                transitionCurvePreset: TransitionCurvePreset.Linear,
-                blendShapes: new[]
-                {
-                    new BlendShapeSnapshot("Face", blendShapeName, value),
-                },
-                bones: null,
-                rendererPaths: new[] { "Face" });
-        }
-
-        private static void AssertSlots(FacialProfile profile, params string[] expected)
-        {
-            Assert.AreEqual(expected.Length, profile.Slots.Length);
-            var slots = profile.Slots.Span;
-            for (int i = 0; i < expected.Length; i++)
-            {
-                Assert.AreEqual(expected[i], slots[i]);
+            ""id"": ""smile"", ""name"": ""Smile"", ""layer"": ""emotion"",
+            ""snapshot"": {
+                ""transitionDuration"": 0.1,
+                ""transitionCurvePreset"": ""Linear"",
+                ""blendShapes"": [],
+                ""bones"": [],
+                ""rendererPaths"": [],
+                ""overlays"": [{""slot"": ""blink"", ""suppress"": true}]
             }
         }
-
-        private static void AssertDefaultFallback(OverlaySlotBinding binding, string slot)
-        {
-            Assert.AreEqual(slot, binding.Slot);
-            Assert.IsFalse(binding.Suppress);
-            Assert.IsFalse(binding.Snapshot.HasValue);
-            Assert.IsTrue(binding.IsDefaultFallback);
-        }
-
-        private static void AssertSuppress(OverlaySlotBinding binding, string slot)
-        {
-            Assert.AreEqual(slot, binding.Slot);
-            Assert.IsTrue(binding.Suppress);
-            Assert.IsFalse(binding.Snapshot.HasValue);
-            Assert.IsFalse(binding.IsDefaultFallback);
-        }
-
-        private static void AssertSnapshotOverride(
-            OverlaySlotBinding binding,
-            string slot,
-            string expectedBlendShapeName,
-            string expectedRendererPath,
-            float expectedValue)
-        {
-            Assert.AreEqual(slot, binding.Slot);
-            Assert.IsFalse(binding.Suppress);
-            Assert.IsTrue(binding.Snapshot.HasValue);
-            Assert.IsFalse(binding.IsDefaultFallback);
-
-            var snapshot = binding.Snapshot.Value;
-            Assert.AreEqual(1, snapshot.BlendShapes.Length);
-            Assert.AreEqual(1, snapshot.RendererPaths.Length);
-            Assert.AreEqual(expectedRendererPath, snapshot.RendererPaths.Span[0]);
-
-            var blendShape = snapshot.BlendShapes.Span[0];
-            Assert.AreEqual(expectedRendererPath, blendShape.RendererPath);
-            Assert.AreEqual(expectedBlendShapeName, blendShape.Name);
-            Assert.AreEqual(expectedValue, blendShape.Value, 0.0001f);
-        }
-
-        private const string ExpressionIdOverlayJson = @"{
-    ""schemaVersion"": ""1.0"",
-    ""slots"": [""blink""],
-    ""layers"": [
-        {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""input""}
-        ]}
     ],
-    ""expressions"": [],
-    ""rendererPaths"": [],
-    ""defaultOverlays"": [
-        {""slot"": ""blink"", ""expressionId"": ""blink_overlay""}
-    ]
-}";
-
-        private const string SuppressWithSnapshotOverlayJson = @"{
-    ""schemaVersion"": ""1.0"",
-    ""slots"": [""blink""],
-    ""layers"": [
-        {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
-            {""id"": ""input""}
-        ]}
-    ],
-    ""expressions"": [],
     ""rendererPaths"": [""Face""],
-    ""defaultOverlays"": [
-        {""slot"": ""blink"", ""suppress"": true, ""snapshot"": {
-            ""transitionDuration"": 0.08,
-            ""transitionCurvePreset"": ""Linear"",
-            ""blendShapes"": [
-                {""rendererPath"": ""Face"", ""name"": ""Blink"", ""value"": 1.0}
-            ],
-            ""bones"": [],
-            ""rendererPaths"": [""Face""],
-            ""overlays"": []
-        }}
-    ]
-}";
-
-        private const string ProfileWithoutSlotsJson = @"{
-    ""schemaVersion"": ""1.0"",
-    ""layers"": [],
-    ""expressions"": [],
-    ""rendererPaths"": [],
-    ""defaultOverlays"": []
+    ""defaultOverlays"": [{""slot"": ""blink""}]
 }";
 
         #endregion

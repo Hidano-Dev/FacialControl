@@ -24,7 +24,7 @@ Runtime asmdef は core と `Unity.Timeline` のみを参照し、rec への参�
 これで Play を開始すると、表情（Expression のトリガーと BlendShape 値）・アナログ値・目線（Gaze）・値提供型の入力（iFacialMocap の ARKit 52 BlendShape や UDP LipSync の口形など）が録画どおりに再現される。
 
 - レイヤーは **Facial Expression Track のトラック名 = Profile のレイヤー名** で自動導出される（子トラック `{layer} Lane n` は親レイヤーに畳まれる）。名前が一致しないトラックは診断 `TrackLayerUnmatched` で知らせる
-- 値 sink（`timeline:{layer}`）は再生開始時にレイヤーソースへ自動接続され、終了時に接続前の構成へ戻る。状態（どの Expression が on か）は overlay suppress と REC の観測にだけ供給され、レイヤーソースにはならない
+- 値 sink（`timeline:{layer}`）は再生開始時にレイヤーソースへ自動接続され、終了時に接続前の構成へ戻る。状態（どの Expression が on か）は抑止リスト・リップシンクの口形の差し替えと REC の観測にだけ供給され、レイヤーソースにはならない
 - アナログ / Gaze / 値提供型は **Facial Value Track** の `ChannelSubId`（REC のソース id `slug:sub`、iFacialMocap の BlendShape なら `ifm` のように slug だけ）が指す registry エントリを再生中だけ乗っ取り（`Replace`）、終了時に元へ戻す。既に REC 再生などの注入型が占有していれば触らず、復元は registry のエントリが自分の差し込んだものと同じときだけ行う
 - 値提供型は、録画時と同じくそのソース id を宣言しているレイヤー（Profile の Layer.inputSources）で合成される。Clip の BlendShape は名前で（名前が無ければ記録時の index で）モデルの BlendShape に対応付ける
 - Director は Receiver の上書き欄 → 同じ GameObject → 親階層 → シーン走査の順で解決する。Track binding は空のトラックだけ自分に設定し、他オブジェクトを指す binding は触らない
@@ -123,7 +123,7 @@ Edit モードのスクラブは Play と同じレイヤー合成規則（オフ
 
 Timeline ウィンドウで独自 Track（表情 / 連続値 / 値提供型 / レイヤー weight）を右クリックし、**FacialControl → AnimationTrack へ変換** を選ぶと、ダイアログを出さずに直ちに標準の AnimationTrack へ変換する。FacialControl ランタイムを持たない環境や汎用の Animation ワークフローへ渡すときに使う。
 
-- **対象ごとに 1 本**: 独自 Track はレイヤーの priority・weight・overlay の suppress 等で合成されて最終値になるため、トラックごとではなく、同じ対象（Receiver）に紐づく独自 Track をまとめて Edit プレビューと同じ合成で評価し、その最終出力を 1 本の AnimationTrack（キャラクターの Animator にバインド）にする。Animator は FacialController の親階層 → 子階層の順に探し、無ければ FacialController の GameObject に追加する。合成は Timeline 全体を 1 つの対象として評価するため、1 つの Timeline に複数の対象の独自 Track がある構成は変換しない（対象ごとに Timeline を分ける）
+- **対象ごとに 1 本**: 独自 Track はレイヤーの priority・weight・抑止リスト等で合成されて最終値になるため、トラックごとではなく、同じ対象（Receiver）に紐づく独自 Track をまとめて Edit プレビューと同じ合成で評価し、その最終出力を 1 本の AnimationTrack（キャラクターの Animator にバインド）にする。Animator は FacialController の親階層 → 子階層の順に探し、無ければ FacialController の GameObject に追加する。合成は Timeline 全体を 1 つの対象として評価するため、1 つの Timeline に複数の対象の独自 Track がある構成は変換しない（対象ごとに Timeline を分ける）
 - **中身**: BlendShape（`blendShape.*`）と目ボーンの回転（`m_LocalRotation.*`）のカーブを持つ AnimationClip。TimelineAsset と同じフォルダに `<Timeline名>_<対象名>.anim` で保存する（同名があれば番号付き）
 - **キー**: Timeline のフレームごとに評価し、直線で結んだときのずれが閾値以下の中間キーを消す（一定の区間・一定の速さで変化する区間は両端だけ）。閾値は BlendShape 0.1（0..100 スケール）、目ボーン回転 0.1 度（`FacialAnimationTrackConverter` の定数）。接線は Linear、Expression 切替などの段差は Constant
 - **変換元**: 変換元の独自 Track はミュートして残す。変換は 1 回の Undo で取り消せる（保存した `.anim` は残る）

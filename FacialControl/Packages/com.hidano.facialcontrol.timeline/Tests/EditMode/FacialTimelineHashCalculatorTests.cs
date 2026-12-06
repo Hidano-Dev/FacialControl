@@ -256,24 +256,33 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void ComputeProfileContentHash_WhenSlotsDefaultOverlaysOrBaseExpressionChange_ReturnsDifferentValue()
+        public void ComputeProfileContentHash_WhenBaseExpressionChanges_ReturnsDifferentValue()
         {
             var original = CreateProfile(0.10f);
-            var withSlots = CreateProfile(0.10f, slots: new[] { "blink" });
-            var withDefaultOverlay = CreateProfile(
-                0.10f,
-                slots: new[] { "blink" },
-                defaultOverlays: new[] { new OverlaySlotBinding("blink", true, null) });
             var withBaseExpression = CreateProfile(
                 0.10f,
                 baseExpression: new[] { new BlendShapeSnapshot("Face", "Smile", 0.2f) });
 
-            ulong originalHash = FacialTimelineHashCalculator.ComputeProfileContentHash(original, NoGaze);
-            ulong slotsHash = FacialTimelineHashCalculator.ComputeProfileContentHash(withSlots, NoGaze);
+            Assert.That(
+                FacialTimelineHashCalculator.ComputeProfileContentHash(original, NoGaze),
+                Is.Not.EqualTo(FacialTimelineHashCalculator.ComputeProfileContentHash(withBaseExpression, NoGaze)));
+        }
 
-            Assert.That(originalHash, Is.Not.EqualTo(slotsHash));
-            Assert.That(slotsHash, Is.Not.EqualTo(FacialTimelineHashCalculator.ComputeProfileContentHash(withDefaultOverlay, NoGaze)));
-            Assert.That(originalHash, Is.Not.EqualTo(FacialTimelineHashCalculator.ComputeProfileContentHash(withBaseExpression, NoGaze)));
+        [Test]
+        public void ComputeProfileContentHash_WhenPhonemeOverridesChange_ReturnsDifferentValue()
+        {
+            // HID-533: 音素ごとの口形の差し替えは Bake の結果を変えるのでハッシュに入れる。空のときは従来と同じ値のまま。
+            ulong none = FacialTimelineHashCalculator.ComputeProfileContentHash(CreateProfile(0.10f, includeAngry: true), NoGaze);
+            ulong empty = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smilePhonemeOverrides: new PhonemeOverride[0]), NoGaze);
+            ulong overrideA = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smilePhonemeOverrides: new[] { new PhonemeOverride("A", "angry") }), NoGaze);
+            ulong overrideI = FacialTimelineHashCalculator.ComputeProfileContentHash(
+                CreateProfile(0.10f, includeAngry: true, smilePhonemeOverrides: new[] { new PhonemeOverride("I", "angry") }), NoGaze);
+
+            Assert.That(empty, Is.EqualTo(none));
+            Assert.That(overrideA, Is.Not.EqualTo(none));
+            Assert.That(overrideI, Is.Not.EqualTo(overrideA), "差し替える音素が変われば Bake の結果も変わる");
         }
 
         [Test]
@@ -464,10 +473,9 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             string inputSourceId = "osc:analog-expression",
             bool includeAngry = false,
             bool angryFirst = false,
-            string[] slots = null,
-            OverlaySlotBinding[] defaultOverlays = null,
             BlendShapeSnapshot[] baseExpression = null,
-            string[] smileSuppresses = null)
+            string[] smileSuppresses = null,
+            PhonemeOverride[] smilePhonemeOverrides = null)
         {
             var smile = new Expression(
                 id: "smile",
@@ -480,6 +488,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     new BlendShapeMapping("Smile", 1.0f, "Face"),
                     new BlendShapeMapping("Blink", 0.25f, "Face"),
                 },
+                phonemeOverrides: smilePhonemeOverrides,
                 suppressedExpressionIds: smileSuppresses);
             var angry = new Expression(
                 id: "angry",
@@ -513,8 +522,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 {
                     new[] { new InputSourceDeclaration(inputSourceId, null) },
                 },
-                defaultOverlays: defaultOverlays,
-                slots: slots,
                 baseExpression: baseExpression);
         }
     }

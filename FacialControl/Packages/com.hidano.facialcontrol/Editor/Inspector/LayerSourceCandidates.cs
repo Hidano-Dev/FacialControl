@@ -14,7 +14,6 @@ namespace Hidano.FacialControl.Editor.Inspector
     /// <item>Adapter Binding が公開するソース（ルーティングエディタのソースポートと同じ列挙）を binding の並び順で出す</item>
     /// <item><see cref="IAdapterBindingTargetLayerInputs"/> が起動時に自動で宣言するソースは出さない（選ぶ必要がない）</item>
     /// <item>目線のソース（<see cref="IGazeSourceProvider"/>）はレイヤーに値を出さないので出さない</item>
-    /// <item>core が予約音素 slot（a/i/u/e/o）ごとに登録する <c>overlay:&lt;slot&gt;</c> を、Profile の Slots に宣言済みのものだけ足す</item>
     /// <item>無効化された binding・null は無視し、同じ id は 1 回だけ出す</item>
     /// </list>
     /// </remarks>
@@ -23,11 +22,9 @@ namespace Hidano.FacialControl.Editor.Inspector
         /// <summary>候補の id を並び順で返す。</summary>
         /// <param name="bindings">Profile の Adapter Binding 一覧。null 可。</param>
         /// <param name="layerNames">Profile のレイヤー名（宣言順）。null 可。</param>
-        /// <param name="slots">Profile の Slots。null 可。</param>
         public static IReadOnlyList<string> Build(
             IReadOnlyList<AdapterBindingBase> bindings,
-            IReadOnlyList<string> layerNames,
-            IReadOnlyList<string> slots)
+            IReadOnlyList<string> layerNames)
         {
             var result = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -43,24 +40,6 @@ namespace Hidano.FacialControl.Editor.Inspector
                 {
                     string id = ports[i].CanonicalId;
                     if (!excluded.Contains(id) && seen.Add(id))
-                    {
-                        result.Add(id);
-                    }
-                }
-            }
-
-            if (slots != null)
-            {
-                for (int i = 0; i < slots.Count; i++)
-                {
-                    string slot = slots[i];
-                    if (!PhonemeOverlaySlots.IsReserved(slot))
-                    {
-                        continue;
-                    }
-
-                    string id = OverlaySlotSourcePrefix + slot;
-                    if (seen.Add(id))
                     {
                         result.Add(id);
                     }
@@ -105,9 +84,6 @@ namespace Hidano.FacialControl.Editor.Inspector
 
             return false;
         }
-
-        // core の OverlayInputSource.ReservedIdPrefix ("overlay") と同じ。Editor asmdef から Adapters の定数を参照しない。
-        private const string OverlaySlotSourcePrefix = "overlay:";
 
         private static List<AdapterBindingBase> EnabledBindings(IReadOnlyList<AdapterBindingBase> bindings)
         {

@@ -7,7 +7,7 @@ namespace Hidano.FacialControl.Domain.Interfaces
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Overlay 解決経路（<c>OverlayInputSource</c>）が emotion レイヤーの active 表情を毎フレーム参照するために用いる。
+    /// リップシンクの音素差し替え（<see cref="Expression.PhonemeOverrides"/>）が表情レイヤーの active 表情を毎フレーム参照するために用いる。
     /// 実装は <see cref="Hidano.FacialControl.Application.UseCases.ExpressionUseCase"/> が担当する。
     /// Domain → Application 方向の逆参照を避けるため、Domain 層に interface のみ配置する。
     /// </para>

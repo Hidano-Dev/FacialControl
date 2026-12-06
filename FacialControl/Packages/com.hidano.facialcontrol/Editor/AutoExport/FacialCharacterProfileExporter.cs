@@ -59,12 +59,9 @@ namespace Hidano.FacialControl.Editor.AutoExport
                         expr.cachedSnapshot = CreateExpressionSnapshot(
                             expr.id, expr.animationClip, expr.transitionDuration, sampler);
                     }
-
-                    BakeOverlaySnapshots(expr.overlays, sampler);
                 }
             }
 
-            BakeOverlaySnapshots(so.DefaultOverlays, sampler);
             var baseExpression = so.BaseExpression;
             baseExpression.cachedSnapshot = CreateBaseExpressionSnapshot(baseExpression.animationClip, sampler);
         }
@@ -107,13 +104,8 @@ namespace Hidano.FacialControl.Editor.AutoExport
                             durationProp != null ? durationProp.floatValue : Expression.DefaultTransitionDuration,
                             sampler);
                     }
-
-                    BakeOverlaySnapshotProperties(
-                        exprProp.FindPropertyRelative(nameof(ExpressionSerializable.overlays)), sampler);
                 }
             }
-
-            BakeOverlaySnapshotProperties(serializedObject.FindProperty("_defaultOverlays"), sampler);
 
             var baseProp = serializedObject.FindProperty("_baseExpression");
             var baseSnapshotProp = baseProp?.FindPropertyRelative(nameof(BaseExpressionSerializable.cachedSnapshot));
@@ -146,25 +138,6 @@ namespace Hidano.FacialControl.Editor.AutoExport
         }
 
         /// <summary>
-        /// overlay binding の cachedSnapshot を作る。Suppress / clip 未割り当てなら空の snapshot。
-        /// </summary>
-        public static OverlaySnapshotDto CreateOverlaySnapshot(
-            string slot,
-            bool suppress,
-            AnimationClip clip,
-            IExpressionAnimationClipSampler sampler)
-        {
-            if (suppress || clip == null)
-            {
-                return CreateDefaultOverlaySnapshotDto();
-            }
-
-            if (sampler == null) throw new ArgumentNullException(nameof(sampler));
-            var snapshot = sampler.SampleSnapshot(slot ?? string.Empty, clip);
-            return ConvertSnapshotToOverlayDto(snapshot);
-        }
-
-        /// <summary>
         /// ベース表情の cachedSnapshot を作る。clip 未割り当てなら空の snapshot。
         /// </summary>
         public static ExpressionSnapshotDto CreateBaseExpressionSnapshot(
@@ -179,57 +152,6 @@ namespace Hidano.FacialControl.Editor.AutoExport
             if (sampler == null) throw new ArgumentNullException(nameof(sampler));
             var snapshot = sampler.SampleSnapshot(BaseExpressionSnapshotId, clip);
             return ConvertSnapshotToDto(snapshot);
-        }
-
-        private static void BakeOverlaySnapshots(
-            IReadOnlyList<OverlaySlotBindingSerializable> overlays,
-            IExpressionAnimationClipSampler sampler)
-        {
-            if (overlays == null || overlays.Count == 0)
-            {
-                return;
-            }
-
-            for (int i = 0; i < overlays.Count; i++)
-            {
-                var overlay = overlays[i];
-                if (overlay == null)
-                {
-                    continue;
-                }
-
-                overlay.cachedSnapshot = CreateOverlaySnapshot(
-                    overlay.slot, overlay.suppress, overlay.animationClip, sampler);
-            }
-        }
-
-        private static void BakeOverlaySnapshotProperties(
-            SerializedProperty overlaysProp,
-            IExpressionAnimationClipSampler sampler)
-        {
-            if (overlaysProp == null || !overlaysProp.isArray)
-            {
-                return;
-            }
-
-            for (int i = 0; i < overlaysProp.arraySize; i++)
-            {
-                var bindingProp = overlaysProp.GetArrayElementAtIndex(i);
-                var snapshotProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.cachedSnapshot));
-                if (snapshotProp == null)
-                {
-                    continue;
-                }
-
-                var slotProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.slot));
-                var suppressProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.suppress));
-                var clipProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.animationClip));
-                snapshotProp.boxedValue = CreateOverlaySnapshot(
-                    slotProp != null ? slotProp.stringValue : string.Empty,
-                    suppressProp != null && suppressProp.boolValue,
-                    clipProp != null ? clipProp.objectReferenceValue as AnimationClip : null,
-                    sampler);
-            }
         }
 
         /// <summary>
@@ -299,7 +221,6 @@ namespace Hidano.FacialControl.Editor.AutoExport
             var dto = new ProfileSnapshotDto
             {
                 schemaVersion = string.IsNullOrEmpty(so.SchemaVersion) ? SystemTextJsonParser.SchemaVersionV2 : so.SchemaVersion,
-                slots = CopyStringList(so.Slots),
                 layers = new List<LayerDefinitionDto>(),
                 expressions = new List<ExpressionDto>(),
                 rendererPaths = new List<string>(),
@@ -307,13 +228,10 @@ namespace Hidano.FacialControl.Editor.AutoExport
                 {
                     channels = FacialCharacterProfileConverter.ToGazeChannelDtos(so.GazeChannels),
                 },
-                defaultOverlays = BuildOverlaySlotBindingDtoList(so.DefaultOverlays),
                 // ベース表情は bake 済み snapshot をそのまま JSON へ載せる
                 // （AnimationClip 参照は SO 内のみで JSON には含めない）。
                 baseExpression = so.BaseExpression.EnsureCachedSnapshot(),
             };
-
-            LogSlotDiagnostics(so);
 
             // top-level rendererPaths: Inspector 入力 + 各 Expression snapshot からの統合
             var rendererPathSet = new HashSet<string>(StringComparer.Ordinal);
@@ -365,6 +283,7 @@ namespace Hidano.FacialControl.Editor.AutoExport
                         layer = src.layer ?? string.Empty,
                         layerOverrideMask = resolvedMask,
                         suppressedExpressions = CopyStringList(src.suppressedExpressions),
+                        phonemeOverrides = BuildPhonemeOverrideDtoList(src.phonemeOverrides),
                         snapshot = src.cachedSnapshot ?? CreateDefaultSnapshotDto(),
                     };
 
@@ -374,12 +293,10 @@ namespace Hidano.FacialControl.Editor.AutoExport
                     if (exprDto.snapshot != null)
                     {
                         exprDto.snapshot.transitionDuration = src.transitionDuration;
-                        exprDto.snapshot.overlays = BuildOverlaySlotBindingDtoList(src.overlays);
                     }
 
                     // Expression snapshot の rendererPaths を top-level set にマージ
                     MergeRendererPaths(exprDto.snapshot, rendererPathSet, dto.rendererPaths);
-                    MergeOverlayRendererPaths(exprDto.snapshot?.overlays, rendererPathSet, dto.rendererPaths);
 
                     dto.expressions.Add(exprDto);
                 }
@@ -387,124 +304,36 @@ namespace Hidano.FacialControl.Editor.AutoExport
 
             // ベース表情 snapshot の rendererPaths も top-level set にマージする。
             MergeRendererPaths(dto.baseExpression, rendererPathSet, dto.rendererPaths);
-
-            MergeOverlayRendererPaths(dto.defaultOverlays, rendererPathSet, dto.rendererPaths);
             return dto;
         }
 
-        private static void LogSlotDiagnostics(FacialCharacterProfileSO so)
+        private static List<PhonemeOverrideDto> BuildPhonemeOverrideDtoList(
+            IReadOnlyList<PhonemeOverrideSerializable> source)
         {
-            var slots = so.Slots;
-            var referencedSlots = new HashSet<string>(StringComparer.Ordinal);
-
-            if (slots != null)
+            var list = new List<PhonemeOverrideDto>(source != null ? source.Count : 0);
+            if (source == null)
             {
-                for (int i = 0; i < slots.Count; i++)
-                {
-                    var slot = slots[i] ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(slot))
-                    {
-                        continue;
-                    }
-
-                    for (int j = i + 1; j < slots.Count; j++)
-                    {
-                        if (string.Equals(slot, slots[j], StringComparison.Ordinal))
-                        {
-                            Debug.LogWarning(
-                                $"FacialCharacterProfileExporter: duplicate overlay slot '{slot}' in _slots.");
-                            break;
-                        }
-                    }
-                }
+                return list;
             }
 
-            CollectReferencedSlots(so.DefaultOverlays, referencedSlots, "defaultOverlays", slots);
-
-            var expressions = so.Expressions;
-            if (expressions != null)
+            for (int i = 0; i < source.Count; i++)
             {
-                for (int i = 0; i < expressions.Count; i++)
-                {
-                    var expr = expressions[i];
-                    if (expr == null)
-                    {
-                        continue;
-                    }
-
-                    CollectReferencedSlots(
-                        expr.overlays,
-                        referencedSlots,
-                        $"expressions[{i}].snapshot.overlays",
-                        slots);
-                }
-            }
-
-            if (slots == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < slots.Count; i++)
-            {
-                var slot = slots[i] ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(slot))
+                var entry = source[i];
+                if (entry == null
+                    || string.IsNullOrWhiteSpace(entry.phoneme)
+                    || string.IsNullOrWhiteSpace(entry.expressionId))
                 {
                     continue;
                 }
 
-                if (!referencedSlots.Contains(slot))
+                list.Add(new PhonemeOverrideDto
                 {
-                    Debug.LogWarning(
-                        $"FacialCharacterProfileExporter: overlay slot '{slot}' is declared in _slots but is not referenced by overlays.");
-                }
-            }
-        }
-
-        private static void CollectReferencedSlots(
-            IReadOnlyList<OverlaySlotBindingSerializable> overlays,
-            HashSet<string> referencedSlots,
-            string path,
-            IReadOnlyList<string> declaredSlots)
-        {
-            if (overlays == null || overlays.Count == 0)
-            {
-                return;
+                    phoneme = entry.phoneme,
+                    expression = entry.expressionId,
+                });
             }
 
-            for (int i = 0; i < overlays.Count; i++)
-            {
-                var overlay = overlays[i];
-                if (overlay == null || string.IsNullOrWhiteSpace(overlay.slot))
-                {
-                    continue;
-                }
-
-                referencedSlots.Add(overlay.slot);
-                if (!ContainsSlot(declaredSlots, overlay.slot))
-                {
-                    Debug.LogWarning(
-                        $"FacialCharacterProfileExporter: overlay slot '{overlay.slot}' referenced by {path}[{i}] is not declared in _slots.");
-                }
-            }
-        }
-
-        private static bool ContainsSlot(IReadOnlyList<string> slots, string slot)
-        {
-            if (slots == null || string.IsNullOrEmpty(slot))
-            {
-                return false;
-            }
-
-            for (int i = 0; i < slots.Count; i++)
-            {
-                if (string.Equals(slots[i], slot, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return list;
         }
 
         private static ExpressionSnapshotDto ConvertSnapshotToDto(ExpressionSnapshot snapshot)
@@ -515,21 +344,9 @@ namespace Hidano.FacialControl.Editor.AutoExport
         }
 
         /// <summary>
-        /// overlay binding 用の snapshot DTO（再帰終端型 <see cref="OverlaySnapshotDto"/>）を生成する。
-        /// expression レベルの <see cref="ConvertSnapshotToDto"/> と異なり overlays フィールドを持たない。
+        /// <see cref="ExpressionSnapshotDto"/> のフィールドをドメイン snapshot から埋める。
         /// </summary>
-        private static OverlaySnapshotDto ConvertSnapshotToOverlayDto(ExpressionSnapshot snapshot)
-        {
-            var dto = new OverlaySnapshotDto();
-            PopulateSnapshotDto(dto, snapshot);
-            return dto;
-        }
-
-        /// <summary>
-        /// <see cref="OverlaySnapshotDto"/>（および派生の <see cref="ExpressionSnapshotDto"/>）共通フィールドを
-        /// ドメイン snapshot から埋める。expression / overlay 双方の変換経路で共有する。
-        /// </summary>
-        private static void PopulateSnapshotDto(OverlaySnapshotDto dto, ExpressionSnapshot snapshot)
+        private static void PopulateSnapshotDto(ExpressionSnapshotDto dto, ExpressionSnapshot snapshot)
         {
             dto.transitionDuration = snapshot.TransitionDuration;
             dto.transitionCurvePreset = snapshot.TransitionCurvePreset.ToString();
@@ -580,85 +397,8 @@ namespace Hidano.FacialControl.Editor.AutoExport
             };
         }
 
-        /// <summary>
-        /// overlay binding 用のデフォルト（空）snapshot DTO（再帰終端型 <see cref="OverlaySnapshotDto"/>）。
-        /// suppress / clip 未割り当て時に <c>overlay.cachedSnapshot</c> へ入れる。
-        /// </summary>
-        private static OverlaySnapshotDto CreateDefaultOverlaySnapshotDto()
-        {
-            return new OverlaySnapshotDto
-            {
-                transitionDuration = 0.25f,
-                transitionCurvePreset = "Linear",
-                blendShapes = new List<BlendShapeSnapshotDto>(),
-                bones = new List<BoneSnapshotDto>(),
-                rendererPaths = new List<string>(),
-            };
-        }
-
-        private static List<OverlaySlotBindingDto> BuildOverlaySlotBindingDtoList(
-            IReadOnlyList<OverlaySlotBindingSerializable> source)
-        {
-            if (source == null || source.Count == 0)
-            {
-                return new List<OverlaySlotBindingDto>();
-            }
-
-            var list = new List<OverlaySlotBindingDto>(source.Count);
-            for (int i = 0; i < source.Count; i++)
-            {
-                var overlay = source[i];
-                if (overlay == null || string.IsNullOrWhiteSpace(overlay.slot))
-                {
-                    continue;
-                }
-
-                list.Add(new OverlaySlotBindingDto
-                {
-                    slot = overlay.slot,
-                    suppress = overlay.suppress,
-                    snapshot = ShouldEmitOverlaySnapshot(overlay)
-                        ? overlay.cachedSnapshot
-                        : null,
-                });
-            }
-
-            return list;
-        }
-
-        private static bool ShouldEmitOverlaySnapshot(OverlaySlotBindingSerializable overlay)
-        {
-            return overlay != null
-                && !overlay.suppress
-                && overlay.animationClip != null
-                && !IsSnapshotEmpty(overlay.cachedSnapshot);
-        }
-
-        private static bool IsSnapshotEmpty(OverlaySnapshotDto snapshot)
-        {
-            return snapshot == null
-                || ((snapshot.blendShapes == null || snapshot.blendShapes.Count == 0)
-                    && (snapshot.bones == null || snapshot.bones.Count == 0));
-        }
-
-        private static void MergeOverlayRendererPaths(
-            IReadOnlyList<OverlaySlotBindingDto> overlays,
-            HashSet<string> rendererPathSet,
-            List<string> rendererPaths)
-        {
-            if (overlays == null || overlays.Count == 0)
-            {
-                return;
-            }
-
-            for (int i = 0; i < overlays.Count; i++)
-            {
-                MergeRendererPaths(overlays[i]?.snapshot, rendererPathSet, rendererPaths);
-            }
-        }
-
         private static void MergeRendererPaths(
-            OverlaySnapshotDto snapshot,
+            ExpressionSnapshotDto snapshot,
             HashSet<string> rendererPathSet,
             List<string> rendererPaths)
         {

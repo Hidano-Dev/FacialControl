@@ -60,23 +60,16 @@ namespace Hidano.FacialControl.Editor.Inspector
         public const string TabDebugName = "facial-character-tab-debug";
         public const string TabExpressionsName = TabExpressionLibraryName;
 
-        public const string SlotsDeclarationFoldoutName = "facial-character-slots-declaration-foldout";
-        public const string SlotsInitPhonemeButtonName = "slots-init-phoneme-button";
-        public const string DefaultOverlaysFoldoutName = "facial-character-default-overlays-foldout";
         public const string ExpressionLibraryFoldoutName = "facial-character-expression-library-foldout";
         public const string ExpressionLibraryAddButtonName = "facial-character-expression-library-add-button";
         public const string ExpressionThumbnailRegenerateButtonName = "facial-character-expression-thumbnail-regenerate-button";
         public const string RoutingEditorOpenButtonName = "facial-character-routing-editor-open-button";
-        public const string ExpressionOverlaysSectionName = "expression-row-overlays-section";
-        public const string ExpressionPhonemeOverlaysFoldoutName = "expression-row-phoneme-overlays-foldout";
-        public const string ExpressionPhonemeOverlaysSummaryName = "expression-row-phoneme-overlays-summary";
-        public const string ExpressionPhonemeOverlayUndeclaredSlotHelpName = "expression-row-phoneme-overlay-undeclared-slot-help";
-        public const string DefaultOverlaySlotDropdownName = "default-overlay-slot-dropdown";
-        public const string DefaultOverlayAnimationClipFieldName = "default-overlay-animation-clip-field";
-        public const string DefaultOverlayUndeclaredSlotHelpName = "default-overlay-undeclared-slot-help";
-        public const string ExpressionOverlayStateDropdownName = "expression-overlay-state-dropdown";
-        public const string ExpressionOverlayAnimationClipFieldName = "expression-overlay-animation-clip-field";
-        public const string ExpressionOverlayUndeclaredSlotHelpName = "expression-overlay-undeclared-slot-help";
+        public const string ExpressionPhonemeOverridesFoldoutName = "expression-row-phoneme-overrides-foldout";
+        public const string ExpressionPhonemeOverrideRowName = "expression-row-phoneme-override-row";
+        public const string ExpressionPhonemeOverridePhonemeFieldName = "expression-row-phoneme-override-phoneme";
+        public const string ExpressionPhonemeOverrideExpressionDropdownName = "expression-row-phoneme-override-expression";
+        public const string ExpressionPhonemeOverrideRemoveButtonName = "expression-row-phoneme-override-remove";
+        public const string ExpressionPhonemeOverrideAddButtonName = "expression-row-phoneme-override-add";
 
         /// <summary>「目線」タブの表示文字列（参照モデル変更時にアスタリスクを付与する基準値）。</summary>
         public const string GazeTabBaseLabel = "目線";
@@ -156,8 +149,6 @@ namespace Hidano.FacialControl.Editor.Inspector
         protected SerializedProperty _baseExpressionProperty;
         protected SerializedProperty _schemaVersionProperty;
         protected SerializedProperty _adapterBindingsProperty;
-        protected SerializedProperty _slotsProperty;
-        protected SerializedProperty _defaultOverlaysProperty;
         protected SerializedProperty _gazeChannelsProperty;
 
 #if UNITY_EDITOR
@@ -178,10 +169,8 @@ namespace Hidano.FacialControl.Editor.Inspector
         private VisualElement _layersContainer;
         private VisualElement _expressionLibraryContainer;
         private Tab _gazeTab;
-        // CreateInspectorGUI が返すルート要素。overlay 編集を bind 更新サイクルと衝突させないよう
-        // 次ティックへ遅延実行する際の schedule / panel 判定に使用する。
+        // CreateInspectorGUI が返すルート要素。
         private VisualElement _rootElement;
-        private readonly List<DropdownField> _slotDropdowns = new List<DropdownField>();
         private readonly List<ExpressionLayerDropdownField> _expressionLayerDropdowns = new List<ExpressionLayerDropdownField>();
 
         // ====================================================================
@@ -189,8 +178,6 @@ namespace Hidano.FacialControl.Editor.Inspector
         // ====================================================================
 
         protected readonly List<string> _layerNameChoices = new List<string>();
-        protected readonly List<string> _slotNameChoices = new List<string>();
-        private static readonly IPhonemeSlotInitializer s_phonemeSlotInitializer = new PhonemeSlotInitializer();
 
         protected IExpressionAnimationClipSampler _sampler;
         private bool _autoSavePending;
@@ -199,13 +186,6 @@ namespace Hidano.FacialControl.Editor.Inspector
         // Expression 行のサムネイル生成。最初の CreateInspectorGUI で生成し、OnDisable で破棄する
         // （プレビュー用の一時オブジェクトとテクスチャを Inspector より長く残さない）。
         private ExpressionThumbnailService _thumbnailService;
-
-        // panel attach 時に次ティックへ遅延した overlay 編集（ApplyDefaultOverlayClipCore /
-        // ApplyExpressionOverlayClipCore 等）を保持する。遅延ティックが来る前に Play 突入すると、
-        // ドメインリロードで panel が破棄され schedule.Execute が実行されず、編集が確定しないまま失われる
-        // （アサイン直後に Play すると Default Overlays の clip が外れる不具合の根因）。
-        // ExitingEditMode / OnDisable でこのリストをフラッシュして確実に SerializedProperty へ確定する。
-        private readonly List<Action> _pendingOverlayEdits = new List<Action>();
 
         // SessionState 永続化対象の Foldout（開閉状態を OnDisable で一括保存する）。
         private readonly List<(Foldout foldout, string key)> _persistedFoldouts =
@@ -220,23 +200,20 @@ namespace Hidano.FacialControl.Editor.Inspector
 
         protected virtual void OnEnable()
         {
-            // Play 突入直前に保留中の overlay 編集を確定するため playModeStateChanged を購読する。
+            // Play 突入直前に予約済みの自動保存を確定するため playModeStateChanged を購読する。
             // 二重登録を避けてから登録する。
-            EditorApplication.playModeStateChanged -= OnPlayModeStateChangedFlushOverlayEdits;
-            EditorApplication.playModeStateChanged += OnPlayModeStateChangedFlushOverlayEdits;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChangedFlushAutoSave;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChangedFlushAutoSave;
         }
 
         protected virtual void OnDisable()
         {
-            EditorApplication.playModeStateChanged -= OnPlayModeStateChangedFlushOverlayEdits;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChangedFlushAutoSave;
 
             DisposeThumbnailService();
 
             // 破棄前に Foldout の開閉状態を保存し、再構築時に直前の表示状態を再現できるようにする。
             SaveFoldoutViewStates();
-
-            // Inspector 破棄 / 別オブジェクト選択時にも保留中の overlay 編集を取りこぼさない。
-            FlushPendingOverlayEdits();
 
             // 予約済みの自動保存も破棄前に同期確定する。破棄後に delayCall で FlushAutoSave が
             // 発火しても target が null となり何も保存されず、suppress/override 編集がメモリ上の
@@ -250,38 +227,17 @@ namespace Hidano.FacialControl.Editor.Inspector
         }
 
         /// <summary>
-        /// Edit モード終了（= Play 突入直前）に、次ティックへ遅延された overlay 編集を確定し、
-        /// 予約済みの自動保存を即フラッシュする。<c>schedule.Execute</c> はドメインリロードによる
-        /// panel 破棄で実行されないため、ここでフラッシュしないとアサイン直後の clip が
-        /// .asset / profile.json に保存されず外れる。
+        /// Edit モード終了（= Play 突入直前）に、予約済みの自動保存を即フラッシュする。
+        /// delayCall はドメインリロードで実行されないため、ここでフラッシュしないと直前の編集が
+        /// .asset / profile.json に保存されない。
         /// </summary>
-        private void OnPlayModeStateChangedFlushOverlayEdits(PlayModeStateChange change)
+        private void OnPlayModeStateChangedFlushAutoSave(PlayModeStateChange change)
         {
             if (change != PlayModeStateChange.ExitingEditMode) return;
 
-            FlushPendingOverlayEdits();
             if (_autoSavePending)
             {
                 FlushAutoSave();
-            }
-        }
-
-        /// <summary>
-        /// <see cref="RunOverlayEditDeferredOrImmediate"/> で次ティックへ遅延した overlay 編集
-        /// （<see cref="_pendingOverlayEdits"/>）を即時に実行して確定する。
-        /// 各編集コアは内部で overlayIndex / slot を再検証するため、二重実行されても安全。
-        /// </summary>
-        private void FlushPendingOverlayEdits()
-        {
-            if (_pendingOverlayEdits.Count == 0) return;
-
-            // 実行中に再度遅延が積まれても安全なよう、スナップショットを取り Clear してから実行する。
-            var pending = _pendingOverlayEdits.ToArray();
-            _pendingOverlayEdits.Clear();
-            for (int i = 0; i < pending.Length; i++)
-            {
-                if (this == null || target == null || serializedObject == null) return;
-                pending[i]?.Invoke();
             }
         }
 
@@ -307,8 +263,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             // BuildLayersSection は内部で MaskField の choices を _layerNameChoices から構築する。
             // そのため先に RefreshLayerNameChoices() を呼んで候補を確定させてから section を構築する。
             RefreshLayerNameChoices();
-            RefreshSlotNameChoices();
-            _slotDropdowns.Clear();
             _persistedFoldouts.Clear();
 
             BuildSaveStatusBar(root);
@@ -322,8 +276,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             tabView.style.flexGrow = 1f;
 
             var expressionLibraryTab = new Tab("表情ライブラリ") { name = TabExpressionLibraryName };
-            BuildSlotsDeclarationSection(expressionLibraryTab.contentContainer);
-            BuildDefaultOverlaysSection(expressionLibraryTab.contentContainer);
             BuildExpressionLibrarySection(expressionLibraryTab.contentContainer);
             tabView.Add(expressionLibraryTab);
 
@@ -371,10 +323,6 @@ namespace Hidano.FacialControl.Editor.Inspector
 
             // 自動保存: SerializedObject の変更を監視
             root.TrackSerializedObjectValue(serializedObject, _ => OnSerializedObjectChanged());
-            if (_slotsProperty != null)
-            {
-                root.TrackPropertyValue(_slotsProperty, _ => OnSlotsPropertyChanged());
-            }
             if (_layersProperty != null)
             {
                 root.TrackPropertyValue(_layersProperty, _ => OnLayersPropertyChanged());
@@ -394,8 +342,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             _baseExpressionProperty = serializedObject.FindProperty("_baseExpression");
             _schemaVersionProperty = serializedObject.FindProperty("_schemaVersion");
             _adapterBindingsProperty = serializedObject.FindProperty("_adapterBindings");
-            _slotsProperty = serializedObject.FindProperty("_slots");
-            _defaultOverlaysProperty = serializedObject.FindProperty("_defaultOverlays");
 
 #if UNITY_EDITOR
             _referenceModelProperty = serializedObject.FindProperty("_referenceModel");
@@ -748,395 +694,6 @@ namespace Hidano.FacialControl.Editor.Inspector
         {
             if (unsetHelp == null) return;
             unsetHelp.style.display = clip == null ? DisplayStyle.Flex : DisplayStyle.None;
-        }
-
-        // ====================================================================
-        // Section: 表情ライブラリ / Slots 宣言
-        // ====================================================================
-
-        private void BuildSlotsDeclarationSection(VisualElement root)
-        {
-            var foldout = MakeSectionFoldout(SlotsDeclarationFoldoutName, "Slots 宣言", open: true);
-            foldout.Add(MakeHelpBox(
-                "Overlay が参照する slot 識別子を宣言します。"
-                + "ここで定義した名前が Default Overlays と Expression Overlays の候補になります。"));
-
-            if (_slotsProperty == null)
-            {
-                foldout.Add(MakeHelpBox("_slots の保存先が見つかりません。", HelpBoxMessageType.Warning));
-                root.Add(foldout);
-                return;
-            }
-
-            var listView = BuildArrayListView(
-                _slotsProperty,
-                28f,
-                () => new VisualElement(),
-                BindSlotDeclarationRow);
-
-            listView.itemsAdded += indices =>
-            {
-                serializedObject.Update();
-                foreach (int index in indices)
-                {
-                    if (index < 0 || index >= _slotsProperty.arraySize) continue;
-                    var slotProp = _slotsProperty.GetArrayElementAtIndex(index);
-                    if (slotProp != null && string.IsNullOrWhiteSpace(slotProp.stringValue))
-                    {
-                        slotProp.stringValue = GenerateUniqueSlotName();
-                    }
-                }
-                serializedObject.ApplyModifiedProperties();
-                OnSlotsPropertyChanged();
-                listView.Rebuild();
-            };
-            listView.itemsRemoved += _ => OnSlotsPropertyChanged();
-
-            var initPhonemeButton = new Button(() =>
-            {
-                AddMissingPhonemeSlots();
-                var indexProxy = new List<int>();
-                for (int i = 0; i < _slotsProperty.arraySize; i++)
-                {
-                    indexProxy.Add(i);
-                }
-
-                listView.itemsSource = indexProxy;
-                listView.Rebuild();
-            })
-            {
-                name = SlotsInitPhonemeButtonName,
-                text = "Phoneme slots を初期化 (a/i/u/e/o)",
-            };
-            initPhonemeButton.AddToClassList(FacialControlStyles.ActionButton);
-            initPhonemeButton.style.alignSelf = Align.FlexStart;
-            initPhonemeButton.style.marginTop = 4;
-            initPhonemeButton.style.marginBottom = 4;
-            foldout.Add(initPhonemeButton);
-
-            foldout.Add(listView);
-            root.Add(foldout);
-        }
-
-        private void AddMissingPhonemeSlots()
-        {
-            if (_slotsProperty == null) return;
-
-            bool changed = s_phonemeSlotInitializer.EnsureReservedSlots(serializedObject);
-
-            if (!changed) return;
-
-            EditorUtility.SetDirty(target);
-            OnSlotsPropertyChanged();
-        }
-
-        private static bool ContainsSlot(SerializedProperty slotsProperty, string slot)
-        {
-            if (slotsProperty == null || string.IsNullOrEmpty(slot))
-            {
-                return false;
-            }
-
-            for (int i = 0; i < slotsProperty.arraySize; i++)
-            {
-                var element = slotsProperty.GetArrayElementAtIndex(i);
-                if (element != null && string.Equals(element.stringValue, slot, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private void BindSlotDeclarationRow(VisualElement row, int slotIndex)
-        {
-            row.Clear();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-
-            if (_slotsProperty == null || slotIndex < 0 || slotIndex >= _slotsProperty.arraySize)
-            {
-                row.Add(MakeHelpBox("Slot 行を解決できません。", HelpBoxMessageType.Warning));
-                return;
-            }
-
-            var slotProp = _slotsProperty.GetArrayElementAtIndex(slotIndex);
-            var slotField = new TextField("Slot")
-            {
-                tooltip = "リップシンクの音素 overlay / DefaultOverlays / Expression.Overlays から参照する識別子です。",
-            };
-            slotField.style.flexGrow = 1f;
-            slotField.SetValueWithoutNotify(slotProp != null ? slotProp.stringValue ?? string.Empty : string.Empty);
-            slotField.RegisterValueChangedCallback(evt =>
-            {
-                serializedObject.Update();
-                if (_slotsProperty != null && slotIndex >= 0 && slotIndex < _slotsProperty.arraySize)
-                {
-                    var p = _slotsProperty.GetArrayElementAtIndex(slotIndex);
-                    if (p != null)
-                    {
-                        p.stringValue = evt.newValue ?? string.Empty;
-                        serializedObject.ApplyModifiedProperties();
-                        OnSlotsPropertyChanged();
-                    }
-                }
-            });
-            row.Add(slotField);
-        }
-
-        private void BuildDefaultOverlaysSection(VisualElement root)
-        {
-            var foldout = MakeSectionFoldout(DefaultOverlaysFoldoutName, "Default Overlays", open: true);
-            foldout.Add(MakeHelpBox(
-                "slot ごとの既定 overlay clip を設定します。"
-                + "slot 候補は Slots 宣言から生成されます。"));
-
-            if (_defaultOverlaysProperty == null)
-            {
-                foldout.Add(MakeHelpBox("_defaultOverlays の保存先が見つかりません。", HelpBoxMessageType.Warning));
-                root.Add(foldout);
-                return;
-            }
-
-            var rows = new VisualElement();
-            rows.style.flexDirection = FlexDirection.Column;
-            RebuildDefaultOverlayRows(rows);
-            foldout.Add(rows);
-
-            var addButton = new Button(() =>
-            {
-                serializedObject.Update();
-                int undoGroup = BeginUndoGroup("Add Default Overlay");
-                int newIndex = _defaultOverlaysProperty.arraySize;
-                _defaultOverlaysProperty.InsertArrayElementAtIndex(newIndex);
-                InitializeDefaultOverlayRow(_defaultOverlaysProperty.GetArrayElementAtIndex(newIndex), newIndex);
-                ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
-                RebuildDefaultOverlayRows(rows);
-                RefreshAllSlotDropdownChoices();
-            })
-            {
-                text = "+ Default Overlay を追加",
-            };
-            addButton.style.alignSelf = Align.FlexStart;
-            addButton.style.marginTop = 4;
-            foldout.Add(addButton);
-            root.Add(foldout);
-        }
-
-        private void RebuildDefaultOverlayRows(VisualElement rows)
-        {
-            if (rows == null) return;
-            rows.Clear();
-            if (_defaultOverlaysProperty == null) return;
-
-            serializedObject.Update();
-            for (int i = 0; i < _defaultOverlaysProperty.arraySize; i++)
-            {
-                int overlayIndex = i;
-                var row = new VisualElement();
-                row.style.flexDirection = FlexDirection.Row;
-                row.style.alignItems = Align.Center;
-                row.style.marginBottom = 4;
-                BindDefaultOverlayRow(row, overlayIndex);
-
-                var removeButton = new Button(() =>
-                {
-                    serializedObject.Update();
-                    if (overlayIndex >= 0 && overlayIndex < _defaultOverlaysProperty.arraySize)
-                    {
-                        _defaultOverlaysProperty.DeleteArrayElementAtIndex(overlayIndex);
-                        ApplyModifiedPropertiesAndScheduleSave();
-                        RebuildDefaultOverlayRows(rows);
-                        RefreshAllSlotDropdownChoices();
-                    }
-                })
-                {
-                    text = "削除",
-                };
-                removeButton.style.marginLeft = 4;
-                row.Add(removeButton);
-                rows.Add(row);
-            }
-        }
-
-        private void BindDefaultOverlayRow(VisualElement row, int overlayIndex)
-        {
-            row.Clear();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-
-            if (_defaultOverlaysProperty == null
-                || overlayIndex < 0
-                || overlayIndex >= _defaultOverlaysProperty.arraySize)
-            {
-                row.Add(MakeHelpBox("Default Overlay 行を解決できません。", HelpBoxMessageType.Warning));
-                return;
-            }
-
-            var bindingProp = _defaultOverlaysProperty.GetArrayElementAtIndex(overlayIndex);
-            var slotProp = bindingProp.FindPropertyRelative("slot");
-            var clipProp = bindingProp.FindPropertyRelative("animationClip");
-
-            string currentSlot = slotProp != null ? slotProp.stringValue ?? string.Empty : string.Empty;
-            bool declared = IsDeclaredSlot(currentSlot);
-
-            if (!declared)
-            {
-                var help = MakeHelpBox(
-                    $"Undeclared slot '{currentSlot}' is referenced by Default Overlays.",
-                    HelpBoxMessageType.Warning);
-                help.name = DefaultOverlayUndeclaredSlotHelpName;
-                help.style.maxWidth = 260;
-                row.Add(help);
-            }
-
-            var slotDropdown = new DropdownField("Slot")
-            {
-                name = DefaultOverlaySlotDropdownName,
-            };
-            slotDropdown.style.minWidth = 160;
-            slotDropdown.style.flexShrink = 0;
-            RegisterSlotDropdown(slotDropdown, currentSlot);
-            slotDropdown.RegisterValueChangedCallback(evt =>
-            {
-                serializedObject.Update();
-                if (_defaultOverlaysProperty != null
-                    && overlayIndex >= 0
-                    && overlayIndex < _defaultOverlaysProperty.arraySize)
-                {
-                    var current = _defaultOverlaysProperty.GetArrayElementAtIndex(overlayIndex);
-                    var p = current.FindPropertyRelative("slot");
-                    if (p != null)
-                    {
-                        p.stringValue = evt.newValue ?? string.Empty;
-                        ApplyModifiedPropertiesAndScheduleSave();
-                    }
-                }
-            });
-            row.Add(slotDropdown);
-
-            // AnimationClip スロットは内部ラベルを持たせず、Slot dropdown のすぐ脇に表示する
-            // （ラベル込みで flexGrow すると欄が右端まで寄って見つけづらい）。
-            var clipField = new OverlayAnimationClipObjectField(null)
-            {
-                name = DefaultOverlayAnimationClipFieldName,
-                objectType = typeof(AnimationClip),
-                allowSceneObjects = false,
-                tooltip = "この slot の既定 overlay AnimationClip",
-            };
-            clipField.style.flexGrow = 1f;
-            clipField.style.marginLeft = 4;
-            clipField.style.display = DisplayStyle.Flex;
-            if (clipProp != null)
-            {
-                clipField.SetValueWithoutNotify(clipProp.objectReferenceValue);
-                clipField.OnValueAssigned = clip => ApplyDefaultOverlayClip(overlayIndex, clip);
-            }
-            else
-            {
-                clipField.SetEnabled(false);
-            }
-            row.Add(clipField);
-        }
-
-        /// <summary>
-        /// 追加直後の Default Overlay 行を初期化する。<c>InsertArrayElementAtIndex</c> は直前の要素を
-        /// 複製するため、slot はまだ使われていない宣言済み slot（無ければ先頭の宣言）に、
-        /// clip・snapshot・suppress は空に戻す。確定は呼び出し側で行う。
-        /// </summary>
-        private void InitializeDefaultOverlayRow(SerializedProperty bindingProp, int newIndex)
-        {
-            if (bindingProp == null) return;
-
-            var slotProp = bindingProp.FindPropertyRelative("slot");
-            if (slotProp != null && _slotNameChoices.Count > 0)
-            {
-                slotProp.stringValue = PickUnusedDefaultOverlaySlot(newIndex);
-            }
-
-            var suppressProp = bindingProp.FindPropertyRelative("suppress");
-            if (suppressProp != null) suppressProp.boolValue = false;
-            var clipProp = bindingProp.FindPropertyRelative("animationClip");
-            if (clipProp != null) clipProp.objectReferenceValue = null;
-            ClearOverlaySnapshotProperty(bindingProp.FindPropertyRelative("cachedSnapshot"));
-        }
-
-        private string PickUnusedDefaultOverlaySlot(int excludeIndex)
-        {
-            for (int c = 0; c < _slotNameChoices.Count; c++)
-            {
-                string candidate = _slotNameChoices[c];
-                bool used = false;
-                for (int i = 0; i < _defaultOverlaysProperty.arraySize && !used; i++)
-                {
-                    if (i == excludeIndex) continue;
-                    var p = _defaultOverlaysProperty.GetArrayElementAtIndex(i).FindPropertyRelative("slot");
-                    used = p != null && string.Equals(p.stringValue, candidate, StringComparison.Ordinal);
-                }
-                if (!used) return candidate;
-            }
-
-            return _slotNameChoices[0];
-        }
-
-        private void ApplyDefaultOverlayClip(int overlayIndex, AnimationClip clip)
-        {
-            // 実機 Inspector では bind 更新サイクルとの衝突（Assertion failed）を避けるため
-            // 次ティックへ遅延実行する。テスト等の Panel 未 attach 環境では同期実行される。
-            RunOverlayEditDeferredOrImmediate(
-                () => ApplyDefaultOverlayClipCore(overlayIndex, clip));
-        }
-
-        /// <summary>
-        /// Default overlay の AnimationClip を SerializedProperty 経由で確定する
-        /// （managed 直書き + Update のみによる巻き戻り回避。ApplyExpressionOverlayStateCore のコメント参照）。
-        /// 遅延実行されうるため overlayIndex は本メソッド内で再検証する。
-        /// </summary>
-        private void ApplyDefaultOverlayClipCore(int overlayIndex, AnimationClip clip)
-        {
-            serializedObject.Update();
-            if (_defaultOverlaysProperty == null
-                || overlayIndex < 0
-                || overlayIndex >= _defaultOverlaysProperty.arraySize)
-            {
-                return;
-            }
-
-            var bindingProp = _defaultOverlaysProperty.GetArrayElementAtIndex(overlayIndex);
-            if (bindingProp == null) return;
-
-            int undoGroup = BeginUndoGroup("Change Default Overlay Clip");
-
-            var suppressProp = bindingProp.FindPropertyRelative("suppress");
-            var clipProp = bindingProp.FindPropertyRelative("animationClip");
-            var snapshotProp = bindingProp.FindPropertyRelative("cachedSnapshot");
-
-            var slotProp = bindingProp.FindPropertyRelative("slot");
-
-            if (suppressProp != null) suppressProp.boolValue = false;
-            if (clipProp != null) clipProp.objectReferenceValue = clip;
-            BakeOverlaySnapshotProperty(snapshotProp, slotProp != null ? slotProp.stringValue : string.Empty, clip);
-
-            ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
-        }
-
-        /// <summary>
-        /// overlay binding の cachedSnapshot を、割り当てた clip のサンプリング結果（clip が null なら空）で
-        /// SerializedProperty へ書く。clip の割当と同じ Undo グループで確定させる。
-        /// </summary>
-        private void BakeOverlaySnapshotProperty(SerializedProperty snapshotProp, string slot, AnimationClip clip)
-        {
-            if (snapshotProp == null) return;
-
-            if (clip == null)
-            {
-                ClearOverlaySnapshotProperty(snapshotProp);
-                return;
-            }
-
-            snapshotProp.boxedValue = FacialCharacterProfileExporter.CreateOverlaySnapshot(
-                slot, suppress: false, clip, _sampler ?? new AnimationClipExpressionSampler());
         }
 
         private void BuildExpressionLibrarySection(VisualElement root)
@@ -1559,11 +1116,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             return prop == null || string.IsNullOrEmpty(prop.stringValue);
         }
 
-        private void RunOverlayEditDeferredOrImmediate(Action editCore)
-        {
-            editCore?.Invoke();
-        }
-
         private static int BeginUndoGroup(string groupName)
         {
             Undo.IncrementCurrentGroup();
@@ -1809,10 +1361,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             {
                 container.TrackPropertyValue(_adapterBindingsProperty, _ => RefreshLayerSourcesField(field, warning, layerIndex));
             }
-            if (_slotsProperty != null)
-            {
-                container.TrackPropertyValue(_slotsProperty, _ => RefreshLayerSourcesField(field, warning, layerIndex));
-            }
 
             return container;
         }
@@ -1823,8 +1371,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             var profile = target as FacialCharacterProfileSO;
             return LayerSourceCandidates.Build(
                 profile != null ? profile.AdapterBindings : null,
-                _layerNameChoices,
-                profile != null ? profile.Slots : null);
+                _layerNameChoices);
         }
 
         private SerializedProperty GetLayerInputSourcesProperty(int layerIndex)
@@ -2222,7 +1769,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             }
             parameters.Add(layerDropdown);
 
-            // 詳細設定: 影響する SkinnedMeshRenderer・抑止する表情・Overlays (Phoneme Overlays を含む) をまとめて折りたたむ。
+            // 詳細設定: 影響する SkinnedMeshRenderer・抑止する表情・リップシンクの口形の差し替えをまとめて折りたたむ。
             var details = new Foldout
             {
                 name = ExpressionRowDetailsFoldoutName,
@@ -2249,8 +1796,7 @@ namespace Hidano.FacialControl.Editor.Inspector
 
             details.Add(BuildSuppressedExpressionsField(exprIndex));
 
-            var overlaysProp = entryProp.FindPropertyRelative("overlays");
-            details.Add(BuildOverlaysSectionForExpression(overlaysProp, exprIndex));
+            details.Add(BuildPhonemeOverridesSection(exprIndex));
             row.Add(details);
 
             // Validation
@@ -2528,451 +2074,190 @@ namespace Hidano.FacialControl.Editor.Inspector
             service.Bind(view, GetReferenceModel(), clip);
         }
 
-        private VisualElement BuildOverlaysSectionForExpression(SerializedProperty overlaysProp, int exprIndex)
-        {
-            var section = new Foldout
-            {
-                name = ExpressionOverlaysSectionName,
-                text = "Overlays",
-                value = true,
-            };
-            section.style.marginTop = 6;
-            PersistFoldoutOpenState(
-                section, $"expression.{GetExpressionIdAt(exprIndex)}.overlays", defaultOpen: true);
-            EnableAltRecursiveToggle(section);
-
-            if (overlaysProp == null)
-            {
-                section.Add(MakeHelpBox("Expression.Overlays の保存先が見つかりません。", HelpBoxMessageType.Warning));
-                return section;
-            }
-
-            var slots = CollectOverlaySlotsForExpression(overlaysProp);
-            if (slots.Count == 0)
-            {
-                var empty = new Label("宣言済み slot はありません。");
-                empty.style.color = new StyleColor(new Color(0.55f, 0.55f, 0.55f));
-                section.Add(empty);
-            }
-
-            for (int i = 0; i < slots.Count; i++)
-            {
-                if (!PhonemeOverlaySlots.IsReserved(slots[i]))
-                {
-                    section.Add(BuildExpressionOverlayRow(overlaysProp, exprIndex, slots[i]));
-                }
-            }
-
-            section.Add(BuildPhonemeOverlaysFoldout(overlaysProp, exprIndex));
-            return section;
-        }
-
-        private VisualElement BuildPhonemeOverlaysFoldout(SerializedProperty overlaysProp, int exprIndex)
+        /// <summary>
+        /// リップシンクの口形の差し替え (HID-533) の編集欄。「この表情の間は音素 X の口形を表情 Y にする」を行で並べる。
+        /// </summary>
+        /// <remarks>
+        /// 音素 id は uLipSync の Profile で付けた名前（A / I / U / E / O 等。大文字小文字を区別しない）を自由入力する。
+        /// 差し替え先は表情リストから選ぶ（自分自身は選べない）。
+        /// </remarks>
+        private VisualElement BuildPhonemeOverridesSection(int exprIndex)
         {
             var foldout = new Foldout
             {
-                name = ExpressionPhonemeOverlaysFoldoutName,
-                text = "Phoneme Overlays",
-                value = false,
+                name = ExpressionPhonemeOverridesFoldoutName,
+                text = "リップシンクの口形の差し替え",
+                tooltip = "この表情がアクティブな間だけ、指定した音素の口形を別の表情に差し替えます。"
+                    + " 差し替えない音素は、リップシンク binding の音素ごとの既定の口形のままです。",
             };
-            foldout.style.marginTop = 6;
-            PersistFoldoutOpenState(
-                foldout, $"expression.{GetExpressionIdAt(exprIndex)}.phoneme-overlays", defaultOpen: false);
-            EnableAltRecursiveToggle(foldout);
+            foldout.style.marginTop = 4;
+            string expressionKey = GetExpressionIdAt(exprIndex);
+            PersistFoldoutOpenState(foldout, $"expression.{expressionKey}.phoneme-overrides", defaultOpen: false);
 
-            var summary = new Label(BuildPhonemeOverlaySummaryText(overlaysProp, exprIndex))
+            var rows = new VisualElement();
+            foldout.Add(rows);
+            RebuildPhonemeOverrideRows(rows, exprIndex);
+
+            var addButton = new Button(() =>
             {
-                name = ExpressionPhonemeOverlaysSummaryName,
+                serializedObject.Update();
+                var listProp = GetPhonemeOverridesProperty(exprIndex);
+                if (listProp == null) return;
+                int undoGroup = BeginUndoGroup("Add Phoneme Override");
+                int newIndex = listProp.arraySize;
+                listProp.InsertArrayElementAtIndex(newIndex);
+                var element = listProp.GetArrayElementAtIndex(newIndex);
+                // InsertArrayElementAtIndex は直前の要素を複製するため、新しい行は空にする。
+                var phonemeProp = element.FindPropertyRelative(nameof(PhonemeOverrideSerializable.phoneme));
+                if (phonemeProp != null) phonemeProp.stringValue = string.Empty;
+                var targetProp = element.FindPropertyRelative(nameof(PhonemeOverrideSerializable.expressionId));
+                if (targetProp != null) targetProp.stringValue = string.Empty;
+                ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
+                RebuildPhonemeOverrideRows(rows, exprIndex);
+            })
+            {
+                name = ExpressionPhonemeOverrideAddButtonName,
+                text = "+ 差し替えを追加",
             };
-            summary.style.marginBottom = 4;
-            summary.style.color = new StyleColor(new Color(0.55f, 0.55f, 0.55f));
-            foldout.Add(summary);
-
-            foreach (var slot in PhonemeOverlaySlots.ReservedNames)
-            {
-                if (IsDeclaredSlot(slot))
-                {
-                    foldout.Add(BuildExpressionOverlayRow(overlaysProp, exprIndex, slot));
-                    continue;
-                }
-
-                var help = MakeHelpBox(
-                    $"Slots section に '{slot}' を追加すると編集できます。",
-                    HelpBoxMessageType.Info);
-                help.name = ExpressionPhonemeOverlayUndeclaredSlotHelpName;
-                foldout.Add(help);
-            }
-
+            addButton.AddToClassList(FacialControlStyles.ActionButton);
+            addButton.style.alignSelf = Align.FlexStart;
+            addButton.style.marginTop = 2;
+            foldout.Add(addButton);
             return foldout;
         }
 
-        private string BuildPhonemeOverlaySummaryText(SerializedProperty overlaysProp, int exprIndex)
+        private SerializedProperty GetPhonemeOverridesProperty(int exprIndex)
         {
-            int declared = 0;
-            int overrides = 0;
-            int suppress = 0;
-
-            foreach (var slot in PhonemeOverlaySlots.ReservedNames)
-            {
-                if (!IsDeclaredSlot(slot))
-                {
-                    continue;
-                }
-
-                declared++;
-                int bindingIndex = FindOverlayBindingIndex(overlaysProp, slot);
-                SerializedProperty bindingProp = bindingIndex >= 0
-                    ? overlaysProp.GetArrayElementAtIndex(bindingIndex)
-                    : null;
-                var state = ReadExpressionOverlayBindingState(exprIndex, slot, bindingProp);
-                if (state == OverlaySlotBindingState.Override)
-                {
-                    overrides++;
-                }
-                else if (state == OverlaySlotBindingState.Suppress)
-                {
-                    suppress++;
-                }
-            }
-
-            return $"{declared}/5 declared (override={overrides}, suppress={suppress})";
+            if (_expressionsProperty == null || exprIndex < 0 || exprIndex >= _expressionsProperty.arraySize) return null;
+            return _expressionsProperty.GetArrayElementAtIndex(exprIndex)
+                .FindPropertyRelative(nameof(ExpressionSerializable.phonemeOverrides));
         }
 
-        private VisualElement BuildExpressionOverlayRow(
-            SerializedProperty overlaysProp,
-            int exprIndex,
-            string slot)
+        private void RebuildPhonemeOverrideRows(VisualElement rows, int exprIndex)
         {
-            int bindingIndex = FindOverlayBindingIndex(overlaysProp, slot);
-            SerializedProperty bindingProp = bindingIndex >= 0
-                ? overlaysProp.GetArrayElementAtIndex(bindingIndex)
-                : null;
-            var state = ReadExpressionOverlayBindingState(exprIndex, slot, bindingProp);
-            bool declared = IsDeclaredSlot(slot);
+            rows.Clear();
+            var listProp = GetPhonemeOverridesProperty(exprIndex);
+            if (listProp == null)
+            {
+                rows.Add(MakeHelpBox("phonemeOverrides の保存先が見つかりません。", HelpBoxMessageType.Warning));
+                return;
+            }
 
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Column;
-            row.style.marginTop = 4;
-            row.style.marginBottom = 4;
-            row.style.paddingLeft = 6;
+            if (listProp.arraySize == 0)
+            {
+                var empty = new Label("差し替えはありません。");
+                empty.style.unityFontStyleAndWeight = FontStyle.Italic;
+                rows.Add(empty);
+                return;
+            }
 
-            var line = new VisualElement();
+            var candidates = CollectSuppressionCandidates(exprIndex);
+            for (int i = 0; i < listProp.arraySize; i++)
+            {
+                rows.Add(BuildPhonemeOverrideRow(rows, exprIndex, i, listProp.GetArrayElementAtIndex(i), candidates));
+            }
+        }
+
+        private VisualElement BuildPhonemeOverrideRow(
+            VisualElement rows,
+            int exprIndex,
+            int entryIndex,
+            SerializedProperty entryProp,
+            List<(string id, string label)> candidates)
+        {
+            var line = new VisualElement { name = ExpressionPhonemeOverrideRowName };
             line.style.flexDirection = FlexDirection.Row;
             line.style.alignItems = Align.Center;
 
-            var slotLabel = new Label(string.IsNullOrEmpty(slot) ? "(未設定 slot)" : slot);
-            slotLabel.style.minWidth = 120;
-            slotLabel.style.whiteSpace = WhiteSpace.Normal;
-            line.Add(slotLabel);
+            string phoneme = ReadStringProperty(entryProp, nameof(PhonemeOverrideSerializable.phoneme));
+            string targetId = ReadStringProperty(entryProp, nameof(PhonemeOverrideSerializable.expressionId));
 
-            var stateDropdown = new OverlayStateDropdownField
+            var phonemeField = new TextField
             {
-                name = ExpressionOverlayStateDropdownName,
-                choices = new List<string>(OverlayStateChoices),
+                name = ExpressionPhonemeOverridePhonemeFieldName,
+                tooltip = "音素 id（uLipSync の Profile で付けた名前。例: A / I / U / E / O）",
             };
-            stateDropdown.SetValueWithoutNotify(ToOverlayStateChoice(state));
-            stateDropdown.style.minWidth = 110;
-            stateDropdown.style.flexShrink = 0;
-            line.Add(stateDropdown);
-
-            // AnimationClip スロットは内部ラベルを持たせず、状態 dropdown のすぐ脇に表示する
-            // （ラベル込みで flexGrow すると欄が右端まで寄って見つけづらい）。
-            var clipField = new OverlayAnimationClipObjectField(null)
+            phonemeField.style.width = 60;
+            phonemeField.style.flexShrink = 0;
+            phonemeField.SetValueWithoutNotify(phoneme);
+            phonemeField.RegisterValueChangedCallback(evt =>
             {
-                name = ExpressionOverlayAnimationClipFieldName,
-                objectType = typeof(AnimationClip),
-                allowSceneObjects = false,
-                tooltip = "Override 時に適用する AnimationClip",
+                WritePhonemeOverrideField(exprIndex, entryIndex, nameof(PhonemeOverrideSerializable.phoneme), evt.newValue);
+            });
+            line.Add(phonemeField);
+
+            var arrow = new Label("→");
+            arrow.style.marginLeft = 4;
+            arrow.style.marginRight = 4;
+            line.Add(arrow);
+
+            var labels = new List<string>(candidates.Count + 1);
+            int selected = -1;
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                labels.Add(MakeUniqueChoiceLabel(labels, candidates[c].label, candidates[c].id));
+                if (string.Equals(candidates[c].id, targetId, StringComparison.Ordinal)) selected = c;
+            }
+
+            string missingLabel = null;
+            if (selected < 0 && !string.IsNullOrEmpty(targetId))
+            {
+                missingLabel = $"{targetId} (見つかりません)";
+                labels.Add(missingLabel);
+            }
+
+            var targetDropdown = new DropdownField(labels, -1)
+            {
+                name = ExpressionPhonemeOverrideExpressionDropdownName,
+                tooltip = "差し替え先の口形を持つ表情",
             };
-            clipField.style.flexGrow = 1f;
-            clipField.style.marginLeft = 4;
-            clipField.style.display = state == OverlaySlotBindingState.Override
-                ? DisplayStyle.Flex
-                : DisplayStyle.None;
-            if (bindingProp != null)
+            targetDropdown.style.flexGrow = 1f;
+            targetDropdown.style.flexShrink = 1f;
+            targetDropdown.SetValueWithoutNotify(selected >= 0 ? labels[selected] : (missingLabel ?? "(未選択)"));
+            targetDropdown.RegisterValueChangedCallback(evt =>
             {
-                var clipProp = bindingProp.FindPropertyRelative("animationClip");
-                if (clipProp != null)
-                {
-                    clipField.SetValueWithoutNotify(clipProp.objectReferenceValue);
-                }
-            }
-            line.Add(clipField);
+                int index = labels.IndexOf(evt.newValue);
+                if (index < 0 || index >= candidates.Count) return;
+                WritePhonemeOverrideField(exprIndex, entryIndex, nameof(PhonemeOverrideSerializable.expressionId), candidates[index].id);
+            });
+            line.Add(targetDropdown);
 
-            stateDropdown.OnValueAssigned = value =>
+            var removeButton = new Button(() =>
             {
-                var newState = FromOverlayStateChoice(value);
-                ApplyExpressionOverlayState(exprIndex, slot, newState, clipField);
-                clipField.style.display = newState == OverlaySlotBindingState.Override
-                    ? DisplayStyle.Flex
-                    : DisplayStyle.None;
+                serializedObject.Update();
+                var listProp = GetPhonemeOverridesProperty(exprIndex);
+                if (listProp == null || entryIndex < 0 || entryIndex >= listProp.arraySize) return;
+                int undoGroup = BeginUndoGroup("Remove Phoneme Override");
+                listProp.DeleteArrayElementAtIndex(entryIndex);
+                ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
+                RebuildPhonemeOverrideRows(rows, exprIndex);
+            })
+            {
+                name = ExpressionPhonemeOverrideRemoveButtonName,
+                text = "×",
+                tooltip = "この差し替えを削除",
             };
-            clipField.OnValueAssigned = clip => ApplyExpressionOverlayClip(exprIndex, slot, clip);
-
-            row.Add(line);
-
-            if (!declared)
-            {
-                var help = MakeHelpBox(
-                    $"未宣言 slot '{slot}' を参照しています。Slots 宣言に追加するか、この overlay を削除してください。",
-                    HelpBoxMessageType.Warning);
-                help.name = ExpressionOverlayUndeclaredSlotHelpName;
-                row.Add(help);
-            }
-
-            return row;
+            removeButton.style.flexShrink = 0;
+            line.Add(removeButton);
+            return line;
         }
 
-        private OverlaySlotBindingState ReadExpressionOverlayBindingState(
-            int exprIndex,
-            string slot,
-            SerializedProperty bindingProp)
-        {
-            var binding = GetExpressionOverlayBinding(exprIndex, slot);
-            if (binding != null)
-            {
-                return binding.GetState();
-            }
-
-            return ReadOverlayBindingState(bindingProp);
-        }
-
-        private List<string> CollectOverlaySlotsForExpression(SerializedProperty overlaysProp)
-        {
-            var slots = new List<string>(_slotNameChoices.Count + (overlaysProp != null ? overlaysProp.arraySize : 0));
-            for (int i = 0; i < _slotNameChoices.Count; i++)
-            {
-                if (!slots.Contains(_slotNameChoices[i])) slots.Add(_slotNameChoices[i]);
-            }
-
-            if (overlaysProp == null) return slots;
-
-            for (int i = 0; i < overlaysProp.arraySize; i++)
-            {
-                var bindingProp = overlaysProp.GetArrayElementAtIndex(i);
-                var slotProp = bindingProp.FindPropertyRelative("slot");
-                var slot = slotProp != null ? slotProp.stringValue ?? string.Empty : string.Empty;
-                if (!slots.Contains(slot)) slots.Add(slot);
-            }
-
-            return slots;
-        }
-
-        private static OverlaySlotBindingState ReadOverlayBindingState(SerializedProperty bindingProp)
-        {
-            if (bindingProp == null) return OverlaySlotBindingState.DefaultFallback;
-
-            var suppressProp = bindingProp.FindPropertyRelative("suppress");
-            if (suppressProp != null && suppressProp.boolValue)
-            {
-                return OverlaySlotBindingState.Suppress;
-            }
-
-            var clipProp = bindingProp.FindPropertyRelative("animationClip");
-            if (clipProp != null && clipProp.objectReferenceValue != null)
-            {
-                return OverlaySlotBindingState.Override;
-            }
-
-            return OverlaySlotBindingState.DefaultFallback;
-        }
-
-        /// <summary>Overlay 状態 dropdown の choices（表示順固定）。</summary>
-        private static readonly string[] OverlayStateChoices = { "Default", "Suppress", "Override" };
-
-        private static string ToOverlayStateChoice(OverlaySlotBindingState state)
-        {
-            switch (state)
-            {
-                case OverlaySlotBindingState.Suppress:
-                    return "Suppress";
-                case OverlaySlotBindingState.Override:
-                    return "Override";
-                default:
-                    return "Default";
-            }
-        }
-
-        private static OverlaySlotBindingState FromOverlayStateChoice(string choice)
-        {
-            switch (choice)
-            {
-                case "Suppress":
-                    return OverlaySlotBindingState.Suppress;
-                case "Override":
-                    return OverlaySlotBindingState.Override;
-                default:
-                    return OverlaySlotBindingState.DefaultFallback;
-            }
-        }
-
-        private void ApplyExpressionOverlayState(
-            int exprIndex,
-            string slot,
-            OverlaySlotBindingState state,
-            ObjectField clipField)
-        {
-            // 実機 Inspector では bind 更新サイクルとの衝突（Assertion failed）を避けるため
-            // 次ティックへ遅延実行する。テスト等の Panel 未 attach 環境では同期実行される。
-            RunOverlayEditDeferredOrImmediate(
-                () => ApplyExpressionOverlayStateCore(exprIndex, slot, state, clipField));
-        }
-
-        /// <summary>
-        /// Expression overlay の状態（Suppress / Override / DefaultFallback）を SerializedProperty 経由で確定する。
-        /// </summary>
-        /// <remarks>
-        /// SerializedProperty 経由で編集し ApplyModifiedProperties() で確定する。
-        /// managed モデルを直接書き換えて serializedObject.Update() のみで終えると、
-        /// bound な ListView / ObjectField が保持する SerializedObject の内部キャッシュが
-        /// 巻き戻り前の値（例: suppress=0）のまま残り、Domain Reload 直前の最終
-        /// ApplyModifiedProperties で managed の新値を古い値で上書きしてしまう
-        /// （Suppress 設定が Play 突入で .asset 上 1→0 に戻る不具合の根因）。
-        /// 遅延実行されうるため exprIndex / slot は本メソッド内で再検証する。
-        /// </remarks>
-        private void ApplyExpressionOverlayStateCore(
-            int exprIndex,
-            string slot,
-            OverlaySlotBindingState state,
-            ObjectField clipField)
+        private void WritePhonemeOverrideField(int exprIndex, int entryIndex, string fieldName, string value)
         {
             serializedObject.Update();
-            var bindingProp = GetOrCreateExpressionOverlayBindingProperty(exprIndex, slot);
-            if (bindingProp == null) return;
-
-            int undoGroup = BeginUndoGroup("Change Expression Overlay State");
-
-            var suppressProp = bindingProp.FindPropertyRelative("suppress");
-            var clipProp = bindingProp.FindPropertyRelative("animationClip");
-            var snapshotProp = bindingProp.FindPropertyRelative("cachedSnapshot");
-
-            switch (state)
-            {
-                case OverlaySlotBindingState.Suppress:
-                    if (suppressProp != null) suppressProp.boolValue = true;
-                    if (clipProp != null) clipProp.objectReferenceValue = null;
-                    ClearOverlaySnapshotProperty(snapshotProp);
-                    if (clipField != null) clipField.SetValueWithoutNotify(null);
-                    break;
-                case OverlaySlotBindingState.Override:
-                    if (suppressProp != null) suppressProp.boolValue = false;
-                    break;
-                default:
-                    if (suppressProp != null) suppressProp.boolValue = false;
-                    if (clipProp != null) clipProp.objectReferenceValue = null;
-                    ClearOverlaySnapshotProperty(snapshotProp);
-                    if (clipField != null) clipField.SetValueWithoutNotify(null);
-                    break;
-            }
-
-            ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
+            var listProp = GetPhonemeOverridesProperty(exprIndex);
+            if (listProp == null || entryIndex < 0 || entryIndex >= listProp.arraySize) return;
+            var p = listProp.GetArrayElementAtIndex(entryIndex).FindPropertyRelative(fieldName);
+            if (p == null) return;
+            p.stringValue = value ?? string.Empty;
+            serializedObject.ApplyModifiedProperties();
         }
 
-        private void ApplyExpressionOverlayClip(int exprIndex, string slot, AnimationClip clip)
+        private static string MakeUniqueChoiceLabel(List<string> existing, string label, string id)
         {
-            // 実機 Inspector では bind 更新サイクルとの衝突（Assertion failed）を避けるため
-            // 次ティックへ遅延実行する。テスト等の Panel 未 attach 環境では同期実行される。
-            RunOverlayEditDeferredOrImmediate(
-                () => ApplyExpressionOverlayClipCore(exprIndex, slot, clip));
-        }
-
-        /// <summary>
-        /// Expression overlay の AnimationClip を SerializedProperty 経由で確定する
-        /// （managed 直書き + Update のみによる巻き戻り回避。ApplyExpressionOverlayStateCore のコメント参照）。
-        /// 遅延実行されうるため exprIndex / slot は本メソッド内で再検証する。
-        /// </summary>
-        private void ApplyExpressionOverlayClipCore(int exprIndex, string slot, AnimationClip clip)
-        {
-            serializedObject.Update();
-            var bindingProp = GetOrCreateExpressionOverlayBindingProperty(exprIndex, slot);
-            if (bindingProp == null) return;
-
-            int undoGroup = BeginUndoGroup("Change Expression Overlay Clip");
-
-            var suppressProp = bindingProp.FindPropertyRelative("suppress");
-            var clipProp = bindingProp.FindPropertyRelative("animationClip");
-            var snapshotProp = bindingProp.FindPropertyRelative("cachedSnapshot");
-
-            if (suppressProp != null) suppressProp.boolValue = false;
-            if (clipProp != null) clipProp.objectReferenceValue = clip;
-            BakeOverlaySnapshotProperty(snapshotProp, slot, clip);
-
-            ApplyModifiedPropertiesAndCollapseUndo(undoGroup);
-        }
-
-        /// <summary>
-        /// overlay snapshot SerializedProperty を空（blendShapes/bones/rendererPaths を 0 件）にする。
-        /// </summary>
-        private static void ClearOverlaySnapshotProperty(SerializedProperty snapshotProp)
-        {
-            if (snapshotProp == null) return;
-
-            var blendShapesProp = snapshotProp.FindPropertyRelative("blendShapes");
-            if (blendShapesProp != null && blendShapesProp.isArray) blendShapesProp.ClearArray();
-
-            var bonesProp = snapshotProp.FindPropertyRelative("bones");
-            if (bonesProp != null && bonesProp.isArray) bonesProp.ClearArray();
-
-            var rendererPathsProp = snapshotProp.FindPropertyRelative("rendererPaths");
-            if (rendererPathsProp != null && rendererPathsProp.isArray) rendererPathsProp.ClearArray();
-        }
-
-        /// <summary>
-        /// 指定 expression / slot の overlay binding を表す SerializedProperty を取得する。
-        /// 存在しない場合は overlays 配列へ新規要素を <c>InsertArrayElementAtIndex</c> で追加し
-        /// slot を設定してから返す（配列構造変更も SerializedObject 経由で確定する）。
-        /// 戻り値の編集後は呼び出し側で <c>ApplyModifiedProperties()</c> を必ず実行すること。
-        /// </summary>
-        private SerializedProperty GetOrCreateExpressionOverlayBindingProperty(int exprIndex, string slot)
-        {
-            if (_expressionsProperty == null) return null;
-            if (exprIndex < 0 || exprIndex >= _expressionsProperty.arraySize) return null;
-
-            var entryProp = _expressionsProperty.GetArrayElementAtIndex(exprIndex);
-            var overlaysProp = entryProp.FindPropertyRelative("overlays");
-            if (overlaysProp == null || !overlaysProp.isArray) return null;
-
-            int existingIndex = FindOverlayBindingIndex(overlaysProp, slot);
-            if (existingIndex >= 0)
-            {
-                return overlaysProp.GetArrayElementAtIndex(existingIndex);
-            }
-
-            int newIndex = overlaysProp.arraySize;
-            overlaysProp.InsertArrayElementAtIndex(newIndex);
-            var newBindingProp = overlaysProp.GetArrayElementAtIndex(newIndex);
-
-            // InsertArrayElementAtIndex は直前要素を複製するため、各フィールドを明示的に初期化する。
-            var slotProp = newBindingProp.FindPropertyRelative("slot");
-            if (slotProp != null) slotProp.stringValue = slot;
-            var suppressProp = newBindingProp.FindPropertyRelative("suppress");
-            if (suppressProp != null) suppressProp.boolValue = false;
-            var clipProp = newBindingProp.FindPropertyRelative("animationClip");
-            if (clipProp != null) clipProp.objectReferenceValue = null;
-            ClearOverlaySnapshotProperty(newBindingProp.FindPropertyRelative("cachedSnapshot"));
-
-            return newBindingProp;
-        }
-
-        private OverlaySlotBindingSerializable GetExpressionOverlayBinding(int exprIndex, string slot)
-        {
-            var profileSO = target as FacialCharacterProfileSO;
-            if (profileSO == null || profileSO.Expressions == null) return null;
-            if (exprIndex < 0 || exprIndex >= profileSO.Expressions.Count) return null;
-
-            var expression = profileSO.Expressions[exprIndex];
-            if (expression == null || expression.overlays == null) return null;
-
-            for (int i = 0; i < expression.overlays.Count; i++)
-            {
-                var binding = expression.overlays[i];
-                if (binding != null && string.Equals(binding.slot, slot, StringComparison.Ordinal))
-                {
-                    return binding;
-                }
-            }
-
-            return null;
+            // '/' は DropdownField のメニュー階層区切りになるので見た目の近い文字に置き換え、同名は id で区別する。
+            string safe = (label ?? string.Empty).Replace('/', '∕');
+            return existing.Contains(safe) ? $"{safe} ({id})" : safe;
         }
 
         private void BuildAnimationClipFields(VisualElement row, VisualElement fieldContainer, VisualElement summaryContainer, int exprIndex)
@@ -3477,23 +2762,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             }
         }
 
-        protected void RefreshSlotNameChoices()
-        {
-            _slotNameChoices.Clear();
-            if (_slotsProperty == null) return;
-
-            serializedObject.Update();
-            for (int i = 0; i < _slotsProperty.arraySize; i++)
-            {
-                var elem = _slotsProperty.GetArrayElementAtIndex(i);
-                var name = elem != null ? elem.stringValue : null;
-                if (!string.IsNullOrEmpty(name) && !_slotNameChoices.Contains(name))
-                {
-                    _slotNameChoices.Add(name);
-                }
-            }
-        }
-
         private List<string> BuildLayerDropdownChoices(string currentValue)
         {
             var choices = new List<string>(_layerNameChoices.Count + 1);
@@ -3550,121 +2818,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             dropdown.choices = choices;
             dropdown.SetValueWithoutNotify(currentValue ?? string.Empty);
             dropdown.SetEnabled(choices.Count > 0);
-        }
-
-        private void OnSlotsPropertyChanged()
-        {
-            RefreshSlotNameChoices();
-            RefreshAllSlotDropdownChoices();
-        }
-
-        private void RegisterSlotDropdown(DropdownField dropdown, string currentValue)
-        {
-            if (dropdown == null) return;
-            ApplySlotDropdownChoices(dropdown, currentValue);
-            if (!_slotDropdowns.Contains(dropdown))
-            {
-                _slotDropdowns.Add(dropdown);
-            }
-        }
-
-        private void RefreshAllSlotDropdownChoices()
-        {
-            for (int i = _slotDropdowns.Count - 1; i >= 0; i--)
-            {
-                var dropdown = _slotDropdowns[i];
-                if (dropdown == null || dropdown.parent == null)
-                {
-                    _slotDropdowns.RemoveAt(i);
-                    continue;
-                }
-
-                ApplySlotDropdownChoices(dropdown, dropdown.value);
-            }
-        }
-
-        private void ApplySlotDropdownChoices(DropdownField dropdown, string currentValue)
-        {
-            var choices = BuildSlotDropdownChoices(currentValue);
-            dropdown.choices = choices;
-
-            string value = currentValue ?? string.Empty;
-            if (choices.Count > 0 && !choices.Contains(value))
-            {
-                value = choices[0];
-            }
-            dropdown.SetValueWithoutNotify(value);
-            dropdown.SetEnabled(choices.Count > 0);
-        }
-
-        private List<string> BuildSlotDropdownChoices(string currentValue)
-        {
-            var choices = new List<string>(_slotNameChoices.Count + 1);
-            for (int i = 0; i < _slotNameChoices.Count; i++)
-            {
-                if (!choices.Contains(_slotNameChoices[i]))
-                {
-                    choices.Add(_slotNameChoices[i]);
-                }
-            }
-
-            if (!string.IsNullOrEmpty(currentValue) && !choices.Contains(currentValue))
-            {
-                choices.Add(currentValue);
-            }
-
-            return choices;
-        }
-
-        private string GenerateUniqueSlotName()
-        {
-            const string baseName = "slot";
-            if (!_slotNameChoices.Contains(baseName))
-            {
-                return baseName;
-            }
-
-            for (int i = 2; i < 1000; i++)
-            {
-                string candidate = baseName + i;
-                if (!_slotNameChoices.Contains(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            return Guid.NewGuid().ToString("N");
-        }
-
-        private bool IsDeclaredSlot(string slot)
-        {
-            if (string.IsNullOrEmpty(slot)) return false;
-            for (int i = 0; i < _slotNameChoices.Count; i++)
-            {
-                if (string.Equals(_slotNameChoices[i], slot, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private static int FindOverlayBindingIndex(SerializedProperty overlaysProp, string slot)
-        {
-            if (overlaysProp == null || !overlaysProp.isArray) return -1;
-
-            for (int i = 0; i < overlaysProp.arraySize; i++)
-            {
-                var binding = overlaysProp.GetArrayElementAtIndex(i);
-                var slotProp = binding.FindPropertyRelative("slot");
-                var candidate = slotProp != null ? slotProp.stringValue ?? string.Empty : string.Empty;
-                if (string.Equals(candidate, slot ?? string.Empty, StringComparison.Ordinal))
-                {
-                    return i;
-                }
-            }
-
-            return -1;
         }
 
         protected List<string> CollectExpressionIds()
@@ -3798,45 +2951,6 @@ namespace Hidano.FacialControl.Editor.Inspector
         // ====================================================================
         // AnimationClip 表示用 ObjectField
         // ====================================================================
-
-        private sealed class OverlayStateDropdownField : DropdownField
-        {
-            public Action<string> OnValueAssigned;
-
-            public override string value
-            {
-                get => base.value;
-                set
-                {
-                    base.value = value;
-                    OnValueAssigned?.Invoke(value);
-                }
-            }
-        }
-
-        private sealed class OverlayAnimationClipObjectField : ObjectField
-        {
-            public Action<AnimationClip> OnValueAssigned;
-
-            public OverlayAnimationClipObjectField(string label)
-                : base(label)
-            {
-            }
-
-            public override UnityEngine.Object value
-            {
-                get => base.value;
-                set
-                {
-                    var previous = base.value;
-                    base.value = value;
-                    if (!ReferenceEquals(previous, value))
-                    {
-                        OnValueAssigned?.Invoke(value as AnimationClip);
-                    }
-                }
-            }
-        }
 
         private sealed class ExpressionLayerDropdownField : DropdownField
         {

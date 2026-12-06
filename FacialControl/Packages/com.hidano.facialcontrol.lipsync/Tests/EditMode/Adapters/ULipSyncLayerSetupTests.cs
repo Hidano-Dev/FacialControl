@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.LipSync.Adapters;
+using Hidano.FacialControl.LipSync.Adapters.PhonemeEntries;
 using NUnit.Framework;
 
 using Hidano.FacialControl.Testing;
@@ -47,7 +48,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
         {
             var layers = new[]
             {
-                Layer("overlay", 3, "overlay:a", "lipsync:a"),
+                Layer("mixed", 3, "keyboard-expr", "lipsync:a"),
                 Layer("lipsync", 2, "lipsync:a"),
             };
 
@@ -60,12 +61,12 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
         [Test]
         public void CollectWarnings_ULipSyncOnlyInMixedLayer_WarnsLayerWeightIsNotWritten()
         {
-            var layers = new[] { Layer("overlay", 3, "overlay:a", "lipsync:a") };
+            var layers = new[] { Layer("mixed", 3, "keyboard-expr", "lipsync:a") };
 
             List<string> warnings = ULipSyncLayerSetup.CollectWarnings(layers, BindingSlug, null);
 
             Assert.That(warnings.Count, Is.EqualTo(1));
-            Assert.That(warnings[0], Does.Contain("'overlay'"));
+            Assert.That(warnings[0], Does.Contain("'mixed'"));
             Assert.That(warnings[0], Does.Contain("weight"));
         }
 
@@ -113,7 +114,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
             List<string> warnings = ULipSyncLayerSetup.CollectWarnings(layers, BindingSlug, new[] { CaptureSlug });
 
             Assert.That(warnings.Count, Is.EqualTo(1));
-            Assert.That(warnings[0], Does.Contain("lipsync:a"));
+            Assert.That(warnings[0], Does.Contain("lipsync:"));
         }
 
         [Test]
@@ -188,6 +189,31 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Adapters
             ULipSyncLayerSetup.Layer[] resolved = ULipSyncLayerSetup.AddTargetLayerInputs(layers, bindings);
 
             Assert.That(resolved[1].InputSourceIds, Does.Contain("osc"));
+            Assert.That(ULipSyncLayerSetup.FindGateLayerNames(resolved, BindingSlug), Is.EqualTo(new[] { "lipsync" }));
+        }
+
+        [Test]
+        public void AddTargetLayerInputs_ULipSyncBindingWithUndeclaredLayer_AddsPhonemeSourcesAndMakesItGateLayer()
+        {
+            var layers = new[]
+            {
+                Layer("capture", 1, CaptureSlug),
+                Layer("lipsync", 2),
+            };
+            var binding = new ULipSyncAdapterBinding();
+            binding.Configure(
+                null,
+                new PhonemeEntryBase[]
+                {
+                    new ExpressionPhonemeEntry { PhonemeId = "A", MaxWeight = 100f },
+                    new ExpressionPhonemeEntry { PhonemeId = "I", MaxWeight = 100f },
+                });
+
+            ULipSyncLayerSetup.Layer[] resolved =
+                ULipSyncLayerSetup.AddTargetLayerInputs(layers, new AdapterBindingBase[] { binding });
+
+            Assert.That(resolved[1].InputSourceIds, Is.EquivalentTo(new[] { "lipsync:a", "lipsync:i" }),
+                "音素ソースはレイヤーで宣言しなくても binding の対象レイヤーへ補われる。");
             Assert.That(ULipSyncLayerSetup.FindGateLayerNames(resolved, BindingSlug), Is.EqualTo(new[] { "lipsync" }));
         }
 

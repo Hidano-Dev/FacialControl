@@ -60,7 +60,7 @@ Analog の乗っ取りが消費者に届くのは、registry の差し替えを�
 
 - `TimelineBakeService.Bake(timeline, profileAsset, sampleRate = 60)` が TimelineAsset のサブアセット `FacialTimelineBake`（Hierarchy 非表示）を生成 / 更新し、`BakeReferenceWriter` が root と子の全 Facial トラックに同じ Bake 参照を書く。Receiver の BakeAsset 欄は上書き用で、通常は空のままでよい
 - Profile は Runtime と同じ読込経路（StreamingAssets の profile.json 優先、無ければ SO）で解決する（`TimelineProfileSource`）
-- ハッシュは `FacialTimelineHashCalculator`（FNV-1a 64bit）。Profile 内容ハッシュ（SchemaVersion / Layers / LayerInputSources / Expressions（id 順）/ Slots / DefaultOverlays / BaseExpression / GazeChannels）を Bake の `ProfileContentHashHex` に保存し、Source ハッシュ（seed `facial-timeline-hash/v2`）は Timeline 構造 + Profile 内容ハッシュ + sampleRate から算出する
+- ハッシュは `FacialTimelineHashCalculator`（FNV-1a 64bit）。Profile 内容ハッシュ（SchemaVersion / Layers / LayerInputSources / Expressions（id 順。抑止リストと、あれば音素ごとの口形の差し替えを含む）/ BaseExpression / GazeChannels）を Bake の `ProfileContentHashHex` に保存し、Source ハッシュ（seed `facial-timeline-hash/v2`）は Timeline 構造 + Profile 内容ハッシュ + sampleRate から算出する
 - `TimelineBakeService.IsStale` は `BakeStaleReason`（`None` / `ProfileChanged` / `TimelineChanged`）を返す
 - Editor のイベント購読は `TimelineEditorServices`（`[InitializeOnLoad]`）が一元管理し、変更検知を `TimelineEditorServices.ChangeWatcher`（`TimelineEditChangeWatcher`）に流す。Clip / Track 編集・Undo / Redo・ObjectChange・Profile の JSON 書き出しを 0.3 秒デバウンスで合流させ、再ベイクを 1 回だけ実行する。未保存の TimelineAsset はスキップする
 - Play 突入直前（ExitingEditMode）は Watcher の保留分を即時実行した後、シーン上の (Timeline, Profile SO) ごとに Profile の JSON 書き出し（AutoExport の冪等入口 `ExportIfEnabled`）→ Profile 解決 → 鮮度照合 → 必要なら再ベイク、を直列に行う

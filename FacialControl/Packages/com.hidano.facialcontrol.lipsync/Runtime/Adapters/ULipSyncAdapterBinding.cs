@@ -16,30 +16,19 @@ namespace Hidano.FacialControl.LipSync.Adapters
     public sealed class ULipSyncAdapterBinding
         : AdapterBindingBase,
             IAdapterBindingInitialDefaults,
-            IAdapterBindingDefaultLayer,
-            IAdapterBindingDefaultLayerInputs
+            IAdapterBindingTargetLayerInputs
     {
         private static readonly string[] DefaultPhonemeIds = { "A", "I", "U", "E", "O" };
 
-        // 音素ソースは binding の slug で <slug>:<a/i/u/e/o> として登録する（HID-536。既定 slug なら lipsync:a）。
-        // slug を変えたらレイヤーのソース宣言も合わせて選び直す。
-
-        /// <summary>既定の slug。音素ソースは <c>lipsync:a</c> 〜 <c>lipsync:o</c> になる。</summary>
+        /// <summary>既定の slug。音素 A のソースは <c>lipsync:a</c> になる。</summary>
         public const string DefaultSlug = "lipsync";
-        private const string DefaultLayerNameValue = "lipsync";
-        private const string OverlayLayerNameValue = "overlay";
 
-        /// <inheritdoc />
-        public string DefaultLayerName => DefaultLayerNameValue;
+        /// <summary>音素ソースを足す既定のレイヤー名。</summary>
+        public const string DefaultTargetLayer = "lipsync";
 
-        /// <inheritdoc />
-        public string DefaultLayerInputSourceId => string.IsNullOrEmpty(Slug) ? DefaultSlug : Slug;
-
-        /// <inheritdoc />
-        /// <remarks>
-        /// AIUEO の各音素ウェイトは独立に加算されるため、レイヤー内では Blend (加算 + clamp) が自然。
-        /// </remarks>
-        public ExclusionMode DefaultLayerExclusionMode => ExclusionMode.Blend;
+        /// <summary>slot 方式（HID-533 以前）からの移行ガイド。</summary>
+        public const string MigrationGuidePath =
+            "Packages/com.hidano.facialcontrol.lipsync/Documentation~/migration-slots-to-expressions.md";
         private const string DefaultProfileResourcePath =
             "FacialControl/LipSync/Default uLipSync Profile";
 
@@ -49,8 +38,9 @@ namespace Hidano.FacialControl.LipSync.Adapters
         [SerializeReference]
         private List<PhonemeEntryBase> _phonemeEntries = new List<PhonemeEntryBase>();
 
+        // 音素ソース（<slug>:<音素 id の小文字>）を起動時に自動で足すレイヤー（HID-533）。空なら先頭レイヤー。
         [SerializeField]
-        private string _targetMeshHint;
+        private string _targetLayer = DefaultTargetLayer;
 
         [SerializeField]
         private float _maxWeightScale = 1f;
@@ -135,7 +125,13 @@ namespace Hidano.FacialControl.LipSync.Adapters
         private ULipSyncProvider _provider;
 
         [NonSerialized]
-        private List<string> _registeredPhonemeSlots;
+        private List<string> _registeredPhonemeSubIds;
+
+        [NonSerialized]
+        private List<TargetLayerInput> _registeredTargetLayerInputs;
+
+        [NonSerialized]
+        private Dictionary<string, string> _defaultExpressionIds;
 
         [NonSerialized]
         private GameObject _hostGameObject;
@@ -249,21 +245,54 @@ namespace Hidano.FacialControl.LipSync.Adapters
             _voiceGateSettingsVersion = CurrentVoiceGateSettingsVersion;
         }
 
-        /// <inheritdoc />
-        public IEnumerable<string> GetDefaultLayerInputSources(string layerName)
+        /// <summary>
+        /// 音素ソースを起動時に自動で足すレイヤー名。空なら先頭レイヤー。変更は次回の起動から反映する。
+        /// </summary>
+        public string TargetLayer
         {
-            if (!string.Equals(layerName, OverlayLayerNameValue, StringComparison.Ordinal))
-            {
-                yield break;
-            }
-
-            for (int i = 0; i < PhonemeOverlaySlots.ReservedNames.Length; i++)
-            {
-                string slot = GetReservedPhonemeSlot(i);
-                yield return LipSyncPhonemeOverlayInputSource.ComposeId(DefaultLayerInputSourceId, slot);
-            }
+            get => _targetLayer ?? string.Empty;
+            set => _targetLayer = value ?? string.Empty;
         }
 
+        /// <inheritdoc />
+        /// <remarks>
+        /// 音素エントリごとに <c>&lt;slug&gt;:&lt;音素 id の小文字&gt;</c> を <see cref="TargetLayer"/> へ足す。
+        /// <paramref name="configured"/> が false なら、起動時に実際に登録した音素だけを返す。
+        /// </remarks>
+        public IReadOnlyList<TargetLayerInput> GetTargetLayerInputs(bool configured)
+        {
+            if (!configured)
+            {
+                return _registeredTargetLayerInputs != null
+                    ? _registeredTargetLayerInputs.ToArray()
+                    : Array.Empty<TargetLayerInput>();
+            }
+
+            var result = new List<TargetLayerInput>();
+            if (_phonemeEntries == null)
+            {
+                return result;
+            }
+
+            string slug = string.IsNullOrEmpty(Slug) ? DefaultSlug : Slug;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < _phonemeEntries.Count; i++)
+            {
+                string phonemeId = _phonemeEntries[i]?.PhonemeId;
+                if (string.IsNullOrEmpty(phonemeId))
+                {
+                    continue;
+                }
+
+                string id = LipSyncPhonemeOverlayInputSource.ComposeId(slug, phonemeId);
+                if (seen.Add(id) && InputSourceId.TryParse(id, out _))
+                {
+                    result.Add(new TargetLayerInput(TargetLayer, id));
+                }
+            }
+
+            return result;
+        }
         /// <summary>
         /// Inspector で binding を新規追加した直後に呼ばれ、
         /// AIUEO 5 音素分の <see cref="ExpressionPhonemeEntry"/> をプリセットする。
@@ -366,12 +395,10 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 return;
             }
 
-            if (HasReservedSlotRegistrationConflict(ctx, slug))
+            if (HasRegistrationConflict(ctx, slug))
             {
                 return;
             }
-
-            WarnIfLegacyLipSyncSourceAlsoRegistered(ctx, slug);
 
             DeviceResolution resolution = ResolveDevice(_runtimeDescriptor);
             if (resolution.Kind == DeviceKind.Unresolved)
@@ -427,7 +454,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 _provider.SetSuppressIndices(ResolveSuppressIndices(ctx.BlendShapeNames));
                 _inputSourceRegistry = ctx.InputSourceRegistry;
                 _registeredSlug = slug;
-                RegisterPhonemeOverlayInputSources(ctx, slug);
+                RegisterPhonemeInputSources(ctx, slug, snapshots);
 
                 InitializeVoiceGate(ctx);
 
@@ -567,7 +594,7 @@ namespace Hidano.FacialControl.LipSync.Adapters
             if (_gateLayerNames.Length == 0)
             {
                 Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] uLipSync のソース（{Slug}:a〜o）だけを "
+                    $"[ULipSyncAdapterBinding] uLipSync のソース（{Slug}:<音素>）だけを "
                     + "ソースに選んだレイヤーがありません（他のソースと同居するレイヤーの weight は書きません）。"
                     + $"発話ゲートはソースの有効 / 無効だけで制御します。Slug='{Slug}'");
             }
@@ -730,211 +757,64 @@ namespace Hidano.FacialControl.LipSync.Adapters
         {
             var snapshots = new List<PhonemeSnapshot>(_phonemeEntries.Count);
             Dictionary<string, int> nameToIndex = BuildNameToIndex(ctx.BlendShapeNames);
-            SkinnedMeshRenderer[] renderers =
-                ctx.HostGameObject.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-            SkinnedMeshRenderer targetRenderer = ResolveRenderer(ctx.HostGameObject, renderers);
-            SavedBlendShapeWeights[] savedWeights = HasAnimationClipEntries()
-                ? SaveBlendShapeWeights(renderers)
-                : null;
+            _defaultExpressionIds ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            _defaultExpressionIds.Clear();
 
-            try
+            for (int i = 0; i < _phonemeEntries.Count; i++)
             {
-                for (int i = 0; i < _phonemeEntries.Count; i++)
+                PhonemeEntryBase entry = _phonemeEntries[i];
+                if (entry == null)
                 {
-                    PhonemeEntryBase entry = _phonemeEntries[i];
-                    if (entry == null)
-                    {
-                        Debug.LogWarning($"[ULipSyncAdapterBinding] Phoneme entry at index {i} is null. Skipping.");
-                        continue;
-                    }
-
-                    if (string.IsNullOrEmpty(entry.PhonemeId))
-                    {
-                        Debug.LogWarning(
-                            $"[ULipSyncAdapterBinding] PhonemeId is empty at index {i}. Skipping.");
-                        continue;
-                    }
-
-                    float[] weights = new float[ctx.BlendShapeNames.Count];
-                    if (entry is BlendShapePhonemeEntry blendShapeEntry)
-                    {
-                        if (TryFillBlendShapeSnapshot(
-                                blendShapeEntry,
-                                targetRenderer,
-                                nameToIndex,
-                                weights))
-                        {
-                            snapshots.Add(new PhonemeSnapshot(entry.PhonemeId, weights));
-                        }
-
-                        continue;
-                    }
-
-                    if (entry is AnimationClipPhonemeEntry animationEntry)
-                    {
-                        if (TryFillAnimationClipSnapshot(
-                                animationEntry,
-                                renderers,
-                                savedWeights,
-                                ctx,
-                                nameToIndex,
-                                weights))
-                        {
-                            snapshots.Add(new PhonemeSnapshot(entry.PhonemeId, weights));
-                        }
-
-                        continue;
-                    }
-
-                    if (entry is ExpressionPhonemeEntry expressionEntry
-                        && TryFillExpressionSnapshot(
-                            expressionEntry,
-                            nameToIndex,
-                            ctx,
-                            weights))
-                    {
-                        snapshots.Add(new PhonemeSnapshot(entry.PhonemeId, weights));
-                    }
+                    // BlendShape / AnimationClip 型の音素エントリ（HID-533 で廃止）は型が見つからず null で復元される。
+                    Debug.LogWarning(
+                        $"[ULipSyncAdapterBinding] Phoneme entry at index {i} is null. Skipping. "
+                        + "BlendShape / AnimationClip 型の音素エントリは廃止されました。音素に Expression を割り当てるエントリへ置き換えてください: "
+                        + MigrationGuidePath);
+                    continue;
                 }
-            }
-            finally
-            {
-                RestoreBlendShapeWeights(savedWeights);
-            }
 
-            return snapshots.ToArray();
-        }
-
-        private bool TryFillBlendShapeSnapshot(
-            BlendShapePhonemeEntry entry,
-            SkinnedMeshRenderer targetRenderer,
-            IReadOnlyDictionary<string, int> nameToIndex,
-            float[] weights)
-        {
-            if (targetRenderer == null || targetRenderer.sharedMesh == null)
-            {
-                Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] BlendShape '{entry.BlendShapeName}' could not be resolved.");
-                return false;
-            }
-
-            int index = FindBlendShapeIndex(nameToIndex, entry.BlendShapeName);
-            int meshIndex = targetRenderer.sharedMesh.GetBlendShapeIndex(entry.BlendShapeName);
-            if (index < 0 || meshIndex < 0)
-            {
-                Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] BlendShape '{entry.BlendShapeName}' could not be resolved.");
-                return false;
-            }
-
-            weights[index] = NormalizeWeight(entry.MaxWeight);
-            return true;
-        }
-
-        private bool TryFillAnimationClipSnapshot(
-            AnimationClipPhonemeEntry entry,
-            SkinnedMeshRenderer[] renderers,
-            SavedBlendShapeWeights[] savedWeights,
-            in AdapterBuildContext ctx,
-            IReadOnlyDictionary<string, int> nameToIndex,
-            float[] weights)
-        {
-            if (entry.Clip == null)
-            {
-                Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] AnimationClip for phoneme '{entry.PhonemeId}' is null. Skipping.");
-                return false;
-            }
-
-            if (renderers == null || renderers.Length == 0)
-            {
-                Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] No SkinnedMeshRenderer was found for phoneme '{entry.PhonemeId}'.");
-                return false;
-            }
-
-            ClearBlendShapeWeights(savedWeights);
-            // AnimationClip の "終端" を採取することで、frame 0 (初期状態 = 口閉じ等) ではなく
-            // 表情完成時点の BlendShape weight をスナップショットに格納する。
-            // Clip.length が 0 の場合は frame 0 にフォールバックする。
-            float sampleTime = entry.Clip.length > 0f ? entry.Clip.length : 0f;
-            entry.Clip.SampleAnimation(ctx.HostGameObject, sampleTime);
-
-            float scale = NormalizeWeight(entry.MaxWeight);
-            bool anyNonZero = false;
-            for (int i = 0; i < ctx.BlendShapeNames.Count; i++)
-            {
-                string bsName = ctx.BlendShapeNames[i];
-                for (int r = 0; r < renderers.Length; r++)
+                if (string.IsNullOrEmpty(entry.PhonemeId))
                 {
-                    SkinnedMeshRenderer renderer = renderers[r];
-                    if (renderer == null || renderer.sharedMesh == null)
-                    {
-                        continue;
-                    }
-
-                    int meshIndex = renderer.sharedMesh.GetBlendShapeIndex(bsName);
-                    if (meshIndex >= 0)
-                    {
-                        float w = Mathf.Clamp01(
-                            (renderer.GetBlendShapeWeight(meshIndex) / 100f) * scale);
-                        weights[i] = w;
-                        if (w > 0f)
-                        {
-                            anyNonZero = true;
-                        }
-                        break;
-                    }
+                    Debug.LogWarning(
+                        $"[ULipSyncAdapterBinding] PhonemeId is empty at index {i}. Skipping.");
+                    continue;
                 }
-            }
 
-            if (!anyNonZero)
-            {
-                if (TryFindExpressionByPhonemeIdHeuristic(ctx, entry.PhonemeId, out Expression expression)
-                    && TryFillExpressionSnapshotByExpression(
+                if (!(entry is ExpressionPhonemeEntry expressionEntry)
+                    || !TryResolveEntryExpression(expressionEntry, ctx, out Expression expression))
+                {
+                    continue;
+                }
+
+                float[] weights = new float[ctx.BlendShapeNames.Count];
+                if (TryFillExpressionSnapshotByExpression(
                         entry.PhonemeId,
                         expression,
                         nameToIndex,
                         entry.MaxWeight,
                         weights))
                 {
-                    LogAnimationClipFallbackWarning(entry.PhonemeId, entry.Clip.name);
-                    return true;
+                    snapshots.Add(new PhonemeSnapshot(entry.PhonemeId, weights));
+                    _defaultExpressionIds[entry.PhonemeId] = expression.Id;
                 }
-
-                // sample 後に 1 つも BlendShape weight が立たないクリップは、リップシンク中に何も
-                // 出力しない (= ContributeMask が空のまま) ため、ユーザーが「リップシンクが動かない」
-                // と感じる元になる。Clip 自体に BlendShape カーブが無いか、HostGameObject の
-                // SkinnedMeshRenderer 構造と Clip 内の rendererPath が一致しない可能性が高い。
-                Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] AnimationClip '{entry.Clip.name}' (phoneme '{entry.PhonemeId}') の "
-                    + $"sample 結果が全 BlendShape で 0 でした (sampleTime={sampleTime}). "
-                    + "Clip が BlendShape カーブを持たない、または HostGameObject ('"
-                    + ctx.HostGameObject.name
-                    + "') の SkinnedMeshRenderer 構造と Clip の rendererPath が一致していない可能性があります。");
             }
 
-            return anyNonZero;
+            return snapshots.ToArray();
         }
-
-        private bool TryFillExpressionSnapshot(
+        private bool TryResolveEntryExpression(
             ExpressionPhonemeEntry entry,
-            IReadOnlyDictionary<string, int> nameToIndex,
             in AdapterBuildContext ctx,
-            float[] weights)
+            out Expression expression)
         {
+            expression = default;
             string expressionId = entry.ExpressionId;
             if (string.IsNullOrEmpty(expressionId))
             {
+                // 割り当てが無い AIUEO は、Id / Name が音素 id と一致する Expression を既定の口形にする。
                 if (IsDefaultPhonemeId(entry.PhonemeId)
-                    && TryFindExpressionByPhonemeIdHeuristic(ctx, entry.PhonemeId, out Expression autoLinkedExpression))
+                    && TryFindExpressionByPhonemeIdHeuristic(ctx, entry.PhonemeId, out expression))
                 {
-                    return TryFillExpressionSnapshotByExpression(
-                        entry.PhonemeId,
-                        autoLinkedExpression,
-                        nameToIndex,
-                        entry.MaxWeight,
-                        weights);
+                    return true;
                 }
 
                 LogExpressionResolutionWarning(
@@ -944,8 +824,8 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 return false;
             }
 
-            Expression? expression = ctx.Profile.FindExpressionById(expressionId);
-            if (!expression.HasValue)
+            Expression? found = ctx.Profile.FindExpressionById(expressionId);
+            if (!found.HasValue)
             {
                 LogExpressionResolutionWarning(
                     entry.PhonemeId,
@@ -954,14 +834,9 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 return false;
             }
 
-            return TryFillExpressionSnapshotByExpression(
-                entry.PhonemeId,
-                expression.Value,
-                nameToIndex,
-                entry.MaxWeight,
-                weights);
+            expression = found.Value;
+            return true;
         }
-
         private static bool IsDefaultPhonemeId(string phonemeId)
         {
             for (int i = 0; i < DefaultPhonemeIds.Length; i++)
@@ -1079,21 +954,6 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 + "The phoneme entry will be skipped; configure the Expression assignment in the Inspector.");
         }
 
-        private void LogAnimationClipFallbackWarning(string phonemeId, string clipName)
-        {
-            string normalizedPhonemeId = string.IsNullOrEmpty(phonemeId) ? "<empty>" : phonemeId;
-            if (!TryMarkWarningLogged($"clip-fallback:{normalizedPhonemeId}"))
-            {
-                return;
-            }
-
-            string normalizedClipName = string.IsNullOrEmpty(clipName) ? "<null>" : clipName;
-            Debug.LogWarning(
-                $"[ULipSyncAdapterBinding] AnimationClip '{normalizedClipName}' "
-                + $"for phoneme '{normalizedPhonemeId}' sampled all zero values; fallback 採用済み. "
-                + "Use ExpressionPhonemeEntry as a more reliable alternative.");
-        }
-
         private bool TryMarkWarningLogged(string key)
         {
             if (_loggedWarnings == null)
@@ -1113,150 +973,6 @@ namespace Hidano.FacialControl.LipSync.Adapters
             }
 
             _loggedWarnings.Clear();
-        }
-
-        private SkinnedMeshRenderer ResolveRenderer(
-            GameObject hostGameObject,
-            SkinnedMeshRenderer[] renderers)
-        {
-            if (renderers == null || renderers.Length == 0)
-            {
-                return null;
-            }
-
-            if (!string.IsNullOrEmpty(_targetMeshHint))
-            {
-                for (int i = 0; i < renderers.Length; i++)
-                {
-                    if (string.Equals(renderers[i].name, _targetMeshHint, StringComparison.Ordinal)
-                        || string.Equals(renderers[i].gameObject.name, _targetMeshHint, StringComparison.Ordinal)
-                        || string.Equals(GetRelativePath(hostGameObject.transform, renderers[i].transform),
-                            _targetMeshHint,
-                            StringComparison.Ordinal))
-                    {
-                        return renderers[i];
-                    }
-                }
-
-                Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] Target mesh hint '{_targetMeshHint}' was not resolved. " +
-                    "Using the first SkinnedMeshRenderer.");
-            }
-
-            return renderers[0];
-        }
-
-        private bool HasAnimationClipEntries()
-        {
-            for (int i = 0; i < _phonemeEntries.Count; i++)
-            {
-                if (_phonemeEntries[i] is AnimationClipPhonemeEntry)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static SavedBlendShapeWeights[] SaveBlendShapeWeights(SkinnedMeshRenderer[] renderers)
-        {
-            if (renderers == null || renderers.Length == 0)
-            {
-                return Array.Empty<SavedBlendShapeWeights>();
-            }
-
-            var savedWeights = new SavedBlendShapeWeights[renderers.Length];
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                SkinnedMeshRenderer renderer = renderers[i];
-                Mesh mesh = renderer != null ? renderer.sharedMesh : null;
-                int blendShapeCount = mesh != null ? mesh.blendShapeCount : 0;
-                var weights = new float[blendShapeCount];
-                for (int j = 0; j < blendShapeCount; j++)
-                {
-                    weights[j] = renderer.GetBlendShapeWeight(j);
-                }
-
-                savedWeights[i] = new SavedBlendShapeWeights(renderer, weights);
-            }
-
-            return savedWeights;
-        }
-
-        private static void ClearBlendShapeWeights(SavedBlendShapeWeights[] savedWeights)
-        {
-            if (savedWeights == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < savedWeights.Length; i++)
-            {
-                SkinnedMeshRenderer renderer = savedWeights[i].Renderer;
-                if (renderer == null)
-                {
-                    continue;
-                }
-
-                int blendShapeCount = savedWeights[i].Weights.Length;
-                for (int j = 0; j < blendShapeCount; j++)
-                {
-                    renderer.SetBlendShapeWeight(j, 0f);
-                }
-            }
-        }
-
-        private static void RestoreBlendShapeWeights(SavedBlendShapeWeights[] savedWeights)
-        {
-            if (savedWeights == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < savedWeights.Length; i++)
-            {
-                SkinnedMeshRenderer renderer = savedWeights[i].Renderer;
-                if (renderer == null)
-                {
-                    continue;
-                }
-
-                float[] weights = savedWeights[i].Weights;
-                for (int j = 0; j < weights.Length; j++)
-                {
-                    renderer.SetBlendShapeWeight(j, weights[j]);
-                }
-            }
-        }
-
-        private static string GetRelativePath(Transform root, Transform target)
-        {
-            if (root == null || target == null)
-            {
-                return string.Empty;
-            }
-
-            if (root == target)
-            {
-                return string.Empty;
-            }
-
-            var names = new List<string>();
-            Transform current = target;
-            while (current != null && current != root)
-            {
-                names.Add(current.name);
-                current = current.parent;
-            }
-
-            if (current != root)
-            {
-                return target.name;
-            }
-
-            names.Reverse();
-            return string.Join("/", names);
         }
 
         private float NormalizeWeight(float maxWeight)
@@ -1291,75 +1007,20 @@ namespace Hidano.FacialControl.LipSync.Adapters
             return nameToIndex.TryGetValue(blendShapeName, out int index) ? index : -1;
         }
 
-        private void RegisterPhonemeOverlayInputSources(in AdapterBuildContext ctx, AdapterSlug slug)
+        /// <summary>
+        /// 登録しようとする音素ソースがすでに登録済みか（同じ binding の二重初期化）を調べる。
+        /// </summary>
+        private bool HasRegistrationConflict(in AdapterBuildContext ctx, AdapterSlug slug)
         {
-            if (_registeredPhonemeSlots == null)
+            for (int i = 0; i < _phonemeEntries.Count; i++)
             {
-                _registeredPhonemeSlots = new List<string>(PhonemeOverlaySlots.ReservedNames.Length);
-            }
-            else
-            {
-                _registeredPhonemeSlots.Clear();
-            }
-
-            ReadOnlySpan<string> declaredSlots = ctx.Profile.Slots.Span;
-            ReadOnlySpan<string> reservedSlots = PhonemeOverlaySlots.ReservedNames;
-            for (int i = 0; i < reservedSlots.Length; i++)
-            {
-                string slot = reservedSlots[i];
-                if (!ContainsSlot(declaredSlots, slot))
+                string phonemeId = _phonemeEntries[i]?.PhonemeId;
+                if (string.IsNullOrEmpty(phonemeId))
                 {
                     continue;
                 }
 
-                string phonemeId = PhonemeOverlaySlots.MapReservedToPhonemeId(slot);
-                if (!_provider.TryGetPhonemeIndex(phonemeId, out _))
-                {
-                    continue;
-                }
-
-                var id = InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(slug.Value, slot));
-                // Expression の Override は音素の口形状 snapshot を差し替え（駆動 weight は使い回し）、
-                // Suppress は当該 slot の出力を止める
-                // （precedence: Override → Suppress → DefaultOverlays → LipSync default）。
-                var source = new LipSyncPhonemeOverlayInputSource(
-                    id,
-                    phonemeId,
-                    _provider,
-                    ctx.BlendShapeNames.Count,
-                    slot,
-                    ctx.BlendShapeNames,
-                    ctx.Profile,
-                    ctx.ActiveExpressionProvider,
-                    "emotion");
-                ctx.InputSourceRegistry.Register(slug, slot, source);
-                _registeredPhonemeSlots.Add(slot);
-            }
-
-            if (_registeredPhonemeSlots.Count == 0)
-            {
-                Debug.LogWarning(
-                    "[ULipSyncAdapterBinding] No reserved phoneme overlay slots are declared in FacialProfile.Slots. " +
-                    "LipSync overlay input source registration was skipped.");
-            }
-        }
-
-        private static bool HasReservedSlotRegistrationConflict(
-            in AdapterBuildContext ctx,
-            AdapterSlug slug)
-        {
-            ReadOnlySpan<string> declaredSlots = ctx.Profile.Slots.Span;
-            ReadOnlySpan<string> reservedSlots = PhonemeOverlaySlots.ReservedNames;
-            for (int i = 0; i < reservedSlots.Length; i++)
-            {
-                string slot = reservedSlots[i];
-                if (!ContainsSlot(declaredSlots, slot))
-                {
-                    continue;
-                }
-
-                // 登録キーと同じ "<slug>:{slot}" で重複検知する。
-                string id = LipSyncPhonemeOverlayInputSource.ComposeId(slug.Value, slot);
+                string id = LipSyncPhonemeOverlayInputSource.ComposeId(slug.Value, phonemeId);
                 if (ctx.InputSourceRegistry.TryResolve(id, out _))
                 {
                     Debug.LogError(
@@ -1372,64 +1033,153 @@ namespace Hidano.FacialControl.LipSync.Adapters
             return false;
         }
 
-        internal static bool WarnIfLegacyLipSyncSourceAlsoRegistered(
+        private void RegisterPhonemeInputSources(
             in AdapterBuildContext ctx,
-            AdapterSlug slug)
+            AdapterSlug slug,
+            PhonemeSnapshot[] snapshots)
         {
-            if (!ctx.InputSourceRegistry.TryResolve(slug.Value, out _))
-            {
-                return false;
-            }
+            _registeredPhonemeSubIds ??= new List<string>(snapshots.Length);
+            _registeredPhonemeSubIds.Clear();
+            _registeredTargetLayerInputs ??= new List<TargetLayerInput>(snapshots.Length);
+            _registeredTargetLayerInputs.Clear();
 
-            ReadOnlySpan<string> declaredSlots = ctx.Profile.Slots.Span;
-            ReadOnlySpan<string> reservedSlots = PhonemeOverlaySlots.ReservedNames;
-            for (int i = 0; i < reservedSlots.Length; i++)
+            Dictionary<string, int> nameToIndex = BuildNameToIndex(ctx.BlendShapeNames);
+            for (int i = 0; i < snapshots.Length; i++)
             {
-                string slot = reservedSlots[i];
-                if (!ContainsSlot(declaredSlots, slot))
+                string phonemeId = snapshots[i].PhonemeId;
+                string subId = LipSyncPhonemeOverlayInputSource.ToSubId(phonemeId);
+                string composed = LipSyncPhonemeOverlayInputSource.ComposeId(slug.Value, phonemeId);
+                if (_registeredPhonemeSubIds.Contains(subId))
+                {
+                    Debug.LogWarning(
+                        $"[ULipSyncAdapterBinding] 音素 '{phonemeId}' のソース '{composed}' は別の音素エントリと重複しています"
+                        + $"（大文字小文字は区別しません）。先の 1 件だけを使います。Slug='{Slug}'");
+                    continue;
+                }
+
+                if (!InputSourceId.TryParse(composed, out InputSourceId id))
+                {
+                    Debug.LogWarning(
+                        $"[ULipSyncAdapterBinding] 音素 id '{phonemeId}' はソース id に使えない文字を含むため登録しません"
+                        + $"（使える文字は英数字と _ . -）。Slug='{Slug}'");
+                    continue;
+                }
+
+                if (!_provider.TryGetPhonemeIndex(phonemeId, out _))
                 {
                     continue;
                 }
 
-                Debug.LogWarning(
-                    $"[ULipSyncAdapterBinding] Legacy LipSync input source '{slug.Value}' is already registered " +
-                    $"while phoneme overlay slot '{slot}' is declared. This can double-write the same phoneme " +
-                    "BlendShape in one frame. Remove the legacy lipsync layer/input source and migrate to " +
-                    $"'{slug.Value}:{slot}' plus overlay input sources.");
-                return true;
+                string defaultExpressionId = null;
+                _defaultExpressionIds?.TryGetValue(phonemeId, out defaultExpressionId);
+                var source = new LipSyncPhonemeOverlayInputSource(
+                    id,
+                    phonemeId,
+                    _provider,
+                    ctx.BlendShapeNames.Count,
+                    defaultExpressionId,
+                    BuildOverrideShapes(ctx, phonemeId, nameToIndex),
+                    ctx.ActiveExpressionProvider);
+                ctx.InputSourceRegistry.Register(slug, subId, source);
+                _registeredPhonemeSubIds.Add(subId);
+                _registeredTargetLayerInputs.Add(new TargetLayerInput(TargetLayer, composed));
             }
 
-            return false;
+            if (_registeredPhonemeSubIds.Count == 0)
+            {
+                Debug.LogWarning(
+                    "[ULipSyncAdapterBinding] 口形を解決できた音素が無いため、リップシンクのソースを登録しませんでした。"
+                    + $"音素エントリの Expression 割り当てを確認してください。Slug='{Slug}'");
+            }
         }
 
-        private static bool ContainsSlot(ReadOnlySpan<string> slots, string slot)
+        /// <summary>
+        /// Profile の Expression の <see cref="Expression.PhonemeOverrides"/> のうち、この音素を差し替えるものを
+        /// BlendShape index 空間へ解決する。差し替えを持つ表情の有効レイヤー（<see cref="FacialProfile.GetEffectiveLayer"/>）の
+        /// priority が高い順に並べる。
+        /// </summary>
+        private List<PhonemeOverrideShape> BuildOverrideShapes(
+            in AdapterBuildContext ctx,
+            string phonemeId,
+            IReadOnlyDictionary<string, int> nameToIndex)
         {
-            for (int i = 0; i < slots.Length; i++)
+            List<PhonemeOverrideShape> shapes = null;
+            List<int> priorities = null;
+            float maxWeight = FindMaxWeight(phonemeId);
+            ReadOnlySpan<Expression> expressions = ctx.Profile.Expressions.Span;
+            for (int i = 0; i < expressions.Length; i++)
             {
-                if (string.Equals(slots[i], slot, StringComparison.Ordinal))
+                Expression trigger = expressions[i];
+                if (string.IsNullOrEmpty(trigger.Id)
+                    || !trigger.TryGetPhonemeOverride(phonemeId, out string targetId))
                 {
-                    return true;
+                    continue;
+                }
+
+                Expression? target = ctx.Profile.FindExpressionById(targetId);
+                if (!target.HasValue)
+                {
+                    if (TryMarkWarningLogged($"override-not-found:{trigger.Id}:{phonemeId}:{targetId}"))
+                    {
+                        Debug.LogWarning(
+                            $"[ULipSyncAdapterBinding] 表情 '{trigger.Name}' の音素 '{phonemeId}' の差し替え先 '{targetId}' が Profile にありません。"
+                            + "この差し替えは無視します。");
+                    }
+
+                    continue;
+                }
+
+                float[] weights = new float[ctx.BlendShapeNames.Count];
+                if (!TryFillExpressionSnapshotByExpression(phonemeId, target.Value, nameToIndex, maxWeight, weights))
+                {
+                    continue;
+                }
+
+                // 削除・改名済みのレイヤーを指す表情は emotion / 先頭レイヤーへフォールバックして動くので、
+                // 差し替えの判定も同じ有効レイヤーで行う。
+                string triggerLayer = ctx.Profile.GetEffectiveLayer(trigger);
+                int priority = FindLayerPriority(ctx.Profile, triggerLayer);
+                shapes ??= new List<PhonemeOverrideShape>();
+                priorities ??= new List<int>();
+                int insertAt = shapes.Count;
+                while (insertAt > 0 && priorities[insertAt - 1] < priority)
+                {
+                    insertAt--;
+                }
+
+                shapes.Insert(insertAt, new PhonemeOverrideShape(trigger.Id, triggerLayer, target.Value.Id, weights));
+                priorities.Insert(insertAt, priority);
+            }
+
+            return shapes;
+        }
+
+        private float FindMaxWeight(string phonemeId)
+        {
+            for (int i = 0; i < _phonemeEntries.Count; i++)
+            {
+                PhonemeEntryBase entry = _phonemeEntries[i];
+                if (entry != null && string.Equals(entry.PhonemeId, phonemeId, StringComparison.Ordinal))
+                {
+                    return entry.MaxWeight;
                 }
             }
 
-            return false;
+            return 100f;
         }
 
-        private static string GetReservedPhonemeSlot(int index)
+        private static int FindLayerPriority(in FacialProfile profile, string layerName)
         {
-            return PhonemeOverlaySlots.ReservedNames[index];
-        }
-
-        private readonly struct SavedBlendShapeWeights
-        {
-            public readonly SkinnedMeshRenderer Renderer;
-            public readonly float[] Weights;
-
-            public SavedBlendShapeWeights(SkinnedMeshRenderer renderer, float[] weights)
+            ReadOnlySpan<LayerDefinition> layers = profile.Layers.Span;
+            for (int i = 0; i < layers.Length; i++)
             {
-                Renderer = renderer;
-                Weights = weights;
+                if (string.Equals(layers[i].Name, layerName, StringComparison.Ordinal))
+                {
+                    return layers[i].Priority;
+                }
             }
+
+            return int.MinValue;
         }
 
         private enum ExpressionWarningCause
@@ -1447,15 +1197,17 @@ namespace Hidano.FacialControl.LipSync.Adapters
                 _provider = null;
             }
 
-            if (_inputSourceRegistry != null && _registeredPhonemeSlots != null)
+            if (_inputSourceRegistry != null && _registeredPhonemeSubIds != null)
             {
-                for (int i = _registeredPhonemeSlots.Count - 1; i >= 0; i--)
+                for (int i = _registeredPhonemeSubIds.Count - 1; i >= 0; i--)
                 {
-                    _inputSourceRegistry.Unregister(_registeredSlug, _registeredPhonemeSlots[i]);
+                    _inputSourceRegistry.Unregister(_registeredSlug, _registeredPhonemeSubIds[i]);
                 }
             }
 
-            _registeredPhonemeSlots?.Clear();
+            _registeredPhonemeSubIds?.Clear();
+            _registeredTargetLayerInputs?.Clear();
+            _defaultExpressionIds?.Clear();
             _inputSourceRegistry = null;
             _registeredSlug = default;
 

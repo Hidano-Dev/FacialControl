@@ -58,7 +58,7 @@ namespace Hidano.FacialControl.Adapters.Playable
 
         private Animator _animator;
         private ExpressionUseCase _expressionUseCase;
-        // 系2(ExpressionTriggerInputSource)ベースの active provider。OverlayInputSource(overlay suppress)へ
+        // 系2(ExpressionTriggerInputSource)ベースの active provider。リップシンクの音素差し替え等へ
         // 後期バインドで供給する（実機 InputSystem 経路の active 表情を解決するため）。
         private Layer2ActiveExpressionProvider _layer2Provider;
         private LayerUseCase _layerUseCase;
@@ -409,8 +409,8 @@ namespace Hidano.FacialControl.Adapters.Playable
                 layerInputSources,
                 out List<string> declaredSourceIds);
 
-            // overlay suppress の active 取得を系2(ExpressionTriggerInputSource)ベースにする。
-            // OverlayInputSource は child scope build 時点（additionalSources 解決前）に
+            // active 表情の取得を系2(ExpressionTriggerInputSource)ベースにする。
+            // adapter binding の入力源は child scope build 時点（additionalSources 解決前）に
             // _layer2Provider を受け取っているため、解決済みの系2 群をここで後期バインドで流し込む。
             PopulateLayer2Provider(profile, additionalSources);
 
@@ -666,8 +666,8 @@ namespace Hidano.FacialControl.Adapters.Playable
         /// <summary>
         /// 解決済みの追加入力源のうち系2（<see cref="Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase"/>）を
         /// レイヤー名付きで <see cref="_layer2Provider"/> に後期バインドする。
-        /// OverlayInputSource は本メソッド実行前に空の provider を注入済みのため、
-        /// ここで実体を流し込むことで実機 InputSystem 経路の active 表情が overlay suppress に反映される。
+        /// adapter binding の入力源は本メソッド実行前に空の provider を受け取っているため、
+        /// ここで実体を流し込むことで実機 InputSystem 経路の active 表情がリップシンクの音素差し替え等に反映される。
         /// </summary>
         private void PopulateLayer2Provider(
             FacialProfile profile,

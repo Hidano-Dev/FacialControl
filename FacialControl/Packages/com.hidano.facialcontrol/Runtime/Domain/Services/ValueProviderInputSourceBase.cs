@@ -62,7 +62,7 @@ namespace Hidano.FacialControl.Domain.Services
 
         /// <summary>
         /// 時間進行 (既定は no-op)。値提供型は原則として時間依存状態を持たないが、
-        /// クロスフェード等の内部補間を持つ派生 (<c>OverlayInputSource</c> 等) は override して進行させる。
+        /// クロスフェード等の内部補間を持つ派生は override して進行させる。
         /// </summary>
         /// <param name="deltaTime">前フレームからの経過秒数。</param>
         public virtual void Tick(float deltaTime)

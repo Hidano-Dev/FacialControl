@@ -6,9 +6,6 @@ using Hidano.FacialControl.Editor.Windows.Routing.Logic;
 using Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests.AdapterBindings;
 using NUnit.Framework;
 using UnityEngine;
-#if FACIALCONTROL_HAS_LIPSYNC_MODULE
-using Hidano.FacialControl.LipSync.Adapters;
-#endif
 
 using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
@@ -35,7 +32,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             }
         }
 
-#if FACIALCONTROL_HAS_LIPSYNC_MODULE
         [Test]
         public void Validate_LegacySlugAndUnknownIds_ReturnsLayerAndDeclarationIndexes()
         {
@@ -51,7 +47,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             });
 
             ISet<string> validCanonicalIds = new SourcePortEnumerator().EnumerateCanonicalIds(
-                new AdapterBindingBase[] { new ULipSyncAdapterBinding() },
+                new AdapterBindingBase[] { new PhonemeSourcesBindingStub() },
                 new[] { "overlay" });
 
             IReadOnlyList<InvalidDeclarationRef> invalidDeclarations =
@@ -82,7 +78,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
             });
 
             ISet<string> validCanonicalIds = new SourcePortEnumerator().EnumerateCanonicalIds(
-                new AdapterBindingBase[] { new ULipSyncAdapterBinding() },
+                new AdapterBindingBase[] { new PhonemeSourcesBindingStub() },
                 new[] { "overlay" });
 
             IReadOnlyList<InvalidDeclarationRef> invalidDeclarations =
@@ -90,7 +86,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
 
             Assert.That(invalidDeclarations, Is.Empty);
         }
-#endif
 
         #region 動的 id binding の prefix 許容
 

@@ -1,10 +1,8 @@
-#if FACIALCONTROL_HAS_LIPSYNC_MODULE
 using System.Collections.Generic;
 using System.Linq;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Editor.Windows.Routing.Logic;
-using Hidano.FacialControl.LipSync.Adapters;
 using Hidano.FacialControl.Tests.EditMode.Adapters.ScriptableObjectTests.AdapterBindings;
 using NUnit.Framework;
 using UnityEngine;
@@ -40,7 +38,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         [Test]
         public void Build_IsIdempotent()
         {
-            _profile.WritableAdapterBindings.Add(new ULipSyncAdapterBinding());
+            _profile.WritableAdapterBindings.Add(new PhonemeSourcesBindingStub());
             _profile.Layers.Add(new LayerDefinitionSerializable
             {
                 name = "overlay",
@@ -122,7 +120,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         [Test]
         public void Build_AllDeclarations_ClassifiedAsNormalOrInvalid()
         {
-            _profile.WritableAdapterBindings.Add(new ULipSyncAdapterBinding());
+            _profile.WritableAdapterBindings.Add(new PhonemeSourcesBindingStub());
             _profile.Layers.Add(new LayerDefinitionSerializable
             {
                 name = "overlay",
@@ -198,4 +196,3 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
         }
     }
 }
-#endif

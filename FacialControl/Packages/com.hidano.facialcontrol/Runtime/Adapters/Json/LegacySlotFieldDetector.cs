@@ -4,15 +4,25 @@ using System.Text;
 
 namespace Hidano.FacialControl.Adapters.Json
 {
-    internal static class LegacyOverlayFieldDetector
+    /// <summary>
+    /// 廃止した overlay slot の仕組み（HID-533）のフィールドが、中身を持ったまま profile JSON に残っているかを調べる。
+    /// </summary>
+    /// <remarks>
+    /// 対象は <c>slots</c> / <c>defaultOverlays</c> / <c>expressions[].snapshot.overlays</c>。JsonUtility は知らないキーを
+    /// 黙って読み捨てるため、設定が消えたことに気づけるよう、要素が 1 つ以上あるものだけを報告する（空配列は報告しない）。
+    /// </remarks>
+    internal static class LegacySlotFieldDetector
     {
-        private const string LegacyFieldName = "expressionId";
-
-        public static void RejectLegacyExpressionIdInOverlays(string json)
+        /// <summary>
+        /// 要素を持つ廃止フィールドのパス（例: <c>slots</c>、<c>expressions[2].snapshot.overlays</c>）を出現順に返す。
+        /// 無ければ空。
+        /// </summary>
+        public static List<string> FindNonEmptyLegacyFields(string json)
         {
             if (json == null)
                 throw new ArgumentNullException(nameof(json));
 
+            var found = new List<string>();
             var stack = new List<Context>(16);
             int i = 0;
 
@@ -28,21 +38,16 @@ namespace Hidano.FacialControl.Adapters.Json
                 switch (c)
                 {
                     case '{':
+                        NoteValueStart(stack, found);
                         PushContext(stack, ContextKind.Object);
                         i++;
                         break;
                     case '[':
+                        NoteValueStart(stack, found);
                         PushContext(stack, ContextKind.Array);
                         i++;
                         break;
                     case '}':
-                        if (stack.Count > 0)
-                        {
-                            stack.RemoveAt(stack.Count - 1);
-                            MarkValueCompleted(stack);
-                        }
-                        i++;
-                        break;
                     case ']':
                         if (stack.Count > 0)
                         {
@@ -56,19 +61,13 @@ namespace Hidano.FacialControl.Adapters.Json
                         if (IsObjectKey(json, i, stack))
                         {
                             var context = stack[stack.Count - 1];
-                            if (string.Equals(value, LegacyFieldName, StringComparison.Ordinal)
-                                && IsOverlayBindingScope(context.Path))
-                            {
-                                throw new FormatException(
-                                    $"Legacy field 'expressionId' detected in OverlaySlotBinding scope (path={context.Path}.{LegacyFieldName})");
-                            }
-
                             context.PendingProperty = value;
                             stack[stack.Count - 1] = context;
                             i = SkipColon(json, i);
                         }
                         else
                         {
+                            NoteValueStart(stack, found);
                             MarkValueCompleted(stack);
                         }
                         break;
@@ -76,11 +75,55 @@ namespace Hidano.FacialControl.Adapters.Json
                         i++;
                         break;
                     default:
+                        int before = i;
                         SkipPrimitive(json, ref i);
+                        if (!IsNullLiteral(json, before, i))
+                        {
+                            NoteValueStart(stack, found);
+                        }
                         MarkValueCompleted(stack);
+                        if (i == before)
+                        {
+                            i++;
+                        }
                         break;
                 }
             }
+
+            return found;
+        }
+
+        // 値が配列の要素として始まるとき、その配列が廃止フィールドなら記録する（同じ配列は 1 回だけ）。
+        private static void NoteValueStart(List<Context> stack, List<string> found)
+        {
+            if (stack.Count == 0)
+                return;
+
+            var parent = stack[stack.Count - 1];
+            if (parent.Kind != ContextKind.Array || !IsLegacyArrayPath(parent.Path))
+                return;
+
+            if (!found.Contains(parent.Path))
+            {
+                found.Add(parent.Path);
+            }
+        }
+
+        private static bool IsNullLiteral(string json, int start, int end)
+        {
+            return end - start == 4 && string.CompareOrdinal(json, start, "null", 0, 4) == 0;
+        }
+
+        private static bool IsLegacyArrayPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return false;
+
+            if (path == "slots" || path == "defaultOverlays")
+                return true;
+
+            return path.StartsWith("expressions[", StringComparison.Ordinal)
+                && path.EndsWith("].snapshot.overlays", StringComparison.Ordinal);
         }
 
         private static void PushContext(List<Context> stack, ContextKind kind)
@@ -183,28 +226,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     break;
                 index++;
             }
-        }
-
-        private static bool IsOverlayBindingScope(string path)
-        {
-            if (string.IsNullOrEmpty(path))
-                return false;
-
-            if (IsArrayElementAtPath(path, "defaultOverlays"))
-                return true;
-
-            return path.StartsWith("expressions[", StringComparison.Ordinal)
-                && path.Contains("].snapshot.overlays[")
-                && path[path.Length - 1] == ']';
-        }
-
-        private static bool IsArrayElementAtPath(string path, string propertyName)
-        {
-            if (!path.StartsWith(propertyName + "[", StringComparison.Ordinal))
-                return false;
-
-            int close = path.IndexOf(']', propertyName.Length + 1);
-            return close >= 0 && close == path.Length - 1;
         }
 
         private static string AppendProperty(string basePath, string property)

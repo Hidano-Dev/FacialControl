@@ -66,7 +66,7 @@ namespace Hidano.FacialControl.Adapters.Json
             if (string.IsNullOrWhiteSpace(json))
                 throw new ArgumentException("JSON 文字列を空にすることはできません。", nameof(json));
 
-            LegacyOverlayFieldDetector.RejectLegacyExpressionIdInOverlays(json);
+            WarnIfLegacySlotFields(json);
             WarnIfLegacyGazeConfigsKey(json);
             preprocessed = PreprocessInputSourceOptions(json);
 
@@ -110,8 +110,6 @@ namespace Hidano.FacialControl.Adapters.Json
                 dto.layers = RemoveDuplicateLayers(dto.layers);
             if (dto.expressions == null)
                 dto.expressions = new List<ExpressionDto>();
-            if (dto.slots == null)
-                dto.slots = new List<string>();
             if (dto.rendererPaths == null)
                 dto.rendererPaths = new List<string>();
             // gaze は新スキーマのセクションとして常に利用可能な形にする。
@@ -121,9 +119,6 @@ namespace Hidano.FacialControl.Adapters.Json
                 dto.gaze = new GazeSectionDto();
             if (dto.gaze.channels == null)
                 dto.gaze.channels = new List<GazeChannelDto>();
-            if (dto.defaultOverlays == null)
-                dto.defaultOverlays = new List<OverlaySlotBindingDto>();
-            NormalizeOverlaySlotBindingDtos(dto.defaultOverlays);
             dto.baseExpression = NormalizeExpressionSnapshotDto(dto.baseExpression);
 
             for (int i = 0; i < dto.expressions.Count; i++)
@@ -136,9 +131,10 @@ namespace Hidano.FacialControl.Adapters.Json
                     expr.layerOverrideMask = new List<string>();
                 if (expr.suppressedExpressions == null)
                     expr.suppressedExpressions = new List<string>();
+                if (expr.phonemeOverrides == null)
+                    expr.phonemeOverrides = new List<PhonemeOverrideDto>();
 
                 expr.snapshot = NormalizeExpressionSnapshotDto(expr.snapshot);
-                NormalizeOverlaySlotBindingDtos(expr.snapshot.overlays);
             }
         }
 
@@ -168,27 +164,6 @@ namespace Hidano.FacialControl.Adapters.Json
             return accepted;
         }
 
-        private static void NormalizeOverlaySlotBindingDtos(List<OverlaySlotBindingDto> overlays)
-        {
-            if (overlays == null)
-                return;
-
-            for (int i = 0; i < overlays.Count; i++)
-            {
-                var overlay = overlays[i];
-                if (overlay == null)
-                    continue;
-
-                if (IsEffectivelyEmptyOverlaySnapshot(overlay.snapshot))
-                {
-                    overlay.snapshot = null;
-                    continue;
-                }
-
-                overlay.snapshot = NormalizeOverlaySnapshotDto(overlay.snapshot);
-            }
-        }
-
         private static ExpressionSnapshotDto NormalizeExpressionSnapshotDto(ExpressionSnapshotDto snapshot)
         {
             if (snapshot == null)
@@ -201,36 +176,13 @@ namespace Hidano.FacialControl.Adapters.Json
             }
 
             NormalizeCommonSnapshotFields(snapshot);
-            if (snapshot.overlays == null)
-                snapshot.overlays = new List<OverlaySlotBindingDto>();
-
             return snapshot;
         }
 
         /// <summary>
-        /// overlay binding 用の snapshot（再帰終端型 <see cref="OverlaySnapshotDto"/>）を正規化する。
-        /// expression 用の <see cref="NormalizeExpressionSnapshotDto"/> と異なり overlays フィールドを持たない。
+        /// <see cref="ExpressionSnapshotDto"/> の null collection / 空 preset を正規化する。
         /// </summary>
-        private static OverlaySnapshotDto NormalizeOverlaySnapshotDto(OverlaySnapshotDto snapshot)
-        {
-            if (snapshot == null)
-            {
-                snapshot = new OverlaySnapshotDto
-                {
-                    transitionDuration = Expression.DefaultTransitionDuration,
-                    transitionCurvePreset = "Linear",
-                };
-            }
-
-            NormalizeCommonSnapshotFields(snapshot);
-            return snapshot;
-        }
-
-        /// <summary>
-        /// <see cref="OverlaySnapshotDto"/>（および派生 <see cref="ExpressionSnapshotDto"/>）共通フィールドの
-        /// null collection / 空 preset を正規化する。
-        /// </summary>
-        private static void NormalizeCommonSnapshotFields(OverlaySnapshotDto snapshot)
+        private static void NormalizeCommonSnapshotFields(ExpressionSnapshotDto snapshot)
         {
             if (string.IsNullOrEmpty(snapshot.transitionCurvePreset))
                 snapshot.transitionCurvePreset = "Linear";
@@ -454,6 +406,31 @@ namespace Hidano.FacialControl.Adapters.Json
             return sb.ToString();
         }
 
+        /// <summary>廃止フィールドの警告で案内する移行手順書（lipsync パッケージ同梱）。</summary>
+        public const string SlotMigrationGuidePath =
+            "Packages/com.hidano.facialcontrol.lipsync/Documentation~/migration-slots-to-expressions.md";
+
+        private bool _legacySlotWarningIssued;
+
+        // 廃止した overlay slot の仕組み（HID-533）のフィールドが中身を持って残っていれば、1 回だけ警告する。
+        // 値は読み捨てる（移行なしの破壊的変更）。
+        private void WarnIfLegacySlotFields(string json)
+        {
+            if (_legacySlotWarningIssued)
+                return;
+
+            List<string> legacy = LegacySlotFieldDetector.FindNonEmptyLegacyFields(json);
+            if (legacy.Count == 0)
+                return;
+
+            _legacySlotWarningIssued = true;
+            Debug.LogWarning(
+                "[FacialControl] profile.json に廃止されたフィールドがあるため読み捨てました: "
+                + string.Join(", ", legacy)
+                + "。音素ごとの口形の差し替えは expressions[].phonemeOverrides、口形を止める指定は "
+                + "expressions[].suppressedExpressions で設定し直してください（手順: " + SlotMigrationGuidePath + "）。");
+        }
+
         private bool _legacyGazeWarningIssued;
 
         private void WarnIfLegacyGazeConfigsKey(string json)
@@ -552,10 +529,9 @@ namespace Hidano.FacialControl.Adapters.Json
                 return list;
             }
 
-            return new List<InputSourceDto>
-            {
-                new InputSourceDto { id = "input" }
-            };
+            // 手で選んだソースが無いレイヤーは空のまま書く（HID-536 で空を読めるようにした。
+            // 自動で足されるソースだけのレイヤーへ架空の "input" を補うと、発話ゲート等が同居と誤判定する）。
+            return new List<InputSourceDto>();
         }
 
         private static string PostprocessInputSourceOptions(string json)
@@ -718,8 +694,6 @@ namespace Hidano.FacialControl.Adapters.Json
             var expressions = ConvertExpressions(dto.expressions, dto.layers);
             var rendererPaths = ConvertRendererPaths(dto.rendererPaths);
             var layerInputSources = ConvertLayerInputSources(inputSourceDtos);
-            var defaultOverlays = ConvertOverlaySlotBindings(dto.defaultOverlays);
-            var slots = ConvertStringList(dto.slots);
             // ベース表情は bake 済み BlendShape 値のみを運ぶ（AnimationClip 参照は JSON に載らない）。
             var baseExpression = ConvertBlendShapeSnapshots(dto.baseExpression?.blendShapes);
             return new FacialProfile(
@@ -728,121 +702,21 @@ namespace Hidano.FacialControl.Adapters.Json
                 expressions,
                 rendererPaths,
                 layerInputSources,
-                defaultOverlays,
-                slots: slots,
                 baseExpression: baseExpression);
         }
 
-        private static OverlaySlotBinding[] ConvertOverlaySlotBindings(List<OverlaySlotBindingDto> dtos)
+        private static PhonemeOverride[] ConvertPhonemeOverrides(List<PhonemeOverrideDto> dtos)
         {
             if (dtos == null || dtos.Count == 0)
                 return null;
 
-            var list = new List<OverlaySlotBinding>(dtos.Count);
+            var result = new PhonemeOverride[dtos.Count];
             for (int i = 0; i < dtos.Count; i++)
             {
                 var d = dtos[i];
-                if (d == null || string.IsNullOrWhiteSpace(d.slot))
-                    continue;
-
-                var snapshotDto = IsEffectivelyEmptyOverlaySnapshot(d.snapshot) ? null : d.snapshot;
-                if (d.suppress && snapshotDto != null)
-                {
-                    throw new FormatException(
-                        $"OverlaySlotBinding slot='{d.slot}' has invalid state: suppress=true and snapshot is not null.");
-                }
-
-                try
-                {
-                    var snapshot = snapshotDto != null
-                        ? ConvertExpressionSnapshot(snapshotDto, d.slot)
-                        : (ExpressionSnapshot?)null;
-                    list.Add(new OverlaySlotBinding(d.slot, d.suppress, snapshot));
-                }
-                catch (ArgumentException ex)
-                {
-                    throw new FormatException(
-                        $"OverlaySlotBinding slot='{d.slot}' の変換に失敗しました (suppress={d.suppress}, snapshot={(d.snapshot == null ? "null" : "present")})。",
-                        ex);
-                }
+                result[i] = d == null ? default : new PhonemeOverride(d.phoneme, d.expression);
             }
-            return list.Count == 0 ? null : list.ToArray();
-        }
-
-        private static bool IsEffectivelyEmptyOverlaySnapshot(OverlaySnapshotDto snapshot)
-        {
-            if (snapshot == null)
-                return true;
-
-            return IsEmptyTransitionDuration(snapshot.transitionDuration)
-                && (string.IsNullOrEmpty(snapshot.transitionCurvePreset) || snapshot.transitionCurvePreset == "Linear")
-                && IsNullOrEffectivelyEmpty(snapshot.blendShapes)
-                && IsNullOrEffectivelyEmpty(snapshot.bones)
-                && IsNullOrEffectivelyEmpty(snapshot.rendererPaths);
-        }
-
-        private static bool IsEmptyTransitionDuration(float value)
-        {
-            return Math.Abs(value) <= 0.0001f
-                || Math.Abs(value - Expression.DefaultTransitionDuration) <= 0.0001f;
-        }
-
-        private static bool IsNullOrEffectivelyEmpty(List<BlendShapeSnapshotDto> list)
-        {
-            if (list == null || list.Count == 0)
-                return true;
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                var item = list[i];
-                if (item != null && !string.IsNullOrEmpty(item.name))
-                    return false;
-            }
-
-            return true;
-        }
-
-        private static bool IsNullOrEffectivelyEmpty(List<BoneSnapshotDto> list)
-        {
-            if (list == null || list.Count == 0)
-                return true;
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                var item = list[i];
-                if (item != null && !string.IsNullOrEmpty(item.bonePath))
-                    return false;
-            }
-
-            return true;
-        }
-
-        private static bool IsNullOrEffectivelyEmpty(List<string> list)
-        {
-            if (list == null || list.Count == 0)
-                return true;
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (!string.IsNullOrEmpty(list[i]))
-                    return false;
-            }
-
-            return true;
-        }
-
-        private static ExpressionSnapshot ConvertExpressionSnapshot(OverlaySnapshotDto dto, string fallbackId)
-        {
-            if (dto == null)
-                throw new ArgumentNullException(nameof(dto));
-
-            return new ExpressionSnapshot(
-                fallbackId ?? string.Empty,
-                dto.transitionDuration,
-                ConvertTransitionCurvePreset(dto.transitionCurvePreset),
-                ConvertBlendShapeSnapshots(dto.blendShapes),
-                ConvertBoneSnapshots(dto.bones),
-                ConvertStringList(dto.rendererPaths));
+            return result;
         }
 
         private static BlendShapeSnapshot[] ConvertBlendShapeSnapshots(List<BlendShapeSnapshotDto> dtos)
@@ -863,50 +737,6 @@ namespace Hidano.FacialControl.Adapters.Json
             }
 
             return snapshots.Count == 0 ? Array.Empty<BlendShapeSnapshot>() : snapshots.ToArray();
-        }
-
-        private static BoneSnapshot[] ConvertBoneSnapshots(List<BoneSnapshotDto> dtos)
-        {
-            if (dtos == null || dtos.Count == 0)
-                return Array.Empty<BoneSnapshot>();
-
-            var snapshots = new List<BoneSnapshot>(dtos.Count);
-            for (int i = 0; i < dtos.Count; i++)
-            {
-                var d = dtos[i];
-                if (d == null)
-                    continue;
-                if (string.IsNullOrEmpty(d.bonePath))
-                    continue;
-
-                snapshots.Add(new BoneSnapshot(
-                    d.bonePath,
-                    d.position.x,
-                    d.position.y,
-                    d.position.z,
-                    d.rotationEuler.x,
-                    d.rotationEuler.y,
-                    d.rotationEuler.z,
-                    d.scale.x,
-                    d.scale.y,
-                    d.scale.z));
-            }
-
-            return snapshots.Count == 0 ? Array.Empty<BoneSnapshot>() : snapshots.ToArray();
-        }
-
-        private static string[] ConvertStringList(List<string> values)
-        {
-            if (values == null || values.Count == 0)
-                return Array.Empty<string>();
-
-            var result = new string[values.Count];
-            for (int i = 0; i < values.Count; i++)
-            {
-                result[i] = values[i] ?? string.Empty;
-            }
-
-            return result;
         }
 
         private static InputSourceDeclaration[][] ConvertLayerInputSources(InputSourceDto[][] dtos)
@@ -980,7 +810,7 @@ namespace Hidano.FacialControl.Adapters.Json
                 float duration = snapshot != null ? snapshot.transitionDuration : Expression.DefaultTransitionDuration;
                 var curve = ConvertTransitionCurve(snapshot != null ? snapshot.transitionCurvePreset : "Linear");
                 var blendShapes = ConvertBlendShapeMappings(snapshot != null ? snapshot.blendShapes : null);
-                var overlays = ConvertOverlaySlotBindings(snapshot != null ? snapshot.overlays : null);
+                var phonemeOverrides = ConvertPhonemeOverrides(d.phonemeOverrides);
                 var overrideMask = ToOverrideMask(d.layerOverrideMask, orderedLayerNames);
 
                 expressions[i] = new Expression(
@@ -990,7 +820,7 @@ namespace Hidano.FacialControl.Adapters.Json
                     duration,
                     curve,
                     blendShapes,
-                    overlays,
+                    phonemeOverrides,
                     overrideMask,
                     d.suppressedExpressions?.ToArray());
             }
@@ -1079,15 +909,7 @@ namespace Hidano.FacialControl.Adapters.Json
                 expressions = new List<ExpressionDto>(),
                 rendererPaths = new List<string>(),
                 gaze = new GazeSectionDto { channels = new List<GazeChannelDto>() },
-                defaultOverlays = BuildOverlaySlotBindingDtoList(profile.DefaultOverlays.Span),
-                slots = new List<string>(),
             };
-
-            var slotsSpan = profile.Slots.Span;
-            for (int i = 0; i < slotsSpan.Length; i++)
-            {
-                dto.slots.Add(slotsSpan[i]);
-            }
 
             var rendererPathsSpan = profile.RendererPaths.Span;
             for (int i = 0; i < rendererPathsSpan.Length; i++)
@@ -1122,7 +944,7 @@ namespace Hidano.FacialControl.Adapters.Json
         /// <summary>
         /// ベース表情 (<see cref="FacialProfile.BaseExpression"/>) を JSON DTO へ変換する。
         /// 通常 Expression と同じ <see cref="ExpressionSnapshotDto"/> を流用するが、
-        /// 遷移メタ / bones / overlays は持たず blendShapes と rendererPaths のみを出力する。
+        /// 遷移メタ / bones は持たず blendShapes と rendererPaths のみを出力する。
         /// </summary>
         private static ExpressionSnapshotDto BuildBaseExpressionSnapshotDto(
             ReadOnlySpan<BlendShapeSnapshot> blendShapes)
@@ -1165,6 +987,7 @@ namespace Hidano.FacialControl.Adapters.Json
                 layer = expr.Layer,
                 layerOverrideMask = new List<string>(),
                 suppressedExpressions = new List<string>(expr.SuppressedExpressionIds.ToArray()),
+                phonemeOverrides = BuildPhonemeOverrideDtoList(expr.PhonemeOverrides.Span),
                 snapshot = new ExpressionSnapshotDto
                 {
                     transitionDuration = expr.TransitionDuration,
@@ -1172,7 +995,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     blendShapes = new List<BlendShapeSnapshotDto>(),
                     bones = new List<BoneSnapshotDto>(),
                     rendererPaths = new List<string>(),
-                    overlays = BuildOverlaySlotBindingDtoList(expr.Overlays.Span),
                 }
             };
 
@@ -1190,75 +1012,18 @@ namespace Hidano.FacialControl.Adapters.Json
             return dto;
         }
 
-        private static List<OverlaySlotBindingDto> BuildOverlaySlotBindingDtoList(
-            ReadOnlySpan<OverlaySlotBinding> bindings)
+        private static List<PhonemeOverrideDto> BuildPhonemeOverrideDtoList(ReadOnlySpan<PhonemeOverride> overrides)
         {
-            var list = new List<OverlaySlotBindingDto>(bindings.Length);
-            for (int i = 0; i < bindings.Length; i++)
+            var list = new List<PhonemeOverrideDto>(overrides.Length);
+            for (int i = 0; i < overrides.Length; i++)
             {
-                list.Add(new OverlaySlotBindingDto
+                list.Add(new PhonemeOverrideDto
                 {
-                    slot = bindings[i].Slot,
-                    suppress = bindings[i].Suppress,
-                    snapshot = bindings[i].Snapshot.HasValue
-                        ? BuildExpressionSnapshotDto(bindings[i].Snapshot.Value)
-                        : null,
+                    phoneme = overrides[i].Phoneme,
+                    expression = overrides[i].ExpressionId,
                 });
             }
             return list;
-        }
-
-        private static ExpressionSnapshotDto BuildExpressionSnapshotDto(ExpressionSnapshot snapshot)
-        {
-            var dto = new ExpressionSnapshotDto
-            {
-                transitionDuration = snapshot.TransitionDuration,
-                transitionCurvePreset = SerializeTransitionCurvePreset(snapshot.TransitionCurvePreset),
-                blendShapes = new List<BlendShapeSnapshotDto>(),
-                bones = new List<BoneSnapshotDto>(),
-                rendererPaths = new List<string>(),
-                overlays = new List<OverlaySlotBindingDto>(),
-            };
-
-            var blendShapeSpan = snapshot.BlendShapes.Span;
-            for (int i = 0; i < blendShapeSpan.Length; i++)
-            {
-                dto.blendShapes.Add(new BlendShapeSnapshotDto
-                {
-                    rendererPath = blendShapeSpan[i].RendererPath,
-                    name = blendShapeSpan[i].Name,
-                    value = blendShapeSpan[i].Value,
-                });
-            }
-
-            var boneSpan = snapshot.Bones.Span;
-            for (int i = 0; i < boneSpan.Length; i++)
-            {
-                dto.bones.Add(new BoneSnapshotDto
-                {
-                    bonePath = boneSpan[i].BonePath,
-                    position = new Vector3(
-                        boneSpan[i].PositionX,
-                        boneSpan[i].PositionY,
-                        boneSpan[i].PositionZ),
-                    rotationEuler = new Vector3(
-                        boneSpan[i].EulerX,
-                        boneSpan[i].EulerY,
-                        boneSpan[i].EulerZ),
-                    scale = new Vector3(
-                        boneSpan[i].ScaleX,
-                        boneSpan[i].ScaleY,
-                        boneSpan[i].ScaleZ),
-                });
-            }
-
-            var rendererPathSpan = snapshot.RendererPaths.Span;
-            for (int i = 0; i < rendererPathSpan.Length; i++)
-            {
-                dto.rendererPaths.Add(rendererPathSpan[i]);
-            }
-
-            return dto;
         }
 
         private static string SerializeExclusionMode(ExclusionMode mode)
@@ -1280,21 +1045,6 @@ namespace Hidano.FacialControl.Adapters.Json
                 TransitionCurveType.EaseOut   => "EaseOut",
                 TransitionCurveType.EaseInOut => "EaseInOut",
                 _ => "Linear"
-            };
-        }
-
-        private static TransitionCurvePreset ConvertTransitionCurvePreset(string preset)
-        {
-            if (string.IsNullOrEmpty(preset))
-                return TransitionCurvePreset.Linear;
-
-            return preset.Trim() switch
-            {
-                "Linear"    => TransitionCurvePreset.Linear,
-                "EaseIn"    => TransitionCurvePreset.EaseIn,
-                "EaseOut"   => TransitionCurvePreset.EaseOut,
-                "EaseInOut" => TransitionCurvePreset.EaseInOut,
-                _ => TransitionCurvePreset.Linear
             };
         }
 

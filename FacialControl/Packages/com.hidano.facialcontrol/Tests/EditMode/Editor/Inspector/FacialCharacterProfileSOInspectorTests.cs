@@ -8,7 +8,6 @@ using Hidano.FacialControl.Editor.Thumbnails;
 using Hidano.FacialControl.Editor.Windows.Routing;
 using NUnit.Framework;
 using UnityEditor;
-using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Hidano.FacialControl.Testing;
@@ -21,8 +20,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
     /// UI ツリーの細部ではなく、次の 3 点と実機で発生した不具合の再発だけを守る。
     /// <list type="bullet">
     /// <item>生成できる: <c>CreateInspectorGUI()</c> が例外なく VisualElement を返す</item>
-    /// <item>保存が通る: Overlay 編集が SerializedObject のラウンドトリップを経ても保持される
-    /// （Suppress が Play 突入で Default に戻る不具合 / Default Overlays の clip が外れる不具合）</item>
+    /// <item>保存が通る: 「リップシンクの口形の差し替え」欄の追加・削除が SerializedObject 経由で SO に書かれる</item>
     /// <item>破棄・再構築で例外を出さず、破棄時に自動保存と Foldout 状態を取りこぼさない
     /// （編集直後に別オブジェクトを選択すると保存が失われる不具合 / panel 未接続で ChangeEvent が
     /// 届かない Foldout 状態を OnDisable の一括スイープで保存する仕組み）</item>
@@ -34,7 +32,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
     {
         private const string ProfileName = "FacialCharacterProfileSOInspectorTestProfile";
         private const string EmotionLayerName = "Emotion";
-        private const string BlinkSlotName = "blink";
+        private const string LipSyncLayerName = "LipSync";
 
         private FacialCharacterProfileSO _so;
         private UnityEditor.Editor _editor;
@@ -45,7 +43,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         {
             if (_editor != null)
             {
-                // overlay 操作で予約された自動保存 delayCall を解除してから Editor を破棄する
+                // 編集操作で予約された自動保存 delayCall を解除してから Editor を破棄する
                 // （破棄時の同期フラッシュで StreamingAssets へ書き出されるのを防ぐ）。
                 CancelPendingAutoSave(_editor);
                 Object.DestroyImmediate(_editor);
@@ -78,10 +76,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         [Test]
         public void CreateInspectorGUI_PopulatedProfile_ReturnsRootWithoutThrowing()
         {
-            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so = CreateProfile();
             _so.BaseExpression.animationClip = CreateClip("BaseExpression_Clip");
-            _so.DefaultOverlays.Add(new OverlaySlotBindingSerializable { slot = BlinkSlotName });
-            _so.Expressions.Add(CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName }));
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName,
+                new PhonemeOverrideSerializable { phoneme = "A", expressionId = "mouth_a_smile" }));
+            _so.Expressions.Add(CreateExpression("mouth_a_smile", "MouthASmile", LipSyncLayerName));
 
             VisualElement root = null;
             Assert.DoesNotThrow(() => root = BuildInspectorRoot());
@@ -94,8 +93,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         public void CreateInspectorGUI_Expression_BuildsCollapsibleRowWithDetailsAndRemoveButton()
         {
             // HID-534: 各 Expression は Foldout。見出しに × ボタン、抑止する表情などは「詳細設定」に入る。
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            _so.Expressions.Add(CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName }));
+            _so = CreateProfile();
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName));
 
             var root = BuildInspectorRoot();
             var row = root.Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionRowFoldoutName);
@@ -105,13 +104,14 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             var details = row.Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionRowDetailsFoldoutName);
             Assert.That(details, Is.Not.Null);
             Assert.That(details.Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionRowSuppressedFieldName), Is.Not.Null);
+            Assert.That(details.Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverridesFoldoutName), Is.Not.Null);
         }
 
         [Test]
         public void CreateInspectorGUI_LayerSourceNotOfferedByAnyBinding_ShowsSourcesDropdownWithWarning()
         {
             // HID-536: レイヤーのソース欄は候補から選ぶだけ。候補にない既存値は警告で知らせる。
-            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so = CreateProfile();
             _so.Layers[0].inputSources.Add(new InputSourceDeclarationSerializable { id = "ghost" });
 
             VisualElement root = BuildInspectorRoot();
@@ -132,7 +132,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             try
             {
                 RoutingEditorLauncher.OpenHandler = null;
-                _so = CreateProfileWithSlots(BlinkSlotName);
+                _so = CreateProfile();
 
                 VisualElement root = BuildInspectorRoot();
 
@@ -151,7 +151,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             try
             {
                 RoutingEditorLauncher.OpenHandler = _ => null;
-                _so = CreateProfileWithSlots(BlinkSlotName);
+                _so = CreateProfile();
 
                 VisualElement root = BuildInspectorRoot();
 
@@ -164,142 +164,91 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         }
 
         // ====================================================================
-        // smoke 2: 保存が通る
+        // リップシンクの口形の差し替え欄（HID-533）
         // ====================================================================
 
         [Test]
-        public void OverlayStateDropdownSelection_Suppress_SurvivesSerializedObjectRoundTrip()
+        public void CreateInspectorGUI_PhonemeOverrides_ShowsRowPerEntryWithPhonemeAndTargetExpression()
         {
-            // 回帰テスト（Suppress 設定が Play 突入で .asset 上 1→0 に戻る不具合）。
-            // bound な ListView / ObjectField は SerializedObject の内部キャッシュを保持し、
-            // Domain Reload 直前に ApplyModifiedProperties で書き戻す。Suppress 切替が
-            // SerializedProperty 経由で確定されていないと、その書き戻しで suppress が
-            // 旧値(false) に巻き戻る。
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            _so.Expressions.Add(CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName }));
+            _so = CreateProfile();
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName,
+                new PhonemeOverrideSerializable { phoneme = "A", expressionId = "mouth_a_smile" },
+                new PhonemeOverrideSerializable { phoneme = "O", expressionId = "ghost_expression" }));
+            _so.Expressions.Add(CreateExpression("mouth_a_smile", "MouthASmile", LipSyncLayerName));
 
             var root = BuildInspectorRoot();
-            var dropdown = root.Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionOverlayStateDropdownName);
-            Assert.That(dropdown, Is.Not.Null);
+            var section = FindPhonemeOverridesSection(root, 0);
 
-            dropdown.value = "Suppress";
+            var rows = section.Query<VisualElement>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideRowName).ToList();
+            Assert.That(rows, Has.Count.EqualTo(2));
 
-            Assert.That(_so.Expressions[0].overlays[0].suppress, Is.True,
-                "Suppress 切替直後の managed モデルで suppress=true である必要があります。");
+            Assert.That(rows[0].Q<TextField>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverridePhonemeFieldName).value,
+                Is.EqualTo("A"));
+            Assert.That(rows[0].Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideExpressionDropdownName).value,
+                Is.EqualTo("MouthASmile"));
 
-            // bound UI が保持する SerializedObject の書き戻しを模す。
+            // 表情リストに無い差し替え先は、消さずに「見つかりません」と示す。
+            StringAssert.Contains("ghost_expression",
+                rows[1].Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideExpressionDropdownName).value);
+            Assert.That(_so.Expressions[0].phonemeOverrides[1].expressionId, Is.EqualTo("ghost_expression"),
+                "Inspector を表示しただけでデータを書き換えてはいけません。");
+        }
+
+        [Test]
+        public void PhonemeOverrideAddButton_Click_AppendsEmptyEntryAndRow()
+        {
+            _so = CreateProfile();
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName,
+                new PhonemeOverrideSerializable { phoneme = "A", expressionId = "mouth_a_smile" }));
+            _so.Expressions.Add(CreateExpression("mouth_a_smile", "MouthASmile", LipSyncLayerName));
+
+            var root = BuildInspectorRoot();
+            var section = FindPhonemeOverridesSection(root, 0);
+            var addButton = section.Q<Button>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideAddButtonName);
+            Assert.That(addButton, Is.Not.Null);
+
+            Click(addButton);
+
+            Assert.That(_so.Expressions[0].phonemeOverrides, Has.Count.EqualTo(2));
+            Assert.That(_so.Expressions[0].phonemeOverrides[0].phoneme, Is.EqualTo("A"), "既存の行は保つこと。");
+            Assert.That(_so.Expressions[0].phonemeOverrides[1].phoneme, Is.Empty, "追加した行は空で始まること。");
+            Assert.That(_so.Expressions[0].phonemeOverrides[1].expressionId, Is.Empty, "追加した行は空で始まること。");
+            Assert.That(
+                section.Query<VisualElement>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideRowName).ToList(),
+                Has.Count.EqualTo(2));
+
+            // Inspector の SerializedObject の書き戻しで巻き戻らないこと。
             _editor.serializedObject.ApplyModifiedProperties();
-            Assert.That(_so.Expressions[0].overlays[0].suppress, Is.True,
-                "Inspector serializedObject の ApplyModifiedProperties 後に suppress が巻き戻りました。");
-
-            // .asset へ書かれる値（新規 SerializedObject 読み出し）でも保持されること。
-            var fresh = new SerializedObject(_so);
-            var suppressProp = fresh
+            var fresh = new SerializedObject(_so)
                 .FindProperty("_expressions")
                 .GetArrayElementAtIndex(0)
-                .FindPropertyRelative("overlays")
-                .GetArrayElementAtIndex(0)
-                .FindPropertyRelative("suppress");
-            Assert.That(suppressProp, Is.Not.Null);
-            Assert.That(suppressProp.boolValue, Is.True,
-                "永続化対象の SerializedObject で suppress=true が保持されていません。");
+                .FindPropertyRelative("phonemeOverrides");
+            Assert.That(fresh.arraySize, Is.EqualTo(2));
         }
 
         [Test]
-        public void DefaultOverlayClipSelection_SurvivesSerializedObjectRoundTrip()
+        public void PhonemeOverrideRemoveButton_Click_RemovesThatEntry()
         {
-            // 回帰テスト（Default Overlays の clip が Play 突入で .asset 上から外れる不具合）。
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            _so.DefaultOverlays.Add(new OverlaySlotBindingSerializable { slot = BlinkSlotName });
+            _so = CreateProfile();
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName,
+                new PhonemeOverrideSerializable { phoneme = "A", expressionId = "mouth_a_smile" },
+                new PhonemeOverrideSerializable { phoneme = "O", expressionId = "mouth_o_smile" }));
+            _so.Expressions.Add(CreateExpression("mouth_a_smile", "MouthASmile", LipSyncLayerName));
+            _so.Expressions.Add(CreateExpression("mouth_o_smile", "MouthOSmile", LipSyncLayerName));
 
             var root = BuildInspectorRoot();
-            var clipField = root.Q<ObjectField>(FacialCharacterProfileSOInspector.DefaultOverlayAnimationClipFieldName);
-            Assert.That(clipField, Is.Not.Null);
+            var section = FindPhonemeOverridesSection(root, 0);
+            var rows = section.Query<VisualElement>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideRowName).ToList();
+            Assert.That(rows, Has.Count.EqualTo(2));
 
-            var clip = CreateClip("DefaultOverlayClipSelection_RoundTripClip");
-            clipField.value = clip;
+            Click(rows[0].Q<Button>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideRemoveButtonName));
 
-            Assert.That(_so.DefaultOverlays[0].animationClip, Is.SameAs(clip),
-                "clip 割当直後の managed モデルで animationClip が保持される必要があります。");
-
-            _editor.serializedObject.ApplyModifiedProperties();
-            Assert.That(_so.DefaultOverlays[0].animationClip, Is.SameAs(clip),
-                "Inspector serializedObject の ApplyModifiedProperties 後に animationClip が巻き戻りました。");
-
-            var fresh = new SerializedObject(_so);
-            var clipProp = fresh
-                .FindProperty("_defaultOverlays")
-                .GetArrayElementAtIndex(0)
-                .FindPropertyRelative("animationClip");
-            Assert.That(clipProp, Is.Not.Null);
-            Assert.That(clipProp.objectReferenceValue, Is.SameAs(clip),
-                "永続化対象の SerializedObject で animationClip が保持されていません。");
-        }
-
-        [Test]
-        public void CreateInspectorGUI_DefaultOverlayWithStaleSnapshot_DoesNotRewriteData()
-        {
-            // HID-539: 描画でデータを書き換えない（以前は行の描画のたびに snapshot を消していた）。
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            var binding = new OverlaySlotBindingSerializable
-            {
-                slot = BlinkSlotName,
-                cachedSnapshot = new Hidano.FacialControl.Adapters.Json.Dto.OverlaySnapshotDto
-                {
-                    blendShapes = new List<Hidano.FacialControl.Adapters.Json.Dto.BlendShapeSnapshotDto>
-                    {
-                        new Hidano.FacialControl.Adapters.Json.Dto.BlendShapeSnapshotDto { rendererPath = "Body", name = "Blink", value = 1f },
-                    },
-                },
-            };
-            _so.DefaultOverlays.Add(binding);
-
-            BuildInspectorRoot();
-
-            Assert.That(_so.DefaultOverlays[0], Is.SameAs(binding));
-            Assert.That(binding.cachedSnapshot.blendShapes, Has.Count.EqualTo(1),
-                "Inspector を表示しただけで Default Overlay の snapshot が書き換えられました。");
-        }
-
-        [Test]
-        public void DefaultOverlayClipSelection_ClipAssigned_BakesSnapshotThroughSerializedObject()
-        {
-            // HID-539: clip 割当時の cachedSnapshot ベイクは SerializedProperty 経由で確定する。
-            // managed へ直接書くと Inspector の SerializedObject に古い値が残り、後の Apply で消える。
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            _so.DefaultOverlays.Add(new OverlaySlotBindingSerializable { slot = BlinkSlotName });
-
-            var root = BuildInspectorRoot();
-            var clipField = root.Q<ObjectField>(FacialCharacterProfileSOInspector.DefaultOverlayAnimationClipFieldName);
-            clipField.value = CreateBlendShapeClip("DefaultOverlay_BakeClip", "Body", "Blink", 100f);
-
-            _editor.serializedObject.ApplyModifiedProperties();
-
-            var blendShapes = new SerializedObject(_so)
-                .FindProperty("_defaultOverlays")
-                .GetArrayElementAtIndex(0)
-                .FindPropertyRelative("cachedSnapshot")
-                .FindPropertyRelative("blendShapes");
-            Assert.That(blendShapes.arraySize, Is.EqualTo(1), "clip 割当で cachedSnapshot がベイクされていません。");
-            Assert.That(blendShapes.GetArrayElementAtIndex(0).FindPropertyRelative("name").stringValue, Is.EqualTo("Blink"));
-        }
-
-        [Test]
-        public void DefaultOverlayClipSelection_Undo_RestoresPreviousClipAndSnapshot()
-        {
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            _so.DefaultOverlays.Add(new OverlaySlotBindingSerializable { slot = BlinkSlotName });
-
-            var root = BuildInspectorRoot();
-            var clipField = root.Q<ObjectField>(FacialCharacterProfileSOInspector.DefaultOverlayAnimationClipFieldName);
-            clipField.value = CreateBlendShapeClip("DefaultOverlay_UndoClip", "Body", "Blink", 100f);
-            Assert.That(_so.DefaultOverlays[0].animationClip, Is.Not.Null, "前提: clip が割り当てられています。");
-
-            Undo.PerformUndo();
-
-            Assert.That(_so.DefaultOverlays[0].animationClip, Is.Null, "Undo で clip 割当が戻りません。");
-            Assert.That(_so.DefaultOverlays[0].cachedSnapshot.blendShapes, Is.Empty,
-                "Undo で clip と同時にベイクした snapshot も戻る必要があります。");
+            Assert.That(_so.Expressions[0].phonemeOverrides, Has.Count.EqualTo(1));
+            Assert.That(_so.Expressions[0].phonemeOverrides[0].phoneme, Is.EqualTo("O"));
+            Assert.That(_so.Expressions[0].phonemeOverrides[0].expressionId, Is.EqualTo("mouth_o_smile"));
+            Assert.That(
+                section.Query<VisualElement>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideRowName).ToList(),
+                Has.Count.EqualTo(1));
         }
 
         // ====================================================================
@@ -309,11 +258,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         [Test]
         public void DestroyEditor_ThenRebuildForAnotherProfile_DoesNotThrow()
         {
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            _so.Expressions.Add(CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName }));
+            _so = CreateProfile();
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName,
+                new PhonemeOverrideSerializable { phoneme = "A", expressionId = "smile" }));
             BuildInspectorRoot();
 
-            var other = CreateProfileWithSlots(BlinkSlotName);
+            var other = CreateProfile();
             other.name = ProfileName + "_Other";
             _tracked.Add(other);
 
@@ -335,14 +285,15 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             // Inspector (Editor) が破棄されると delayCall 側の FlushAutoSave は target == null で
             // 何もせず、.asset / profile.json が未保存のまま残る。破棄（OnDisable）時点で
             // 保留中の自動保存を同期確定する必要がある。
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            _so.Expressions.Add(CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName }));
+            _so = CreateProfile();
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName));
 
             var root = BuildInspectorRoot();
-            var dropdown = root.Q<DropdownField>(FacialCharacterProfileSOInspector.ExpressionOverlayStateDropdownName);
-            Assert.That(dropdown, Is.Not.Null);
+            var addButton = FindPhonemeOverridesSection(root, 0)
+                .Q<Button>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverrideAddButtonName);
+            Assert.That(addButton, Is.Not.Null);
 
-            dropdown.value = "Suppress";
+            Click(addButton);
 
             Object.DestroyImmediate(_editor);
             _editor = null;
@@ -359,22 +310,30 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         {
             // panel 未接続の Foldout は value 変更で ChangeEvent を発火しないため、
             // OnDisable の一括スイープ（SaveFoldoutViewStates）で SessionState へ保存される必要がある。
-            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so = CreateProfile();
 
             var root = BuildInspectorRoot();
-            var foldout = root.Q<Foldout>(FacialCharacterProfileSOInspector.DefaultOverlaysFoldoutName);
+            var foldout = root.Q<Foldout>(FacialCharacterProfileSOInspector.LayersFoldoutName);
             Assert.That(foldout, Is.Not.Null);
-            Assert.That(foldout.value, Is.True, "前提: Default Overlays セクションは既定で展開されています。");
+            Assert.That(foldout.value, Is.True, "前提: レイヤーと表情セクションは既定で展開されています。");
 
-            foldout.value = false;
+            try
+            {
+                foldout.value = false;
 
-            Object.DestroyImmediate(_editor);
-            _editor = null;
-            root = BuildInspectorRoot();
-            foldout = root.Q<Foldout>(FacialCharacterProfileSOInspector.DefaultOverlaysFoldoutName);
+                Object.DestroyImmediate(_editor);
+                _editor = null;
+                root = BuildInspectorRoot();
+                foldout = root.Q<Foldout>(FacialCharacterProfileSOInspector.LayersFoldoutName);
 
-            Assert.That(foldout.value, Is.False,
-                "Inspector 再構築後も直前の Foldout 折りたたみ状態が復元される必要があります。");
+                Assert.That(foldout.value, Is.False,
+                    "Inspector 再構築後も直前の Foldout 折りたたみ状態が復元される必要があります。");
+            }
+            finally
+            {
+                // 既定（展開）に戻し、後続テストや手作業の表示に持ち越さない。
+                foldout.value = true;
+            }
         }
 
         // ====================================================================
@@ -384,8 +343,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         [Test]
         public void CreateInspectorGUI_NoReferenceModel_ExpressionRowShowsReferenceModelPlaceholder()
         {
-            _so = CreateProfileWithSlots(BlinkSlotName);
-            var expression = CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName });
+            _so = CreateProfile();
+            var expression = CreateExpression("smile", "Smile", EmotionLayerName);
             expression.animationClip = CreateClip("Thumbnail_NoReferenceModel_Clip");
             _so.Expressions.Add(expression);
 
@@ -401,11 +360,11 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
         [Test]
         public void CreateInspectorGUI_ReferenceModelWithoutClip_ExpressionRowShowsClipPlaceholder()
         {
-            _so = CreateProfileWithSlots(BlinkSlotName);
+            _so = CreateProfile();
             var model = new GameObject("Thumbnail_ReferenceModel");
             _tracked.Add(model);
             _so.ReferenceModel = model;
-            _so.Expressions.Add(CreateExpression(new OverlaySlotBindingSerializable { slot = BlinkSlotName }));
+            _so.Expressions.Add(CreateExpression("smile", "Smile", EmotionLayerName));
 
             var root = BuildInspectorRoot();
 
@@ -425,7 +384,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             return _editor.CreateInspectorGUI();
         }
 
-        private static FacialCharacterProfileSO CreateProfileWithSlots(params string[] slots)
+        private static FacialCharacterProfileSO CreateProfile()
         {
             var so = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
             so.name = ProfileName;
@@ -434,19 +393,54 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
                 name = EmotionLayerName,
                 priority = 0,
             });
-            SetSlots(so, slots);
+            so.Layers.Add(new LayerDefinitionSerializable
+            {
+                name = LipSyncLayerName,
+                priority = 1,
+            });
             return so;
         }
 
-        private static ExpressionSerializable CreateExpression(OverlaySlotBindingSerializable binding)
+        private static ExpressionSerializable CreateExpression(
+            string id,
+            string name,
+            string layer,
+            params PhonemeOverrideSerializable[] phonemeOverrides)
         {
             return new ExpressionSerializable
             {
-                id = "smile",
-                name = "Smile",
-                layer = EmotionLayerName,
-                overlays = new List<OverlaySlotBindingSerializable> { binding },
+                id = id,
+                name = name,
+                layer = layer,
+                phonemeOverrides = new List<PhonemeOverrideSerializable>(phonemeOverrides),
             };
+        }
+
+        private static VisualElement FindPhonemeOverridesSection(VisualElement root, int expressionIndex)
+        {
+            var rows = root.Query<Foldout>(FacialCharacterProfileSOInspector.ExpressionRowFoldoutName).ToList();
+            Assert.That(rows.Count, Is.GreaterThan(expressionIndex), "Expression の行が見つかりません。");
+            var section = rows[expressionIndex].Q<Foldout>(FacialCharacterProfileSOInspector.ExpressionPhonemeOverridesFoldoutName);
+            Assert.That(section, Is.Not.Null, "リップシンクの口形の差し替え欄が見つかりません。");
+            return section;
+        }
+
+        /// <summary>
+        /// ボタンのクリックを模す。panel に接続されていない要素へはクリックイベントが配送されないため、
+        /// UI Toolkit の <see cref="Clickable"/> が持つ通知メソッドを reflection で直接呼ぶ（操作の準備目的のみ。
+        /// 検証は SO の公開状態で行う）。
+        /// </summary>
+        private static void Click(Button button)
+        {
+            Assert.That(button, Is.Not.Null);
+            var invoke = typeof(Clickable).GetMethod(
+                "Invoke",
+                BindingFlags.Instance | BindingFlags.NonPublic,
+                null,
+                new[] { typeof(EventBase) },
+                null);
+            Assert.That(invoke, Is.Not.Null, "Clickable.Invoke(EventBase) が見つかりません。");
+            invoke.Invoke(button.clickable, new object[] { null });
         }
 
         private AnimationClip CreateClip(string name)
@@ -456,32 +450,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             return clip;
         }
 
-        private AnimationClip CreateBlendShapeClip(string name, string rendererPath, string blendShape, float value)
-        {
-            var clip = CreateClip(name);
-            clip.SetCurve(rendererPath, typeof(SkinnedMeshRenderer), "blendShape." + blendShape, AnimationCurve.Constant(0f, 1f, value));
-            return clip;
-        }
-
-        private static void SetSlots(FacialCharacterProfileSO so, params string[] slots)
-        {
-            var serialized = new SerializedObject(so);
-            serialized.Update();
-            var slotsProperty = serialized.FindProperty("_slots");
-            Assert.That(slotsProperty, Is.Not.Null, "_slots SerializedProperty が見つかりません。");
-            slotsProperty.ClearArray();
-
-            for (int i = 0; i < slots.Length; i++)
-            {
-                slotsProperty.InsertArrayElementAtIndex(i);
-                slotsProperty.GetArrayElementAtIndex(i).stringValue = slots[i];
-            }
-
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-        }
-
         /// <summary>
-        /// テスト後始末専用: overlay 操作で予約された自動保存を解除し、破棄時の同期フラッシュで
+        /// テスト後始末専用: 編集操作で予約された自動保存を解除し、破棄時の同期フラッシュで
         /// StreamingAssets へ書き出されないようにする（private への reflection は後始末目的のみ）。
         /// </summary>
         private static void CancelPendingAutoSave(UnityEditor.Editor editor)

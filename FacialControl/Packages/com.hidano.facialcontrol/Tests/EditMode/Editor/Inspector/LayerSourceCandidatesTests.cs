@@ -25,7 +25,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
                 new DeclaredBinding("osc", "osc"),
             };
 
-            IReadOnlyList<string> candidates = LayerSourceCandidates.Build(bindings, new[] { "emotion" }, null);
+            IReadOnlyList<string> candidates = LayerSourceCandidates.Build(bindings, new[] { "emotion" });
 
             CollectionAssert.AreEqual(new[] { "input-system", "input-system:analog", "osc" }, candidates);
         }
@@ -37,7 +37,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             binding.TargetInputs.Add(new TargetLayerInput("overlay", "input-system:overlay.overlay"));
 
             IReadOnlyList<string> candidates = LayerSourceCandidates.Build(
-                new List<AdapterBindingBase> { binding }, new[] { "emotion", "overlay" }, null);
+                new List<AdapterBindingBase> { binding }, new[] { "emotion", "overlay" });
 
             CollectionAssert.AreEqual(new[] { "input-system" }, candidates, "自動で宣言されるソースは選ばせない。");
         }
@@ -51,7 +51,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             binding.GazeDeclarations.Add(new GazeSourceDeclaration("eye", true));
 
             IReadOnlyList<string> candidates = LayerSourceCandidates.Build(
-                new List<AdapterBindingBase> { binding }, new[] { "emotion" }, null);
+                new List<AdapterBindingBase> { binding }, new[] { "emotion" });
 
             CollectionAssert.AreEqual(new[] { "input-system" }, candidates, "目線はレイヤーに値を出さない。");
         }
@@ -66,19 +66,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
                 new DeclaredBinding("input-system", "input-system"),
             };
 
-            IReadOnlyList<string> candidates = LayerSourceCandidates.Build(bindings, new[] { "emotion" }, null);
+            IReadOnlyList<string> candidates = LayerSourceCandidates.Build(bindings, new[] { "emotion" });
 
             CollectionAssert.AreEqual(new[] { "input-system" }, candidates);
-        }
-
-        [Test]
-        public void Build_ReservedPhonemeSlots_AddsCoreOverlaySlotSources()
-        {
-            IReadOnlyList<string> candidates = LayerSourceCandidates.Build(
-                new List<AdapterBindingBase>(), new[] { "overlay" }, new[] { "blink", "a", "i" });
-
-            CollectionAssert.AreEqual(new[] { "overlay:a", "overlay:i" }, candidates,
-                "core が登録するのは予約音素 slot の overlay:<slot> だけ。");
         }
 
         [Test]
@@ -90,7 +80,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
                 new DeclaredBinding("osc", "osc"),
             };
 
-            IReadOnlyList<string> candidates = LayerSourceCandidates.Build(bindings, new[] { "emotion" }, null);
+            IReadOnlyList<string> candidates = LayerSourceCandidates.Build(bindings, new[] { "emotion" });
 
             CollectionAssert.AreEqual(new[] { "osc" }, candidates);
         }

@@ -1,32 +1,35 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.LipSync.Adapters;
 using Hidano.FacialControl.LipSync.Adapters.PhonemeEntries;
 using Hidano.FacialControl.LipSync.Tests.Shared;
 using NUnit.Framework;
-using UnityEngine.TestTools;
 
 using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
 {
     /// <summary>
-    /// Expression の phoneme Override / Suppress 解決を
-    /// <see cref="LipSyncPhonemeOverlayInputSource"/>（解決コンテキスト付き）で検証する。
-    /// Override は口形状 snapshot の差し替えであり、駆動 weight（音素 weight × 音量）は
-    /// 既定 snapshot と同じ値を使い回す。レイヤー集約まで含めた実経路の検証は
-    /// <see cref="PhonemeOverlayPreemptionTests"/> が担う。
+    /// 表情ごとの口形の差し替え（<see cref="Expression.PhonemeOverrides"/> を解決した <see cref="PhonemeOverrideShape"/>）と
+    /// 口形 Expression の抑止を、<see cref="LipSyncPhonemeOverlayInputSource"/> 単体で検証する。
+    /// 差し替えは口形の置き換えであり、駆動 weight（音素 weight × 音量）は既定の口形と同じ値を使い回す。
+    /// レイヤー集約まで含めた実経路の検証は <see cref="PhonemeOverlayPreemptionTests"/> が担う。
     /// </summary>
     [TestFixture]
     [MediumTest]
     public sealed class PhonemeOverlayIntegrationTests : SizedTestFixture
     {
         private const string EmotionLayer = "emotion";
-        private const string FacePath = "Face";
+        private const string EyeLayer = "eye";
         private const string MouthA = "Mouth_A";
         private const string MouthI = "Mouth_I";
+        private const string DefaultMouthA = "mouth_a";
+        private const string DefaultMouthI = "mouth_i";
+        private const string SmileMouthA = "mouth_a_smile";
+        private const string AngryMouthA = "mouth_a_angry";
+        private const string WinkMouthA = "mouth_a_wink";
         private const float Tolerance = 1e-5f;
 
         private static readonly string[] BlendShapeNames =
@@ -35,239 +38,219 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
             MouthI,
         };
 
+        private static readonly Expression Smile = new Expression("smile", "Smile", EmotionLayer);
+        private static readonly Expression Angry = new Expression("angry", "Angry", EmotionLayer);
+        private static readonly Expression Neutral = new Expression("neutral", "Neutral", EmotionLayer);
+        private static readonly Expression Wink = new Expression("wink", "Wink", EyeLayer);
+
         private readonly StubActiveExpressionProvider _activeProvider = new StubActiveExpressionProvider();
 
-        [UnityTest]
-        public IEnumerator ActiveExpressionWithOverride_PhonemeSlot_ProducesSnapshotInOneFrame()
+        [Test]
+        public void TryWriteValues_TriggerExpressionActive_UsesOverrideShape()
         {
-            ExpressionSnapshot overrideSnapshot = Snapshot("smile-a", new BlendShapeSnapshot(FacePath, MouthA, 0.82f));
-            FacialProfile profile = BuildProfile(
-                smileOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.A, suppress: false, snapshot: overrideSnapshot),
-                });
-            _activeProvider.Active = profile.FindExpressionById("smile");
-
-            using FrameRig rig = CreateRig(profile);
+            using FrameRig rig = CreateRig();
+            _activeProvider.Set(EmotionLayer, Smile);
             rig.SetLipSyncFrame(1f, ("A", 1f));
-            yield return null;
 
-            Assert.That(rig.DefaultWouldWrite(PhonemeOverlaySlots.A), Is.True);
+            Assert.That(rig.DefaultWouldWrite("A"), Is.True);
             Assert.That(rig.DefaultOutput[0], Is.EqualTo(0.35f).Within(Tolerance));
 
-            bool wrote = rig.TryResolve(PhonemeOverlaySlots.A);
+            bool wrote = rig.TryResolve("A");
 
-            // override snapshot が既定 snapshot を置き換え、同じ駆動 weight (1×1) で出力される。
+            // 差し替え先の口形が既定の口形を置き換え、同じ駆動 weight (1×1) で出力される。
             Assert.That(wrote, Is.True);
             Assert.That(rig.Output[0], Is.EqualTo(0.82f).Within(Tolerance));
             Assert.That(rig.Output[1], Is.EqualTo(0f).Within(Tolerance));
         }
 
-        [UnityTest]
-        public IEnumerator ActiveExpressionWithOverride_PhonemeSlot_ScalesByDriveWeight()
+        [Test]
+        public void TryWriteValues_TriggerExpressionActive_ScalesOverrideShapeByDriveWeight()
         {
-            ExpressionSnapshot overrideSnapshot = Snapshot("smile-a", new BlendShapeSnapshot(FacePath, MouthA, 0.82f));
-            FacialProfile profile = BuildProfile(
-                smileOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.A, suppress: false, snapshot: overrideSnapshot),
-                });
-            _activeProvider.Active = profile.FindExpressionById("smile");
-
-            using FrameRig rig = CreateRig(profile);
+            using FrameRig rig = CreateRig();
+            _activeProvider.Set(EmotionLayer, Smile);
             rig.SetLipSyncFrame(0.5f, ("A", 0.5f));
-            yield return null;
 
-            bool wrote = rig.TryResolve(PhonemeOverlaySlots.A);
+            bool wrote = rig.TryResolve("A");
 
-            // 駆動 weight は「元の a に流れてきた値」（0.5×0.5）を使い回す。
+            // 駆動 weight は「既定の口形に流れてきた値」（0.5×0.5）を使い回す。
             Assert.That(wrote, Is.True);
             Assert.That(rig.Output[0], Is.EqualTo(0.82f * 0.25f).Within(Tolerance));
         }
 
-        [UnityTest]
-        public IEnumerator ActiveExpressionWithOverride_SilentFrame_ProducesNoOutput()
+        [Test]
+        public void TryWriteValues_TriggerExpressionActiveAndSilent_ProducesNoOutput()
         {
-            ExpressionSnapshot overrideSnapshot = Snapshot("smile-a", new BlendShapeSnapshot(FacePath, MouthA, 0.82f));
-            FacialProfile profile = BuildProfile(
-                smileOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.A, suppress: false, snapshot: overrideSnapshot),
-                });
-            _activeProvider.Active = profile.FindExpressionById("smile");
-
-            using FrameRig rig = CreateRig(profile);
+            using FrameRig rig = CreateRig();
+            _activeProvider.Set(EmotionLayer, Smile);
             rig.SetLipSyncFrame(0f, ("A", 1f));
-            yield return null;
 
-            // Override は静的オーバーレイではない。無音フレームでは出力されない。
-            Assert.That(rig.TryResolve(PhonemeOverlaySlots.A), Is.False);
+            // 差し替えは静的オーバーレイではない。無音フレームでは差し替え中でも出力しない。
+            Assert.That(rig.TryResolve("A"), Is.False);
         }
 
-        [UnityTest]
-        public IEnumerator ActiveExpressionWithSuppress_PhonemeSlot_BlocksLipSyncOutput()
+        [Test]
+        public void TryWriteValues_NoActiveExpressionOrExpressionWithoutOverride_UsesDefaultShape()
         {
-            FacialProfile profile = BuildProfile(
-                smileOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.A, suppress: true, snapshot: null),
-                });
-            _activeProvider.Active = profile.FindExpressionById("smile");
-
-            using FrameRig rig = CreateRig(profile);
+            using FrameRig rig = CreateRig();
             rig.SetLipSyncFrame(1f, ("A", 1f));
-            yield return null;
 
-            Assert.That(rig.DefaultWouldWrite(PhonemeOverlaySlots.A), Is.True);
-            Assert.That(rig.DefaultOutput[0], Is.EqualTo(0.35f).Within(Tolerance));
+            _activeProvider.Set(EmotionLayer, null);
+            Assert.That(rig.TryResolve("A"), Is.True);
+            Assert.That(rig.Output[0], Is.EqualTo(0.35f).Within(Tolerance));
 
-            bool wrote = rig.TryResolve(PhonemeOverlaySlots.A);
-
-            Assert.That(wrote, Is.False);
-            Assert.That(rig.Output[0], Is.EqualTo(0f).Within(Tolerance));
-            Assert.That(rig.Output[1], Is.EqualTo(0f).Within(Tolerance));
-        }
-
-        [UnityTest]
-        public IEnumerator NoActiveOverride_PhonemeSlot_DelegatesToLipSyncDefault()
-        {
-            FacialProfile profile = BuildProfile(
-                smileOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.A, suppress: false, snapshot: null),
-                });
-            _activeProvider.Active = profile.FindExpressionById("smile");
-
-            using FrameRig rig = CreateRig(profile);
-            rig.SetLipSyncFrame(1f, ("A", 1f));
-            yield return null;
-
-            bool wrote = rig.TryResolve(PhonemeOverlaySlots.A);
-
-            Assert.That(wrote, Is.True);
+            _activeProvider.Set(EmotionLayer, Neutral);
+            Assert.That(rig.TryResolve("A"), Is.True);
             Assert.That(rig.Output[0], Is.EqualTo(0.35f).Within(Tolerance));
             Assert.That(rig.Output[1], Is.EqualTo(0f).Within(Tolerance));
         }
 
-        [UnityTest]
-        public IEnumerator ExpressionSwitch_BetweenTwoOverrides_ReflectsNewSnapshotInOneFrame()
+        [Test]
+        public void TryWriteValues_SwitchBetweenTwoTriggerExpressions_ReflectsNewShapeImmediately()
         {
-            ExpressionSnapshot smileSnapshot = Snapshot("smile-a", new BlendShapeSnapshot(FacePath, MouthA, 0.7f));
-            ExpressionSnapshot angrySnapshot = Snapshot("angry-a", new BlendShapeSnapshot(FacePath, MouthA, 0.2f));
-            FacialProfile profile = BuildProfile(
-                smileOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.A, suppress: false, snapshot: smileSnapshot),
-                },
-                angryOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.A, suppress: false, snapshot: angrySnapshot),
-                });
-
-            using FrameRig rig = CreateRig(profile);
+            using FrameRig rig = CreateRig();
             rig.SetLipSyncFrame(1f, ("A", 1f));
 
-            _activeProvider.Active = profile.FindExpressionById("smile");
-            yield return null;
-            Assert.That(rig.TryResolve(PhonemeOverlaySlots.A), Is.True);
-            Assert.That(rig.Output[0], Is.EqualTo(0.7f).Within(Tolerance));
+            _activeProvider.Set(EmotionLayer, Smile);
+            Assert.That(rig.TryResolve("A"), Is.True);
+            Assert.That(rig.Output[0], Is.EqualTo(0.82f).Within(Tolerance));
 
-            _activeProvider.Active = profile.FindExpressionById("angry");
-            yield return null;
-            Assert.That(rig.TryResolve(PhonemeOverlaySlots.A), Is.True);
+            _activeProvider.Set(EmotionLayer, Angry);
+            Assert.That(rig.TryResolve("A"), Is.True);
             Assert.That(rig.Output[0], Is.EqualTo(0.2f).Within(Tolerance));
         }
 
-        [UnityTest]
-        public IEnumerator BaseExpressionOnly_PhonemeSlot_UsesDefaultOverlaysThenLipSync()
+        [Test]
+        public void TryWriteValues_OverrideOnOtherPhoneme_DoesNotChangeThisPhoneme()
         {
-            ExpressionSnapshot defaultSnapshot = Snapshot("default-i", new BlendShapeSnapshot(FacePath, MouthI, 0.64f));
-            FacialProfile profileWithDefault = BuildProfile(
-                defaultOverlays: new[]
-                {
-                    new OverlaySlotBinding(PhonemeOverlaySlots.I, suppress: false, snapshot: defaultSnapshot),
-                });
-            _activeProvider.Active = null;
+            using FrameRig rig = CreateRig();
+            _activeProvider.Set(EmotionLayer, Smile);
+            rig.SetLipSyncFrame(1f, ("I", 1f));
 
-            using FrameRig defaultRig = CreateRig(profileWithDefault);
-            defaultRig.SetLipSyncFrame(1f, ("I", 1f));
-            yield return null;
-
-            Assert.That(defaultRig.TryResolve(PhonemeOverlaySlots.I), Is.True);
-            Assert.That(defaultRig.Output[0], Is.EqualTo(0f).Within(Tolerance));
-            Assert.That(defaultRig.Output[1], Is.EqualTo(0.64f).Within(Tolerance));
-
-            FacialProfile profileWithoutDefault = BuildProfile();
-            using FrameRig fallbackRig = CreateRig(profileWithoutDefault);
-            fallbackRig.SetLipSyncFrame(1f, ("I", 1f));
-            yield return null;
-
-            Assert.That(fallbackRig.TryResolve(PhonemeOverlaySlots.I), Is.True);
-            Assert.That(fallbackRig.Output[0], Is.EqualTo(0f).Within(Tolerance));
-            Assert.That(fallbackRig.Output[1], Is.EqualTo(0.5f).Within(Tolerance));
+            Assert.That(rig.TryResolve("I"), Is.True);
+            Assert.That(rig.Output[0], Is.EqualTo(0f).Within(Tolerance));
+            Assert.That(rig.Output[1], Is.EqualTo(0.5f).Within(Tolerance));
         }
 
-        private FrameRig CreateRig(FacialProfile profile)
+        [Test]
+        public void TryWriteValues_TriggersActiveOnTwoLayers_FirstListedLayerWins()
         {
-            return new FrameRig(profile, _activeProvider);
+            // binding は差し替えを持つ表情のレイヤーの priority が高い順に並べて渡す。先に並んだ方が勝つ。
+            using FrameRig rig = CreateRig(winkFirst: true);
+            _activeProvider.Set(EmotionLayer, Smile);
+            _activeProvider.Set(EyeLayer, Wink);
+            rig.SetLipSyncFrame(1f, ("A", 1f));
+
+            Assert.That(rig.TryResolve("A"), Is.True);
+            Assert.That(rig.Output[0], Is.EqualTo(0.5f).Within(Tolerance));
         }
 
-        private static FacialProfile BuildProfile(
-            OverlaySlotBinding[] smileOverlays = null,
-            OverlaySlotBinding[] angryOverlays = null,
-            OverlaySlotBinding[] defaultOverlays = null)
+        [Test]
+        public void TryWriteValues_DefaultShapeExpressionHalfSuppressed_HalvesOutput()
         {
-            var smile = new Expression(
-                id: "smile",
-                name: "Smile",
-                layer: EmotionLayer,
-                transitionDuration: Expression.DefaultTransitionDuration,
-                transitionCurve: default,
-                blendShapeValues: null,
-                overlays: smileOverlays);
-            var angry = new Expression(
-                id: "angry",
-                name: "Angry",
-                layer: EmotionLayer,
-                transitionDuration: Expression.DefaultTransitionDuration,
-                transitionCurve: default,
-                blendShapeValues: null,
-                overlays: angryOverlays);
+            using FrameRig rig = CreateRig();
+            rig.Suppression.SetFactorForTesting(DefaultMouthA, 0.5f);
+            rig.SetLipSyncFrame(1f, ("A", 1f));
 
+            Assert.That(rig.TryResolve("A"), Is.True);
+            Assert.That(rig.Output[0], Is.EqualTo(0.35f * 0.5f).Within(Tolerance));
+        }
+
+        [Test]
+        public void TryWriteValues_DefaultShapeExpressionFullySuppressed_ProducesNoOutput()
+        {
+            using FrameRig rig = CreateRig();
+            rig.Suppression.SetFactorForTesting(DefaultMouthA, 1f);
+            rig.SetLipSyncFrame(1f, ("A", 1f));
+
+            Assert.That(rig.TryResolve("A"), Is.False);
+            Assert.That(rig.Output[0], Is.EqualTo(0f).Within(Tolerance));
+        }
+
+        [Test]
+        public void TryWriteValues_OverrideTargetSuppressed_SuppressesOverrideShapeOnly()
+        {
+            // 抑止は「いま使っている口形の Expression」で判定する。差し替え中は差し替え先を見る。
+            using FrameRig rig = CreateRig();
+            _activeProvider.Set(EmotionLayer, Smile);
+            rig.SetLipSyncFrame(1f, ("A", 1f));
+
+            rig.Suppression.SetFactorForTesting(DefaultMouthA, 1f);
+            Assert.That(rig.TryResolve("A"), Is.True, "既定の口形が抑止されていても、差し替え先は出る。");
+            Assert.That(rig.Output[0], Is.EqualTo(0.82f).Within(Tolerance));
+
+            rig.Suppression.SetFactorForTesting(SmileMouthA, 1f);
+            Assert.That(rig.TryResolve("A"), Is.False, "差し替え先が抑止されていれば出ない。");
+        }
+
+        private FrameRig CreateRig(bool winkFirst = false)
+        {
+            var smileShape = new PhonemeOverrideShape(Smile.Id, EmotionLayer, SmileMouthA, new[] { 0.82f, 0f });
+            var angryShape = new PhonemeOverrideShape(Angry.Id, EmotionLayer, AngryMouthA, new[] { 0.2f, 0f });
+            var winkShape = new PhonemeOverrideShape(Wink.Id, EyeLayer, WinkMouthA, new[] { 0.5f, 0f });
+            IReadOnlyList<PhonemeOverrideShape> overridesForA = winkFirst
+                ? new[] { winkShape, smileShape, angryShape }
+                : new[] { smileShape, angryShape };
+
+            var overrides = new Dictionary<string, IReadOnlyList<PhonemeOverrideShape>>(StringComparer.Ordinal)
+            {
+                { "A", overridesForA },
+                { "I", Array.Empty<PhonemeOverrideShape>() },
+            };
+            var defaults = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                { "A", DefaultMouthA },
+                { "I", DefaultMouthI },
+            };
+
+            return new FrameRig(BuildProfile(), _activeProvider, defaults, overrides);
+        }
+
+        /// <summary>抑止係数の対象になる口形 Expression だけを持つ Profile。</summary>
+        private static FacialProfile BuildProfile()
+        {
             return new FacialProfile(
                 schemaVersion: "1.0",
-                layers: new[] { new LayerDefinition(EmotionLayer, 0, ExclusionMode.LastWins) },
-                expressions: new[] { smile, angry },
-                defaultOverlays: defaultOverlays,
-                slots: PhonemeOverlaySlots.ReservedNames.ToArray());
-        }
-
-        private static ExpressionSnapshot Snapshot(string id, params BlendShapeSnapshot[] blendShapes)
-        {
-            return new ExpressionSnapshot(
-                id: id,
-                transitionDuration: Expression.DefaultTransitionDuration,
-                transitionCurvePreset: TransitionCurvePreset.Linear,
-                blendShapes: blendShapes,
-                bones: null,
-                rendererPaths: new[] { FacePath });
+                layers: new[]
+                {
+                    new LayerDefinition(EmotionLayer, 0, ExclusionMode.LastWins),
+                    new LayerDefinition(EyeLayer, 1, ExclusionMode.LastWins),
+                    new LayerDefinition("lipsync", 2, ExclusionMode.Blend),
+                },
+                expressions: new[]
+                {
+                    Smile,
+                    Angry,
+                    Neutral,
+                    Wink,
+                    new Expression(DefaultMouthA, "A", "lipsync"),
+                    new Expression(DefaultMouthI, "I", "lipsync"),
+                    new Expression(SmileMouthA, "A (smile)", "lipsync"),
+                    new Expression(AngryMouthA, "A (angry)", "lipsync"),
+                    new Expression(WinkMouthA, "A (wink)", "lipsync"),
+                });
         }
 
         private sealed class FrameRig : IDisposable
         {
-            private readonly FacialProfile _profile;
             private readonly StubActiveExpressionProvider _activeProvider;
             private readonly FakePhonemeWeightSource _weightSource;
             private readonly ULipSyncProvider _provider;
+            private readonly IReadOnlyDictionary<string, string> _defaultExpressionIds;
+            private readonly IReadOnlyDictionary<string, IReadOnlyList<PhonemeOverrideShape>> _overrides;
             private readonly Dictionary<string, LipSyncPhonemeOverlayInputSource> _resolvingSources =
                 new Dictionary<string, LipSyncPhonemeOverlayInputSource>(StringComparer.Ordinal);
             private readonly Dictionary<string, LipSyncPhonemeOverlayInputSource> _plainSources =
                 new Dictionary<string, LipSyncPhonemeOverlayInputSource>(StringComparer.Ordinal);
 
-            public FrameRig(FacialProfile profile, StubActiveExpressionProvider activeProvider)
+            public FrameRig(
+                FacialProfile profile,
+                StubActiveExpressionProvider activeProvider,
+                IReadOnlyDictionary<string, string> defaultExpressionIds,
+                IReadOnlyDictionary<string, IReadOnlyList<PhonemeOverrideShape>> overrides)
             {
-                _profile = profile;
                 _activeProvider = activeProvider;
+                _defaultExpressionIds = defaultExpressionIds;
+                _overrides = overrides;
                 _weightSource = new FakePhonemeWeightSource();
                 _provider = new ULipSyncProvider(
                     _weightSource,
@@ -277,9 +260,12 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
                         new PhonemeSnapshot("I", new[] { 0f, 0.5f }),
                     },
                     BlendShapeNames.Length);
+                Suppression = new ExpressionSuppressionState(profile);
                 Output = new float[BlendShapeNames.Length];
                 DefaultOutput = new float[BlendShapeNames.Length];
             }
+
+            public ExpressionSuppressionState Suppression { get; }
 
             public float[] Output { get; }
 
@@ -296,23 +282,21 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
             }
 
             /// <summary>
-            /// Override / Suppress / DefaultOverlays を解決する本番構成の
-            /// <see cref="LipSyncPhonemeOverlayInputSource"/> で当該 slot を評価する。
+            /// 差し替えと抑止を解決する本番構成の <see cref="LipSyncPhonemeOverlayInputSource"/> で音素を評価する。
             /// </summary>
-            public bool TryResolve(string slot)
+            public bool TryResolve(string phonemeId)
             {
                 Array.Clear(Output, 0, Output.Length);
-                return GetResolvingSource(slot).TryWriteValues(Output);
+                return GetResolvingSource(phonemeId).TryWriteValues(Output);
             }
 
             /// <summary>
-            /// 解決コンテキスト無し（既定出力のみ）の source で当該 slot を評価する。
-            /// 「Override / Suppress が無ければ何が出ていたか」の対比用。
+            /// 差し替えも抑止も持たない source で音素を評価する（「差し替えが無ければ何が出ていたか」の対比用）。
             /// </summary>
-            public bool DefaultWouldWrite(string slot)
+            public bool DefaultWouldWrite(string phonemeId)
             {
                 Array.Clear(DefaultOutput, 0, DefaultOutput.Length);
-                return GetPlainSource(slot).TryWriteValues(DefaultOutput);
+                return GetPlainSource(phonemeId).TryWriteValues(DefaultOutput);
             }
 
             public void Dispose()
@@ -320,51 +304,58 @@ namespace Hidano.FacialControl.LipSync.Tests.PlayMode.Integration
                 _provider.Dispose();
             }
 
-            private LipSyncPhonemeOverlayInputSource GetResolvingSource(string slot)
+            private LipSyncPhonemeOverlayInputSource GetResolvingSource(string phonemeId)
             {
-                if (_resolvingSources.TryGetValue(slot, out LipSyncPhonemeOverlayInputSource source))
+                if (_resolvingSources.TryGetValue(phonemeId, out LipSyncPhonemeOverlayInputSource source))
                 {
                     return source;
                 }
 
                 source = new LipSyncPhonemeOverlayInputSource(
-                    InputSourceId.Parse("lipsync:" + slot),
-                    PhonemeOverlaySlots.MapReservedToPhonemeId(slot),
+                    InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, phonemeId)),
+                    phonemeId,
                     _provider,
                     BlendShapeNames.Length,
-                    slot,
-                    BlendShapeNames,
-                    _profile,
-                    _activeProvider,
-                    EmotionLayer);
-                _resolvingSources.Add(slot, source);
+                    _defaultExpressionIds[phonemeId],
+                    _overrides[phonemeId],
+                    _activeProvider);
+                source.SetExpressionSuppression(Suppression);
+                _resolvingSources.Add(phonemeId, source);
                 return source;
             }
 
-            private LipSyncPhonemeOverlayInputSource GetPlainSource(string slot)
+            private LipSyncPhonemeOverlayInputSource GetPlainSource(string phonemeId)
             {
-                if (_plainSources.TryGetValue(slot, out LipSyncPhonemeOverlayInputSource source))
+                if (_plainSources.TryGetValue(phonemeId, out LipSyncPhonemeOverlayInputSource source))
                 {
                     return source;
                 }
 
                 source = new LipSyncPhonemeOverlayInputSource(
-                    InputSourceId.Parse("lipsync:" + slot),
-                    PhonemeOverlaySlots.MapReservedToPhonemeId(slot),
+                    InputSourceId.Parse(LipSyncPhonemeOverlayInputSource.ComposeId(ULipSyncAdapterBinding.DefaultSlug, phonemeId)),
+                    phonemeId,
                     _provider,
                     BlendShapeNames.Length);
-                _plainSources.Add(slot, source);
+                _plainSources.Add(phonemeId, source);
                 return source;
             }
         }
 
         private sealed class StubActiveExpressionProvider : IActiveExpressionProvider
         {
-            public Expression? Active;
+            private readonly Dictionary<string, Expression?> _activeByLayer =
+                new Dictionary<string, Expression?>(StringComparer.Ordinal);
+
+            public void Set(string layerName, Expression? expression)
+            {
+                _activeByLayer[layerName] = expression;
+            }
 
             public Expression? TryGetTopActiveExpression(string layerName)
             {
-                return Active;
+                return layerName != null && _activeByLayer.TryGetValue(layerName, out Expression? active)
+                    ? active
+                    : null;
             }
         }
     }

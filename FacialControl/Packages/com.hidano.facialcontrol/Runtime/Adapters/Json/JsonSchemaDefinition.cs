@@ -33,14 +33,8 @@ namespace Hidano.FacialControl.Adapters.Json
             /// <summary>expressions フィールド名</summary>
             public const string Expressions = "expressions";
 
-            /// <summary>slots フィールド名（profile root、overlay slot 識別子の宣言）</summary>
-            public const string Slots = "slots";
-
             /// <summary>rendererPaths フィールド名</summary>
             public const string RendererPaths = "rendererPaths";
-
-            /// <summary>defaultOverlays フィールド名（profile root、Overlay 機能の slot 別 fallback 宣言）</summary>
-            public const string DefaultOverlays = "defaultOverlays";
 
             /// <summary>
             /// bonePoses フィールド名。
@@ -139,24 +133,21 @@ namespace Hidano.FacialControl.Adapters.Json
                 public const string SuppressedExpressions = "suppressedExpressions";
 
                 /// <summary>
-                /// snapshot 内の overlays フィールド名（slot 別 overlay binding）。
+                /// 音素ごとの口形の差し替え表（この表情の間だけ音素の口形を別の Expression にする。HID-533）。
                 /// </summary>
-                public const string Overlays = "overlays";
+                public const string PhonemeOverrides = "phonemeOverrides";
             }
 
             /// <summary>
-            /// OverlaySlotBinding (overlays / defaultOverlays の各エントリ) のフィールド名。
+            /// <c>expressions[].phonemeOverrides[]</c> の各エントリのフィールド名（HID-533）。
             /// </summary>
-            public static class OverlaySlot
+            public static class PhonemeOverride
             {
-                /// <summary>slot 識別子</summary>
-                public const string Slot = "slot";
+                /// <summary>音素の id（大文字小文字を区別しない）</summary>
+                public const string Phoneme = "phoneme";
 
-                /// <summary>当該 slot の overlay を明示的に抑制するかどうか</summary>
-                public const string Suppress = "suppress";
-
-                /// <summary>個別 override として適用する ExpressionSnapshot</summary>
-                public const string Snapshot = "snapshot";
+                /// <summary>差し替え先 Expression の id</summary>
+                public const string Expression = "expression";
             }
 
             /// <summary>
@@ -299,8 +290,7 @@ namespace Hidano.FacialControl.Adapters.Json
         /// </summary>
         public const string SampleProfileJson = @"{
     ""schemaVersion"": ""1.0"",
-    ""slots"": [""blink""],
-    ""rendererPaths"": [""Armature/Body"", ""Face""],
+    ""rendererPaths"":[""Armature/Body"", ""Face""],
     ""layers"": [
         {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
             {""id"": ""input""},
@@ -319,6 +309,9 @@ namespace Hidano.FacialControl.Adapters.Json
             ""name"": ""笑顔"",
             ""layer"": ""emotion"",
             ""layerOverrideMask"": [""lipsync""],
+            ""phonemeOverrides"": [
+                {""phoneme"": ""A"", ""expression"": ""mouth_a_smile""}
+            ],
             ""snapshot"": {
                 ""transitionDuration"": 0.0667,
                 ""transitionCurvePreset"": ""EaseInOut"",
@@ -328,19 +321,7 @@ namespace Hidano.FacialControl.Adapters.Json
                     {""rendererPath"": ""Face"", ""name"": ""Fcl_EYE_Joy_R"", ""value"": 0.6}
                 ],
                 ""bones"": [],
-                ""rendererPaths"": [""Armature/Body"", ""Face""],
-                ""overlays"": [
-                    {""slot"": ""blink"", ""suppress"": false, ""snapshot"": {
-                        ""transitionDuration"": 0.08,
-                        ""transitionCurvePreset"": ""Linear"",
-                        ""blendShapes"": [
-                            {""rendererPath"": ""Face"", ""name"": ""Fcl_EYE_Close_L"", ""value"": 1.0}
-                        ],
-                        ""bones"": [],
-                        ""rendererPaths"": [""Face""],
-                        ""overlays"": []
-                    }}
-                ]
+                ""rendererPaths"": [""Armature/Body"", ""Face""]
             }
         },
         {
@@ -348,6 +329,7 @@ namespace Hidano.FacialControl.Adapters.Json
             ""name"": ""笑顔（閉眼）"",
             ""layer"": ""emotion"",
             ""layerOverrideMask"": [],
+            ""suppressedExpressions"": [""mouth_o""],
             ""snapshot"": {
                 ""transitionDuration"": 0.15,
                 ""transitionCurvePreset"": ""Linear"",
@@ -356,15 +338,40 @@ namespace Hidano.FacialControl.Adapters.Json
                     {""rendererPath"": """", ""name"": ""Fcl_EYE_Close"", ""value"": 1.0}
                 ],
                 ""bones"": [],
-                ""rendererPaths"": [""Armature/Body""],
-                ""overlays"": [
-                    {""slot"": ""blink"", ""suppress"": true, ""snapshot"": null}
-                ]
+                ""rendererPaths"": [""Armature/Body""]
+            }
+        },
+        {
+            ""id"": ""mouth_a_smile"",
+            ""name"": ""あ（笑顔）"",
+            ""layer"": ""lipsync"",
+            ""layerOverrideMask"": [],
+            ""snapshot"": {
+                ""transitionDuration"": 0.0,
+                ""transitionCurvePreset"": ""Linear"",
+                ""blendShapes"": [
+                    {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_A"", ""value"": 0.7},
+                    {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_Joy"", ""value"": 0.5}
+                ],
+                ""bones"": [],
+                ""rendererPaths"": [""Face""]
+            }
+        },
+        {
+            ""id"": ""mouth_o"",
+            ""name"": ""お"",
+            ""layer"": ""lipsync"",
+            ""layerOverrideMask"": [],
+            ""snapshot"": {
+                ""transitionDuration"": 0.0,
+                ""transitionCurvePreset"": ""Linear"",
+                ""blendShapes"": [
+                    {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_O"", ""value"": 1.0}
+                ],
+                ""bones"": [],
+                ""rendererPaths"": [""Face""]
             }
         }
-    ],
-    ""defaultOverlays"": [
-        {""slot"": ""blink"", ""suppress"": false, ""snapshot"": null}
     ]
 }";
 

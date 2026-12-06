@@ -17,8 +17,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
 {
     /// <summary>
     /// <see cref="FacialCharacterProfileExporter"/> のテスト。
-    /// SampleAnimationClipsIntoCachedSnapshots によるベース表情 / Overlay clip の cachedSnapshot ベイク（注入サンプラ経由・clip null 時の空化）と、
-    /// ExportProfileJson が cachedSnapshot / transitionDuration / slots / defaultOverlays を profile.json へ正しく書き出すことを検証する。
+    /// SampleAnimationClipsIntoCachedSnapshots によるベース表情の cachedSnapshot ベイク（注入サンプラ経由・clip null 時の空化）と、
+    /// ExportProfileJson が cachedSnapshot / transitionDuration / phonemeOverrides を profile.json へ正しく書き出すことを検証する。
     /// </summary>
     [TestFixture]
     [MediumTest]
@@ -123,71 +123,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
             finally
             {
                 Object.DestroyImmediate(clip);
-                Object.DestroyImmediate(so);
-            }
-        }
-
-        // ---- SampleAnimationClipsIntoCachedSnapshots: Overlay clip ----
-
-        [Test]
-        public void SampleAnimationClipsIntoCachedSnapshots_OverlayClips_BakesAndClearsByState()
-        {
-            var so = UnityEngine.ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
-            var blinkClip = new AnimationClip { name = "BlinkOverlay" };
-            var sparkleClip = new AnimationClip { name = "SparkleOverlay" };
-            var blushClip = new AnimationClip { name = "SuppressedBlushOverlay" };
-            var sampler = new PerIdRecordingSampler();
-
-            try
-            {
-                so.DefaultOverlays.Add(new OverlaySlotBindingSerializable
-                {
-                    slot = "blink",
-                    animationClip = blinkClip,
-                    cachedSnapshot = CreateOverlaySnapshotDto("Face", "StaleBlink", 99f),
-                });
-                so.DefaultOverlays.Add(new OverlaySlotBindingSerializable
-                {
-                    slot = "mouth",
-                    cachedSnapshot = CreateOverlaySnapshotDto("Face", "StaleMouth", 99f),
-                });
-                so.Expressions.Add(new ExpressionSerializable
-                {
-                    id = "smile",
-                    name = "Smile",
-                    layer = "emotion",
-                    overlays = new List<OverlaySlotBindingSerializable>
-                    {
-                        new OverlaySlotBindingSerializable
-                        {
-                            slot = "sparkle",
-                            animationClip = sparkleClip,
-                            cachedSnapshot = CreateOverlaySnapshotDto("Face", "StaleSparkle", 99f),
-                        },
-                        new OverlaySlotBindingSerializable
-                        {
-                            slot = "blush",
-                            suppress = true,
-                            animationClip = blushClip,
-                            cachedSnapshot = CreateOverlaySnapshotDto("Face", "StaleBlush", 99f),
-                        },
-                    },
-                });
-
-                FacialCharacterProfileExporter.SampleAnimationClipsIntoCachedSnapshots(so, sampler);
-
-                Assert.That(sampler.SampleSnapshotCallCount, Is.EqualTo(2));
-                Assert.That(sampler.SampledIds, Is.EquivalentTo(new[] { "blink", "sparkle" }));
-                AssertOverlaySnapshot(so.DefaultOverlays[0].cachedSnapshot, "blink_Sampled", 10f);
-                AssertEmptyOverlaySnapshot(so.DefaultOverlays[1].cachedSnapshot);
-                AssertOverlaySnapshot(so.Expressions[0].overlays[0].cachedSnapshot, "sparkle_Sampled", 20f);
-                AssertEmptyOverlaySnapshot(so.Expressions[0].overlays[1].cachedSnapshot);
-            }
-            finally
-            {
-                Object.DestroyImmediate(blinkClip);
-                Object.DestroyImmediate(sparkleClip);
-                Object.DestroyImmediate(blushClip);
                 Object.DestroyImmediate(so);
             }
         }
@@ -339,51 +274,28 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
         }
 
         [Test]
-        public void ExportProfileJson_OverlaySlotsAndBindings_WritesNewSchema()
+        public void ExportProfileJson_PhonemeOverrides_WritesEntriesAndSkipsEmptyRows()
         {
             var so = UnityEngine.ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
-            var blinkClip = new AnimationClip { name = "BlinkOverlayExport" };
-            var sparkleClip = new AnimationClip { name = "SparkleOverlayExport" };
-            var sampler = new PerIdRecordingSampler();
-            string assetName = "ExporterOverlayClips_" + Guid.NewGuid().ToString("N");
+            string assetName = "ExporterPhonemeOverrides_" + Guid.NewGuid().ToString("N");
             string profilePath = FacialCharacterProfileSO.GetStreamingAssetsProfilePath(assetName);
             string profileDirectory = Path.GetDirectoryName(profilePath);
 
             try
             {
                 so.name = assetName;
-                SetSlots(so, "blink", "mouth", "sparkle", "blush");
-                so.DefaultOverlays.Add(new OverlaySlotBindingSerializable
-                {
-                    slot = "blink",
-                    animationClip = blinkClip,
-                });
-                so.DefaultOverlays.Add(new OverlaySlotBindingSerializable
-                {
-                    slot = "mouth",
-                });
                 so.Expressions.Add(new ExpressionSerializable
                 {
                     id = "smile",
                     name = "Smile",
                     layer = "emotion",
-                    transitionDuration = 0.4f,
-                    overlays = new List<OverlaySlotBindingSerializable>
+                    phonemeOverrides = new List<PhonemeOverrideSerializable>
                     {
-                        new OverlaySlotBindingSerializable
-                        {
-                            slot = "sparkle",
-                            animationClip = sparkleClip,
-                        },
-                        new OverlaySlotBindingSerializable
-                        {
-                            slot = "blush",
-                            suppress = true,
-                        },
+                        new PhonemeOverrideSerializable { phoneme = "A", expressionId = "mouth_a_smile" },
+                        new PhonemeOverrideSerializable { phoneme = "I", expressionId = string.Empty },
+                        new PhonemeOverrideSerializable { phoneme = "O", expressionId = "mouth_o_smile" },
                     },
                 });
-
-                FacialCharacterProfileExporter.SampleAnimationClipsIntoCachedSnapshots(so, sampler);
 
                 bool exported = FacialCharacterProfileExporter.ExportProfileJson(so);
 
@@ -391,26 +303,17 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                 Assert.That(File.Exists(profilePath), Is.True);
 
                 string json = File.ReadAllText(profilePath);
-                StringAssert.Contains("\"slots\"", json);
-                StringAssert.Contains("\"defaultOverlays\"", json);
+                StringAssert.Contains("\"phonemeOverrides\"", json);
+                StringAssert.DoesNotContain("\"slots\"", json);
+                StringAssert.DoesNotContain("\"defaultOverlays\"", json);
 
                 var dto = new SystemTextJsonParser().ParseProfileSnapshotV2(json);
-                Assert.That(dto.slots, Is.EqualTo(new List<string> { "blink", "mouth", "sparkle", "blush" }));
-                Assert.That(dto.defaultOverlays, Has.Count.EqualTo(2));
-                Assert.That(dto.defaultOverlays[0].slot, Is.EqualTo("blink"));
-                Assert.That(dto.defaultOverlays[0].suppress, Is.False);
-                AssertOverlaySnapshot(dto.defaultOverlays[0].snapshot, "blink_Sampled", 10f);
-                Assert.That(dto.defaultOverlays[1].slot, Is.EqualTo("mouth"));
-                Assert.That(dto.defaultOverlays[1].snapshot, Is.Null);
-
-                var overlays = dto.expressions[0].snapshot.overlays;
-                Assert.That(overlays, Has.Count.EqualTo(2));
-                Assert.That(overlays[0].slot, Is.EqualTo("sparkle"));
-                Assert.That(overlays[0].suppress, Is.False);
-                AssertOverlaySnapshot(overlays[0].snapshot, "sparkle_Sampled", 20f);
-                Assert.That(overlays[1].slot, Is.EqualTo("blush"));
-                Assert.That(overlays[1].suppress, Is.True);
-                Assert.That(overlays[1].snapshot, Is.Null);
+                var overrides = dto.expressions[0].phonemeOverrides;
+                Assert.That(overrides, Has.Count.EqualTo(2), "表情が未選択の行は書き出さない。");
+                Assert.That(overrides[0].phoneme, Is.EqualTo("A"));
+                Assert.That(overrides[0].expression, Is.EqualTo("mouth_a_smile"));
+                Assert.That(overrides[1].phoneme, Is.EqualTo("O"));
+                Assert.That(overrides[1].expression, Is.EqualTo("mouth_o_smile"));
             }
             finally
             {
@@ -419,8 +322,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                     Directory.Delete(profileDirectory, true);
                 }
 
-                Object.DestroyImmediate(blinkClip);
-                Object.DestroyImmediate(sparkleClip);
                 Object.DestroyImmediate(so);
             }
         }
@@ -453,57 +354,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
             return paths.ToArray();
         }
 
-        // ---- ヘルパー: Overlay ----
-
-        private static void SetSlots(FacialCharacterProfileSO so, params string[] slots)
-        {
-            var serializedObject = new SerializedObject(so);
-            var slotsProperty = serializedObject.FindProperty("_slots");
-            slotsProperty.arraySize = slots.Length;
-            for (int i = 0; i < slots.Length; i++)
-            {
-                slotsProperty.GetArrayElementAtIndex(i).stringValue = slots[i];
-            }
-
-            serializedObject.ApplyModifiedProperties();
-        }
-
-        private static OverlaySnapshotDto CreateOverlaySnapshotDto(
-            string rendererPath,
-            string blendShapeName,
-            float value)
-        {
-            return new OverlaySnapshotDto
-            {
-                rendererPaths = new List<string> { rendererPath },
-                blendShapes = new List<BlendShapeSnapshotDto>
-                {
-                    new BlendShapeSnapshotDto
-                    {
-                        rendererPath = rendererPath,
-                        name = blendShapeName,
-                        value = value,
-                    },
-                },
-                bones = new List<BoneSnapshotDto>(),
-            };
-        }
-
-        private static void AssertOverlaySnapshot(OverlaySnapshotDto snapshot, string blendShapeName, float value)
-        {
-            Assert.That(snapshot, Is.Not.Null);
-            Assert.That(snapshot.blendShapes, Has.Count.EqualTo(1));
-            Assert.That(snapshot.blendShapes[0].name, Is.EqualTo(blendShapeName));
-            Assert.That(snapshot.blendShapes[0].value, Is.EqualTo(value).Within(1e-6f));
-        }
-
-        private static void AssertEmptyOverlaySnapshot(OverlaySnapshotDto snapshot)
-        {
-            Assert.That(snapshot, Is.Not.Null);
-            Assert.That(snapshot.blendShapes, Is.Not.Null);
-            Assert.That(snapshot.blendShapes, Is.Empty);
-        }
-
         // ---- Fake サンプラ ----
 
         /// <summary>
@@ -527,44 +377,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                 SampleSnapshotCallCount++;
                 LastClip = clip;
                 return _snapshot;
-            }
-
-            public ClipSummary SampleSummary(AnimationClip clip)
-            {
-                return new ClipSummary(
-                    Array.Empty<string>(),
-                    Array.Empty<string>(),
-                    Expression.DefaultTransitionDuration,
-                    TransitionCurvePreset.Linear);
-            }
-        }
-
-        /// <summary>
-        /// snapshotId ごとに "{id}_Sampled" という BlendShape 1 本の snapshot を生成して返す Fake
-        /// （"sparkle" のみ値 20、他は 10）。サンプリングされた id の一覧を記録する。Overlay clip ベイクのテストで使用。
-        /// </summary>
-        private sealed class PerIdRecordingSampler : IExpressionAnimationClipSampler
-        {
-            private readonly List<string> _sampledIds = new List<string>();
-
-            public IReadOnlyList<string> SampledIds => _sampledIds;
-            public int SampleSnapshotCallCount { get; private set; }
-
-            public ExpressionSnapshot SampleSnapshot(string snapshotId, AnimationClip clip)
-            {
-                SampleSnapshotCallCount++;
-                _sampledIds.Add(snapshotId);
-                float value = string.Equals(snapshotId, "sparkle", StringComparison.Ordinal) ? 20f : 10f;
-                return new ExpressionSnapshot(
-                    snapshotId,
-                    Expression.DefaultTransitionDuration,
-                    TransitionCurvePreset.Linear,
-                    new[]
-                    {
-                        new BlendShapeSnapshot("Face", snapshotId + "_Sampled", value),
-                    },
-                    Array.Empty<BoneSnapshot>(),
-                    new[] { "Face" });
             }
 
             public ClipSummary SampleSummary(AnimationClip clip)

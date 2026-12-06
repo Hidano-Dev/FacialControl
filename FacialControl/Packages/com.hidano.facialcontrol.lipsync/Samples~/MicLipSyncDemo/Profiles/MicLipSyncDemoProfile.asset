@@ -12,48 +12,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d135770dce0e9d5479f0b6ee124b640a, type: 3}
   m_Name: MicLipSyncDemoProfile
   m_EditorClassIdentifier: Hidano.FacialControl.Adapters::Hidano.FacialControl.Adapters.ScriptableObject.Serializable.FacialCharacterProfileSO
-  _schemaVersion: "1.0"
+  _schemaVersion: 1.0
   _layers:
-  - name: overlay
+  - name: lipsync
     priority: 10
     exclusionMode: 1
-    inputSources:
-    - id: overlay:a
-      weight: 1
-      optionsJson: 
-    - id: lipsync:a
-      weight: 1
-      optionsJson: 
-    - id: overlay:i
-      weight: 1
-      optionsJson: 
-    - id: lipsync:i
-      weight: 1
-      optionsJson: 
-    - id: overlay:u
-      weight: 1
-      optionsJson: 
-    - id: lipsync:u
-      weight: 1
-      optionsJson: 
-    - id: overlay:e
-      weight: 1
-      optionsJson: 
-    - id: lipsync:e
-      weight: 1
-      optionsJson: 
-    - id: overlay:o
-      weight: 1
-      optionsJson: 
-    - id: lipsync:o
-      weight: 1
-      optionsJson: 
+    inputSources: []
     layerOverrideMask:
-    - overlay
+    - lipsync
   _expressions:
   - id: smile
     name: Smile
-    layer: overlay
+    layer: lipsync
     animationClip: {fileID: 0}
     transitionDuration: 0.06666667
     transitionCurve:
@@ -61,28 +31,148 @@ MonoBehaviour:
       keys: []
     blendShapeValues: []
     layerOverrideMask: []
+    suppressedExpressions: []
+    phonemeOverrides:
+    - phoneme: A
+      expressionId: mouth_a_smile
     cachedSnapshot:
       transitionDuration: 0.06666667
       transitionCurvePreset: Linear
       blendShapes: []
       bones: []
       rendererPaths: []
-      overlays: []
-    overlays:
-    - slot: a
-      suppress: 0
-      animationClip: {fileID: 0}
-      cachedSnapshot:
-        transitionDuration: 0.06666667
-        transitionCurvePreset: Linear
-        blendShapes:
-        - rendererPath: Face
-          name: A_smile
-          value: 1
-        bones: []
-        rendererPaths:
-        - Face
-        overlays: []
+  - id: mouth_a
+    name: A
+    layer: lipsync
+    animationClip: {fileID: 0}
+    transitionDuration: 0.06666667
+    transitionCurve:
+      type: 0
+      keys: []
+    blendShapeValues: []
+    layerOverrideMask: []
+    suppressedExpressions: []
+    phonemeOverrides: []
+    cachedSnapshot:
+      transitionDuration: 0.06666667
+      transitionCurvePreset: Linear
+      blendShapes:
+      - rendererPath: Face
+        name: A
+        value: 1
+      bones: []
+      rendererPaths:
+      - Face
+  - id: mouth_i
+    name: I
+    layer: lipsync
+    animationClip: {fileID: 0}
+    transitionDuration: 0.06666667
+    transitionCurve:
+      type: 0
+      keys: []
+    blendShapeValues: []
+    layerOverrideMask: []
+    suppressedExpressions: []
+    phonemeOverrides: []
+    cachedSnapshot:
+      transitionDuration: 0.06666667
+      transitionCurvePreset: Linear
+      blendShapes:
+      - rendererPath: Face
+        name: I
+        value: 1
+      bones: []
+      rendererPaths:
+      - Face
+  - id: mouth_u
+    name: U
+    layer: lipsync
+    animationClip: {fileID: 0}
+    transitionDuration: 0.06666667
+    transitionCurve:
+      type: 0
+      keys: []
+    blendShapeValues: []
+    layerOverrideMask: []
+    suppressedExpressions: []
+    phonemeOverrides: []
+    cachedSnapshot:
+      transitionDuration: 0.06666667
+      transitionCurvePreset: Linear
+      blendShapes:
+      - rendererPath: Face
+        name: U
+        value: 1
+      bones: []
+      rendererPaths:
+      - Face
+  - id: mouth_e
+    name: E
+    layer: lipsync
+    animationClip: {fileID: 0}
+    transitionDuration: 0.06666667
+    transitionCurve:
+      type: 0
+      keys: []
+    blendShapeValues: []
+    layerOverrideMask: []
+    suppressedExpressions: []
+    phonemeOverrides: []
+    cachedSnapshot:
+      transitionDuration: 0.06666667
+      transitionCurvePreset: Linear
+      blendShapes:
+      - rendererPath: Face
+        name: E
+        value: 1
+      bones: []
+      rendererPaths:
+      - Face
+  - id: mouth_o
+    name: O
+    layer: lipsync
+    animationClip: {fileID: 0}
+    transitionDuration: 0.06666667
+    transitionCurve:
+      type: 0
+      keys: []
+    blendShapeValues: []
+    layerOverrideMask: []
+    suppressedExpressions: []
+    phonemeOverrides: []
+    cachedSnapshot:
+      transitionDuration: 0.06666667
+      transitionCurvePreset: Linear
+      blendShapes:
+      - rendererPath: Face
+        name: O
+        value: 1
+      bones: []
+      rendererPaths:
+      - Face
+  - id: mouth_a_smile
+    name: A_smile
+    layer: lipsync
+    animationClip: {fileID: 0}
+    transitionDuration: 0.06666667
+    transitionCurve:
+      type: 0
+      keys: []
+    blendShapeValues: []
+    layerOverrideMask: []
+    suppressedExpressions: []
+    phonemeOverrides: []
+    cachedSnapshot:
+      transitionDuration: 0.06666667
+      transitionCurvePreset: Linear
+      blendShapes:
+      - rendererPath: Face
+        name: A_smile
+        value: 1
+      bones: []
+      rendererPaths:
+      - Face
   _baseExpression:
     animationClip: {fileID: 0}
     cachedSnapshot:
@@ -91,63 +181,74 @@ MonoBehaviour:
       blendShapes: []
       bones: []
       rendererPaths: []
-      overlays: []
   _rendererPaths:
   - Face
+  _gazeChannels:
+  - id: gaze
+    leftEyeBonePath: 
+    rightEyeBonePath: 
+    lookUpAngle: 15
+    lookDownAngle: 9
+    outerYawAngle: 15
+    innerYawAngle: 18
+    expressionBiases: []
   _legacyGazeConfigs: []
-  _slots:
-  - a
-  - i
-  - u
-  - e
-  - o
-  _defaultOverlays: []
   _adapterBindings:
-  - rid: 4448593420807569408
+  - rid: 7959706763205017600
   _referenceModel: {fileID: 0}
   references:
     version: 2
     RefIds:
-    - rid: 4448593420807569408
+    - rid: 7959706763205017600
       type: {class: ULipSyncAdapterBinding, ns: Hidano.FacialControl.LipSync.Adapters, asm: Hidano.FacialControl.LipSync}
       data:
         Slug: lipsync
+        Disabled: 0
         _analyzerProfile: {fileID: 0}
         _phonemeEntries:
-        - rid: 4448593420807569409
-        - rid: 4448593420807569410
-        - rid: 4448593420807569411
-        - rid: 4448593420807569412
-        - rid: 4448593420807569413
-        _targetMeshHint: 
+        - rid: 7959706763205017601
+        - rid: 7959706763205017602
+        - rid: 7959706763205017603
+        - rid: 7959706763205017604
+        - rid: 7959706763205017605
+        _targetLayer: lipsync
         _maxWeightScale: 1
-    - rid: 4448593420807569409
-      type: {class: BlendShapePhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
+        _voiceGateSettingsVersion: 1
+        _voiceGateEnabled: 1
+        _voiceOnThreshold: 0.05
+        _voiceOffThreshold: 0.02
+        _voiceHoldTime: 0.2
+        _voiceAttackTime: 0.05
+        _voiceReleaseTime: 0.2
+        _voiceStaleTimeout: 0.5
+        _suppressBlendShapeNames: []
+    - rid: 7959706763205017601
+      type: {class: ExpressionPhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
       data:
         PhonemeId: A
         MaxWeight: 100
-        BlendShapeName: A
-    - rid: 4448593420807569410
-      type: {class: BlendShapePhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
+        _expressionId: mouth_a
+    - rid: 7959706763205017602
+      type: {class: ExpressionPhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
       data:
         PhonemeId: I
         MaxWeight: 100
-        BlendShapeName: I
-    - rid: 4448593420807569411
-      type: {class: BlendShapePhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
+        _expressionId: mouth_i
+    - rid: 7959706763205017603
+      type: {class: ExpressionPhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
       data:
         PhonemeId: U
         MaxWeight: 100
-        BlendShapeName: U
-    - rid: 4448593420807569412
-      type: {class: BlendShapePhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
+        _expressionId: mouth_u
+    - rid: 7959706763205017604
+      type: {class: ExpressionPhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
       data:
         PhonemeId: E
         MaxWeight: 100
-        BlendShapeName: E
-    - rid: 4448593420807569413
-      type: {class: BlendShapePhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
+        _expressionId: mouth_e
+    - rid: 7959706763205017605
+      type: {class: ExpressionPhonemeEntry, ns: Hidano.FacialControl.LipSync.Adapters.PhonemeEntries, asm: Hidano.FacialControl.LipSync}
       data:
         PhonemeId: O
         MaxWeight: 100
-        BlendShapeName: O
+        _expressionId: mouth_o

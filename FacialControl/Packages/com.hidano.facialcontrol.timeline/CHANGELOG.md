@@ -13,6 +13,7 @@ Timeline 再生の手順を「REC → Export → Director にセット → Recei
 - Layer.inputSources の `timeline:{layer}:state` 宣言を非互換にした。宣言が残っていると Play は `LegacyStateDeclaration`（Error）で止まる。Receiver Inspector の「旧 timeline 宣言を削除」で除去する（Undo 可）。`timeline:{layer}` の値 sink 宣言は引き続き有効（削除は任意）
 - `TimelineAdapterBinding` の Inspector 項目を Slug と Enabled だけにした。Target Layer Names / Channel Definitions は legacy フィールドとして読み込むが再生には使わず、残っていれば Play で 1 回警告する。`IGazeSourceProvider` の実装を外した
 - `FacialTimelineBakeAsset` に Profile 内容ハッシュ（`ProfileContentHashHex`）を追加し、Source ハッシュを Timeline 構造 + Profile 内容ハッシュ + sampleRate で計算するようにした（seed を `facial-timeline-hash/v2` に更新）。既存の Bake は一度 `ProfileMismatch` / `BakeStale`（Warning）になり、Edit で自動再ベイクされる
+- Profile 内容ハッシュから slots / default overlays を外し、Expression ごとに口形の差し替え（`phonemeOverrides`。空なら書かない）を含めた（core の Overlay slot 撤去に追従。HID-533）。既存の Bake は一度 `ProfileMismatch` になり、Edit で自動再ベイクされる
 - `TimelineBakeService.IsStale` の戻り値を `bool` から `BakeStaleReason`（`None` / `ProfileChanged` / `TimelineChanged`）に変えた
 - `TimelineEditChangeWatcher` を静的クラスからインスタンスにし、`TimelineEditorServices.ChangeWatcher` 経由で使うようにした。Editor のイベント購読は `TimelineEditorServices` が一元管理し、`TimelineBakeDirtyWatcher` の `[InitializeOnLoad]` と自己購読を撤去した
 - Analog 消費者（core の `AnalogExpressionInputSource` / `AnalogBlendShapeInputSource`）が registry の差し替えに追従するようになった（`IRegistryAttachableAnalogConsumer`）。InputSystem の analog expression 経路は registry へ接続済みになり、Timeline / REC の `Replace` が届く

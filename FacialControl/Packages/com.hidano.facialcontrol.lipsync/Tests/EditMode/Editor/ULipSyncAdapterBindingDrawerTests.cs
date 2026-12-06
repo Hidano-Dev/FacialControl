@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
+using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.LipSync.Adapters;
 using Hidano.FacialControl.LipSync.Adapters.Devices;
 using Hidano.FacialControl.LipSync.Adapters.PhonemeEntries;
@@ -108,13 +110,13 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Editor
             VisualElement root = CreateDrawerRoot();
             var phonemeEntries = root.Q<PhonemeEntryListView>();
 
-            phonemeEntries.AddEntry(PhonemeEntryListView.EntryKind.BlendShape);
+            phonemeEntries.AddEntry();
 
             _serializedObject.Update();
             SerializedProperty entries = _bindingProperty.FindPropertyRelative("_phonemeEntries");
             Assert.That(entries.arraySize, Is.EqualTo(1));
             Assert.That(entries.GetArrayElementAtIndex(0).managedReferenceValue,
-                Is.InstanceOf<BlendShapePhonemeEntry>());
+                Is.InstanceOf<ExpressionPhonemeEntry>());
 
             AssetDatabase.CreateAsset(_asset, _assetPath);
             AssetDatabase.SaveAssets();
@@ -132,7 +134,7 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Editor
 
                 Assert.That(loadedEntries.arraySize, Is.EqualTo(1));
                 Assert.That(loadedEntries.GetArrayElementAtIndex(0).managedReferenceValue,
-                    Is.InstanceOf<BlendShapePhonemeEntry>());
+                    Is.InstanceOf<ExpressionPhonemeEntry>());
             }
         }
 
@@ -162,16 +164,91 @@ namespace Hidano.FacialControl.LipSync.Tests.EditMode.Editor
         public void ApplyInitialDefaults_ExistingEntries_KeepsExistingEntriesUnchanged()
         {
             VisualElement root = CreateDrawerRoot();
-            root.Q<PhonemeEntryListView>().AddEntry(PhonemeEntryListView.EntryKind.BlendShape);
+            root.Q<PhonemeEntryListView>().AddEntry();
             _serializedObject.Update();
+            _bindingProperty.FindPropertyRelative("_phonemeEntries")
+                .GetArrayElementAtIndex(0)
+                .FindPropertyRelative(nameof(PhonemeEntryBase.PhonemeId))
+                .stringValue = "X";
+            _serializedObject.ApplyModifiedProperties();
 
             ((ULipSyncAdapterBinding)_asset.Binding).ApplyInitialDefaults();
 
             _serializedObject.Update();
             SerializedProperty entries = _bindingProperty.FindPropertyRelative("_phonemeEntries");
             Assert.That(entries.arraySize, Is.EqualTo(1));
-            Assert.That(entries.GetArrayElementAtIndex(0).managedReferenceValue,
-                Is.InstanceOf<BlendShapePhonemeEntry>());
+            Assert.That(
+                entries.GetArrayElementAtIndex(0).FindPropertyRelative(nameof(PhonemeEntryBase.PhonemeId)).stringValue,
+                Is.EqualTo("X"));
+        }
+
+        // ====================================================================
+        // 対象レイヤー（音素ソースを自動でつなぐレイヤー）
+        // ====================================================================
+
+        [Test]
+        public void CreatePropertyGUI_TargetLayerField_ShowsCurrentTargetLayer()
+        {
+            VisualElement root = CreateDrawerRoot();
+
+            var field = root.Q<DropdownField>(ULipSyncAdapterBindingDrawer.TargetLayerFieldName);
+
+            Assert.That(field, Is.Not.Null);
+            Assert.That(field.value, Does.StartWith(ULipSyncAdapterBinding.DefaultTargetLayer));
+            Assert.That(field.choices, Does.Contain(field.value));
+        }
+
+        [Test]
+        public void BuildTargetLayerChoices_ProfileLayers_ListsUnspecifiedThenLayerNames()
+        {
+            var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
+            try
+            {
+                profile.Layers.Add(new LayerDefinitionSerializable { name = "emotion" });
+                profile.Layers.Add(new LayerDefinitionSerializable { name = "lipsync" });
+                using (var serialized = new SerializedObject(profile))
+                {
+                    List<string> choices = ULipSyncAdapterBindingDrawer.BuildTargetLayerChoices(serialized, "lipsync");
+
+                    Assert.That(
+                        choices,
+                        Is.EqualTo(new[] { ULipSyncAdapterBindingDrawer.UnspecifiedTargetLayerChoice, "emotion", "lipsync" }));
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
+        public void BuildTargetLayerChoices_CurrentLayerNotInProfile_KeepsItAsMissingChoice()
+        {
+            var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
+            try
+            {
+                profile.Layers.Add(new LayerDefinitionSerializable { name = "emotion" });
+                using (var serialized = new SerializedObject(profile))
+                {
+                    List<string> choices = ULipSyncAdapterBindingDrawer.BuildTargetLayerChoices(serialized, "mouth");
+
+                    Assert.That(choices, Has.Count.EqualTo(3));
+                    Assert.That(choices[2], Does.StartWith("mouth"));
+                    Assert.That(choices[2], Is.Not.EqualTo("mouth"), "無いレイヤーは見つからない旨を付けて残す。");
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
+        public void BuildTargetLayerChoices_EmptyCurrent_AddsNoMissingChoice()
+        {
+            List<string> choices = ULipSyncAdapterBindingDrawer.BuildTargetLayerChoices(_serializedObject, string.Empty);
+
+            Assert.That(choices, Is.EqualTo(new[] { ULipSyncAdapterBindingDrawer.UnspecifiedTargetLayerChoice }));
         }
 
         // ====================================================================

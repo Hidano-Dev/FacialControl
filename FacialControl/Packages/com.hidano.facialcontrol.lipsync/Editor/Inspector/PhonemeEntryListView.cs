@@ -12,42 +12,20 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
 {
     public sealed class PhonemeEntryListView : VisualElement
     {
-        public enum EntryKind
-        {
-            BlendShape,
-            AnimationClip,
-            Expression,
-        }
-
         public const string RootClassName = "facial-control-lipsync-phoneme-entry-list-view";
         public const string ListViewName = "ulipsync-phoneme-entry-list";
         public const string RowClassName = "ulipsync-phoneme-entry-row";
-        public const string EntryTypeSelectorName = "ulipsync-phoneme-entry-type-selector";
-        public const string BlendShapeWarningName = "ulipsync-phoneme-entry-blend-shape-warning";
-        public const string AnimationClipWarningName = "ulipsync-phoneme-entry-animation-clip-warning";
+        public const string MissingTypeWarningName = "ulipsync-phoneme-entry-missing-type-warning";
+        public const string ReplaceWithExpressionButtonName = "ulipsync-phoneme-entry-replace-with-expression";
         public const string ExpressionDropdownName = "ulipsync-phoneme-entry-expression-dropdown";
         public const string ExpressionTextFieldName = "ulipsync-phoneme-entry-expression-text-field";
         public const string ExpressionWarningName = "ulipsync-phoneme-entry-expression-warning";
-        public const string BlendShapeLabel = "BlendShape 形式";
-        public const string AnimationClipLabel = "AnimationClip 形式";
-
-        public const string ExpressionLabel = "Expression 形式";
-
         private const string PhonemeEntriesFieldName = "_phonemeEntries";
         private const string PhonemeIdFieldName = nameof(PhonemeEntryBase.PhonemeId);
         private const string MaxWeightFieldName = nameof(PhonemeEntryBase.MaxWeight);
-        private const string BlendShapeNameFieldName = nameof(BlendShapePhonemeEntry.BlendShapeName);
-        private const string ClipFieldName = nameof(AnimationClipPhonemeEntry.Clip);
         private const string ExpressionIdFieldName = "_expressionId";
         private const string ExpressionUnassignedMessage =
             "\u0045\u0078\u0070\u0072\u0065\u0073\u0073\u0069\u006f\u006e \u672a\u5272\u308a\u5f53\u3066\u3067\u3059\u3002\u30ea\u30c3\u30d7\u30b7\u30f3\u30af\u304c\u52d5\u4f5c\u3057\u307e\u305b\u3093";
-
-        private static readonly List<string> EntryTypeChoices = new List<string>
-        {
-            BlendShapeLabel,
-            AnimationClipLabel,
-            ExpressionLabel,
-        };
 
         private static readonly List<string> PhonemeIdChoices = new List<string>
         {
@@ -59,11 +37,12 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
         };
 
         private const string PhonemeIdTooltip =
-            "uLipSync が出力する音素 ID。AIUEO の 5 候補から選択します。";
+            "uLipSync が出力する音素 ID。AIUEO の 5 候補から選択します。"
+            + " この音素のソースは <binding slug>:<音素 ID の小文字>（既定なら lipsync:a）で、binding の対象レイヤーへ自動でつながります。";
 
         private const string MaxWeightTooltip =
-            "音素の最大ウェイト (0〜100)。BlendShape 値の最大値に対する % スケールとして適用され、"
-            + "100 で frame 0 のフル値、50 で半量となります。";
+            "音素の最大ウェイト (0〜100)。口形の Expression の BlendShape 値に対する % スケールとして適用され、"
+            + "100 でフル値、50 で半量となります。表情ごとの差し替え先の口形にも同じスケールを掛けます。";
 
         private readonly SerializedProperty _listProperty;
         private readonly List<int> _indexProxy = new List<int>();
@@ -93,8 +72,7 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             _listView = new ListView
             {
                 name = ListViewName,
-                // 行内はエントリ形式（BlendShape/AnimationClip/Expression）でフィールド数が変わるため、
-                // 固定高だと短い形式で下に空白が残る。DynamicHeight で実高に追従させる。
+                // 行内は警告の有無で高さが変わるため、DynamicHeight で実高に追従させる。
                 virtualizationMethod = CollectionVirtualizationMethod.DynamicHeight,
                 showAddRemoveFooter = true,
                 showBorder = true,
@@ -115,7 +93,7 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             _listView.itemsSource = _indexProxy;
             // ヘッダー Foldout の開閉状態を SessionState へ永続化し、Inspector 再構築時に復元する。
             ListViewFoldoutStatePersistence.Register(_listView, _listProperty);
-            _listView.overridingAddButtonBehavior = (_, button) => OpenAddMenu(button);
+            _listView.overridingAddButtonBehavior = (_, _) => AddEntry();
             _listView.itemsAdded += OnItemsAdded;
             _listView.itemsRemoved += OnItemsRemoved;
             _listView.itemIndexChanged += OnItemIndexChanged;
@@ -125,9 +103,10 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             RegisterCallback<DetachFromPanelEvent>(OnDetachFromPanel);
         }
 
-        public void AddEntry(EntryKind kind)
+        /// <summary>末尾に音素エントリ（Expression 形式）を足す。</summary>
+        public void AddEntry()
         {
-            AddEntry(kind, GetListProperty().arraySize);
+            AddEntry(GetListProperty().arraySize);
         }
 
         public void RemoveEntryAt(int index)
@@ -173,7 +152,11 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             ApplyModifiedPropertiesAndRefresh(serializedObject);
         }
 
-        public void SetEntryKind(int index, EntryKind kind)
+        /// <summary>
+        /// 型が見つからない（廃止された BlendShape / AnimationClip 形式の）エントリを、音素 ID と Max Weight を
+        /// 引き継げない空の Expression 形式に置き換える（HID-533）。
+        /// </summary>
+        public void ReplaceWithExpressionEntry(int index)
         {
             SerializedProperty list = GetListProperty();
             if (index < 0 || index >= list.arraySize)
@@ -184,21 +167,8 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             SerializedObject serializedObject = list.serializedObject;
             serializedObject.Update();
             list = GetListProperty();
-
-            SerializedProperty entryProperty = list.GetArrayElementAtIndex(index);
-            EntryKind currentKind = ResolveEntryKind(entryProperty);
-            if (entryProperty.managedReferenceValue != null && currentKind == kind)
-            {
-                return;
-            }
-
-            var previous = entryProperty.managedReferenceValue as PhonemeEntryBase;
-            PhonemeEntryBase replacement = CreateEntry(kind);
-            CopyCommonFields(previous, replacement);
-
-            entryProperty.managedReferenceValue = replacement;
+            list.GetArrayElementAtIndex(index).managedReferenceValue = new ExpressionPhonemeEntry { MaxWeight = 100f };
             ApplyModifiedPropertiesAndRefresh(serializedObject);
-            Undo.IncrementCurrentGroup();
         }
 
         public VisualElement CreateBoundRowForIndex(int index)
@@ -208,7 +178,7 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             return row;
         }
 
-        private void AddEntry(EntryKind kind, int index)
+        private void AddEntry(int index)
         {
             SerializedProperty list = GetListProperty();
             if (index < 0 || index > list.arraySize)
@@ -222,26 +192,8 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
 
             list.InsertArrayElementAtIndex(index);
             SerializedProperty entryProperty = list.GetArrayElementAtIndex(index);
-            entryProperty.managedReferenceValue = CreateEntry(kind);
+            entryProperty.managedReferenceValue = new ExpressionPhonemeEntry { MaxWeight = 100f };
             ApplyModifiedPropertiesAndRefresh(serializedObject);
-        }
-
-        private void OpenAddMenu(Button anchor)
-        {
-            var menu = new GenericMenu();
-            menu.AddItem(
-                new GUIContent(BlendShapeLabel),
-                false,
-                () => AddEntry(EntryKind.BlendShape));
-            menu.AddItem(
-                new GUIContent(AnimationClipLabel),
-                false,
-                () => AddEntry(EntryKind.AnimationClip));
-            menu.AddItem(
-                new GUIContent(ExpressionLabel),
-                false,
-                () => AddEntry(EntryKind.Expression));
-            menu.DropDown(anchor != null ? anchor.worldBound : _listView.worldBound);
         }
 
         private static VisualElement MakeRow()
@@ -266,48 +218,28 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             }
 
             SerializedProperty entryProperty = list.GetArrayElementAtIndex(propertyIndex);
-            EntryKind kind = ResolveEntryKind(entryProperty);
-            row.Add(CreateTypeSelector(propertyIndex, kind));
-
-            if (entryProperty.managedReferenceValue == null)
+            if (!(entryProperty.managedReferenceValue is ExpressionPhonemeEntry))
             {
-                row.Add(new HelpBox("音素エントリの型が未設定です。", HelpBoxMessageType.Warning));
+                // 廃止された BlendShape / AnimationClip 形式（HID-533）は型が見つからず null で復元される。
+                row.Add(new HelpBox(
+                    "この音素エントリは使えない形式です（BlendShape / AnimationClip 形式は廃止されました）。"
+                    + "口形を Expression として作り、Expression 形式に置き換えてください。",
+                    HelpBoxMessageType.Warning)
+                {
+                    name = MissingTypeWarningName,
+                });
+                var replaceButton = new Button(() => ReplaceWithExpressionEntry(propertyIndex))
+                {
+                    name = ReplaceWithExpressionButtonName,
+                    text = "Expression 形式に置き換える",
+                };
+                replaceButton.style.alignSelf = Align.FlexStart;
+                row.Add(replaceButton);
                 return;
             }
 
             AddCommonFields(row, entryProperty);
-
-            if (kind == EntryKind.BlendShape)
-            {
-                AddBlendShapeFields(row, entryProperty);
-            }
-            else if (kind == EntryKind.AnimationClip)
-            {
-                AddAnimationClipFields(row, entryProperty);
-            }
-            else if (kind == EntryKind.Expression)
-            {
-                AddExpressionFields(row, entryProperty);
-            }
-        }
-
-        private DropdownField CreateTypeSelector(int propertyIndex, EntryKind kind)
-        {
-            string currentLabel = ToLabel(kind);
-            var selector = new DropdownField("形式")
-            {
-                name = EntryTypeSelectorName,
-                choices = EntryTypeChoices,
-            };
-            selector.SetValueWithoutNotify(currentLabel);
-            selector.RegisterValueChangedCallback(evt =>
-            {
-                if (TryParseKind(evt.newValue, out EntryKind selectedKind))
-                {
-                    SetEntryKind(propertyIndex, selectedKind);
-                }
-            });
-            return selector;
+            AddExpressionFields(row, entryProperty);
         }
 
         private static void AddCommonFields(VisualElement row, SerializedProperty entryProperty)
@@ -363,70 +295,6 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             };
             field.BindProperty(property);
             row.Add(field);
-        }
-
-        private static void AddBlendShapeFields(VisualElement row, SerializedProperty entryProperty)
-        {
-            SerializedProperty blendShapeNameProperty =
-                entryProperty.FindPropertyRelative(BlendShapeNameFieldName);
-            if (blendShapeNameProperty == null)
-            {
-                row.Add(new Label($"<missing field: {BlendShapeNameFieldName}>"));
-                return;
-            }
-
-            var field = new TextField("BlendShape 名");
-            field.BindProperty(blendShapeNameProperty);
-            row.Add(field);
-
-            var warning = new HelpBox("BlendShape 名未設定", HelpBoxMessageType.Warning)
-            {
-                name = BlendShapeWarningName,
-            };
-            ApplyBlendShapeWarningVisibility(warning, blendShapeNameProperty.stringValue);
-            field.RegisterValueChangedCallback(evt =>
-            {
-                ApplyBlendShapeWarningVisibility(warning, evt.newValue);
-            });
-            row.Add(warning);
-        }
-
-        private static void AddAnimationClipFields(VisualElement row, SerializedProperty entryProperty)
-        {
-            SerializedProperty clipProperty = entryProperty.FindPropertyRelative(ClipFieldName);
-            if (clipProperty == null)
-            {
-                row.Add(new Label($"<missing field: {ClipFieldName}>"));
-                return;
-            }
-
-            var field = new ObjectField("AnimationClip")
-            {
-                objectType = typeof(AnimationClip),
-                allowSceneObjects = false,
-            };
-            field.BindProperty(clipProperty);
-            row.Add(field);
-
-            // AnimationClip 未割り当てだと OnStart 時に snapshot が空になり、リップシンクが何も
-            // 出力しない (= ユーザー視点で「動かない」状態) になる。視覚的に未割り当てを伝えるための警告。
-            var warning = new HelpBox(
-                "AnimationClip 未割り当てです。リップシンクを動かすには、この音素用の口形状クリップを割り当ててください。",
-                HelpBoxMessageType.Warning)
-            {
-                name = AnimationClipWarningName,
-            };
-            ApplyAnimationClipWarningVisibility(warning, clipProperty.objectReferenceValue);
-            field.RegisterValueChangedCallback(evt =>
-            {
-                ApplyAnimationClipWarningVisibility(warning, evt.newValue);
-            });
-            row.Add(warning);
-        }
-
-        private static void ApplyAnimationClipWarningVisibility(HelpBox warning, UnityEngine.Object clip)
-        {
-            warning.style.display = clip == null ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private static void AddExpressionFields(VisualElement row, SerializedProperty entryProperty)
@@ -559,47 +427,11 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
                 : DisplayStyle.None;
         }
 
-        private static void AddTextField(
-            VisualElement row,
-            SerializedProperty parent,
-            string relativePath,
-            string label)
-        {
-            SerializedProperty property = parent.FindPropertyRelative(relativePath);
-            if (property == null)
-            {
-                row.Add(new Label($"<missing field: {relativePath}>"));
-                return;
-            }
-
-            var field = new TextField(label);
-            field.BindProperty(property);
-            row.Add(field);
-        }
-
-        private static void AddFloatField(
-            VisualElement row,
-            SerializedProperty parent,
-            string relativePath,
-            string label)
-        {
-            SerializedProperty property = parent.FindPropertyRelative(relativePath);
-            if (property == null)
-            {
-                row.Add(new Label($"<missing field: {relativePath}>"));
-                return;
-            }
-
-            var field = new FloatField(label);
-            field.BindProperty(property);
-            row.Add(field);
-        }
-
         private void OnItemsAdded(IEnumerable<int> indices)
         {
             foreach (int index in indices)
             {
-                AddEntry(EntryKind.BlendShape, index);
+                AddEntry(index);
             }
         }
 
@@ -717,106 +549,6 @@ namespace Hidano.FacialControl.LipSync.Editor.Inspector
             {
                 indexProxy.Add(i);
             }
-        }
-
-        private static PhonemeEntryBase CreateEntry(EntryKind kind)
-        {
-            switch (kind)
-            {
-                case EntryKind.AnimationClip:
-                    return new AnimationClipPhonemeEntry();
-                case EntryKind.Expression:
-                    return new ExpressionPhonemeEntry();
-                default:
-                    return new BlendShapePhonemeEntry();
-            }
-        }
-
-        private static void CopyCommonFields(PhonemeEntryBase source, PhonemeEntryBase destination)
-        {
-            if (source == null || destination == null)
-            {
-                return;
-            }
-
-            destination.PhonemeId = source.PhonemeId;
-            destination.MaxWeight = source.MaxWeight;
-        }
-
-        private static EntryKind ResolveEntryKind(SerializedProperty entryProperty)
-        {
-            object value = entryProperty.managedReferenceValue;
-            if (value is AnimationClipPhonemeEntry)
-            {
-                return EntryKind.AnimationClip;
-            }
-
-            if (value is ExpressionPhonemeEntry)
-            {
-                return EntryKind.Expression;
-            }
-
-            if (value is BlendShapePhonemeEntry)
-            {
-                return EntryKind.BlendShape;
-            }
-
-            string fullTypename = entryProperty.managedReferenceFullTypename ?? string.Empty;
-            if (fullTypename.Contains(typeof(AnimationClipPhonemeEntry).FullName))
-            {
-                return EntryKind.AnimationClip;
-            }
-
-            if (fullTypename.Contains(typeof(ExpressionPhonemeEntry).FullName))
-            {
-                return EntryKind.Expression;
-            }
-
-            return EntryKind.BlendShape;
-        }
-
-        private static string ToLabel(EntryKind kind)
-        {
-            switch (kind)
-            {
-                case EntryKind.AnimationClip:
-                    return AnimationClipLabel;
-                case EntryKind.Expression:
-                    return ExpressionLabel;
-                default:
-                    return BlendShapeLabel;
-            }
-        }
-
-        private static bool TryParseKind(string label, out EntryKind kind)
-        {
-            if (string.Equals(label, ExpressionLabel, StringComparison.Ordinal))
-            {
-                kind = EntryKind.Expression;
-                return true;
-            }
-
-            if (string.Equals(label, AnimationClipLabel, StringComparison.Ordinal))
-            {
-                kind = EntryKind.AnimationClip;
-                return true;
-            }
-
-            if (string.Equals(label, BlendShapeLabel, StringComparison.Ordinal))
-            {
-                kind = EntryKind.BlendShape;
-                return true;
-            }
-
-            kind = EntryKind.BlendShape;
-            return false;
-        }
-
-        private static void ApplyBlendShapeWarningVisibility(HelpBox warning, string blendShapeName)
-        {
-            warning.style.display = string.IsNullOrEmpty(blendShapeName)
-                ? DisplayStyle.Flex
-                : DisplayStyle.None;
         }
 
         private readonly struct ExpressionChoice
