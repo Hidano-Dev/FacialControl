@@ -10,6 +10,12 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
         /// <summary>一覧の <paramref name="index"/> 番目（Slug が <paramref name="slug"/>）の binding が base から来たものなら true。</summary>
         bool IsInherited(int index, string slug);
 
+        /// <summary>
+        /// base の binding（<paramref name="slug"/>）にフィールドの上書きを付けられるとき true。
+        /// Slug が空・base 内で重複している binding は、どれに当てる上書きか決められないので false（base のまま使う）。
+        /// </summary>
+        bool CanOverrideFields(string slug);
+
         /// <summary>base の binding（<paramref name="slug"/>）のフィールドを上書きしているとき true。</summary>
         bool IsFieldOverridden(string slug, string fieldName);
 

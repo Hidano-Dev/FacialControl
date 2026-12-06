@@ -34,6 +34,8 @@ namespace Hidano.FacialControl.Editor.Variant
         public static bool SyncAndSave(FacialCharacterProfileVariantSO variant, bool export)
         {
             if (variant == null || !variant.HasUsableBase) return false;
+            // 読み取り専用のパッケージ内の Variant は書き換えない（保存できず、メモリとディスクがずれるだけになる）。
+            if (!IsWritableAsset(variant)) return false;
 
             bool changed = SyncInMemory(variant);
             if (changed)
@@ -84,11 +86,20 @@ namespace Hidano.FacialControl.Editor.Variant
         /// </summary>
         public static bool SyncInMemory(FacialCharacterProfileVariantSO variant)
         {
+            return SyncInMemory(variant, new AnimationClipExpressionSampler());
+        }
+
+        /// <summary>
+        /// <see cref="SyncInMemory(FacialCharacterProfileVariantSO)"/> の sampler を差し替えられる版。
+        /// </summary>
+        public static bool SyncInMemory(FacialCharacterProfileVariantSO variant, IExpressionAnimationClipSampler sampler)
+        {
             if (variant == null || !variant.HasUsableBase) return false;
 
             string before = EditorJsonUtility.ToJson(variant);
             FacialCharacterProfileVariantMerger.Sync(variant);
-            FacialCharacterProfileExporter.SampleAnimationClipsIntoCachedSnapshots(variant, new AnimationClipExpressionSampler());
+            FacialCharacterProfileExporter.SampleAnimationClipsIntoCachedSnapshots(
+                variant, sampler ?? new AnimationClipExpressionSampler());
             string after = EditorJsonUtility.ToJson(variant);
             return !string.Equals(before, after, StringComparison.Ordinal);
         }

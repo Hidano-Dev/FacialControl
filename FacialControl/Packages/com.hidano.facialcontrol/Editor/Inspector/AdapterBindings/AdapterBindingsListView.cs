@@ -695,6 +695,23 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
             panel.AddToClassList(VariantOverridesFoldoutClassName);
             panel.style.marginTop = 4;
 
+            if (!_overrideContext.CanOverrideFields(slug))
+            {
+                // Slug が空・base 内で重複していると上書きの紐付け先が決められないので、base のまま使う。
+                panel.Add(new HelpBox(
+                    "この binding は Slug が空か base 内で重複しているため、Variant で上書きできません。"
+                    + "上書きするには base で一意な Slug を付けてください。",
+                    HelpBoxMessageType.Info));
+                panel.value = true;
+                foldout.Add(panel);
+                row.Q<Toggle>(className: HeaderEnabledToggleClassName)?.SetEnabled(false);
+                var lockedBody = foldout.contentContainer;
+                var noFields = new List<string>();
+                ApplyVariantFieldLocks(lockedBody, prop.propertyPath, slug, noFields);
+                foldout.schedule.Execute(() => ApplyVariantFieldLocks(lockedBody, prop.propertyPath, slug, noFields));
+                return;
+            }
+
             int overriddenCount = 0;
             foreach (var field in Variant.SerializableDeepCopy.GetSerializedFields(bindingType))
             {
@@ -769,7 +786,7 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
 
             // どのフィールドの要素か分からない編集要素は、全フィールドを上書きしているときだけ編集できる
             // （分からないまま編集させると、上書きしていないフィールドの編集が次の合成で黙って消えるため）。
-            bool allOverridden = true;
+            bool allOverridden = fieldNames.Count > 0;
             for (int i = 0; i < fieldNames.Count; i++)
             {
                 if (!_overrideContext.IsFieldOverridden(slug, fieldNames[i]))

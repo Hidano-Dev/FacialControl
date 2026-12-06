@@ -160,12 +160,23 @@ namespace Hidano.FacialControl.Editor.Inspector
                 box.Add(row);
             }
 
+            // 付け直し先は、Slug が一意な base の binding だけ（空・重複した Slug は上書きの対象にできない）。
             var baseSlugs = new List<string>();
+            var baseSlugTypes = new Dictionary<string, Type>(StringComparer.Ordinal);
             var baseBindings = variant.BaseProfile.AdapterBindings;
             for (int i = 0; i < baseBindings.Count; i++)
             {
-                string slug = baseBindings[i]?.Slug;
-                if (!string.IsNullOrEmpty(slug) && !baseSlugs.Contains(slug)) baseSlugs.Add(slug);
+                var baseBinding = baseBindings[i];
+                string slug = baseBinding?.Slug;
+                if (string.IsNullOrEmpty(slug)) continue;
+                if (baseSlugTypes.ContainsKey(slug))
+                {
+                    baseSlugs.Remove(slug);
+                    continue;
+                }
+
+                baseSlugTypes.Add(slug, baseBinding.GetType());
+                baseSlugs.Add(slug);
             }
 
             foreach (var record in FacialCharacterProfileVariantMerger.FindOrphanAdapterBindingOverrides(variant))
@@ -179,6 +190,8 @@ namespace Hidano.FacialControl.Editor.Inspector
                 for (int i = 0; i < baseSlugs.Count; i++)
                 {
                     string slug = baseSlugs[i];
+                    // 型の違う binding へ付け直すと、上書きの値が当たらないまま次の取り込みで消えるので候補にしない。
+                    if (record.values == null || baseSlugTypes[slug] != record.values.GetType()) continue;
                     var existing = variant.AdapterBindingOverrides.Find(r => r != null && !r.added && string.Equals(r.slug, slug, StringComparison.Ordinal));
                     if (existing != null && existing.overriddenFields != null && existing.overriddenFields.Count > 0) continue;
                     choices.Add(slug);
@@ -220,7 +233,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             {
                 var help = MakeHelpBox(
                     $"base と Variant の Adapter Binding で Slug が重複しています: {string.Join(", ", duplicates)}。"
-                    + "重複したままでは保存できません。Variant だけの binding の Slug を変えてください。",
+                    + "Slug は入力源 id の接頭辞なので、重複したままだと Play 時に入力源が衝突します。Variant だけの binding の Slug を変えてください。",
                     HelpBoxMessageType.Error);
                 help.name = VariantDuplicateSlugHelpName;
                 box.Add(help);
@@ -499,9 +512,17 @@ namespace Hidano.FacialControl.Editor.Inspector
                        && string.Equals(inherited[index], slug ?? string.Empty, StringComparison.Ordinal);
             }
 
+            public bool CanOverrideFields(string slug)
+            {
+                var variant = _owner.Variant;
+                return variant != null
+                       && !FacialCharacterProfileVariantMerger.IsAmbiguousInheritedSlug(variant.InheritedBindingSlugs, slug);
+            }
+
             public bool IsFieldOverridden(string slug, string fieldName)
             {
-                return FacialCharacterProfileVariantMerger.IsAdapterBindingFieldOverridden(_owner.Variant, slug, fieldName);
+                return CanOverrideFields(slug)
+                       && FacialCharacterProfileVariantMerger.IsAdapterBindingFieldOverridden(_owner.Variant, slug, fieldName);
             }
 
             public void SetFieldOverridden(string slug, string fieldName, bool overridden)

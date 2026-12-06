@@ -412,7 +412,7 @@ namespace Hidano.FacialControl.Editor.Inspector
             if (so is FacialCharacterProfileVariantSO variant && variant.HasUsableBase)
             {
                 serializedObject.ApplyModifiedPropertiesWithoutUndo();
-                FacialCharacterProfileVariantSync.SyncInMemory(variant);
+                FacialCharacterProfileVariantSync.SyncInMemory(variant, sampler);
                 EditorUtility.SetDirty(variant);
                 serializedObject.Update();
                 FacialCharacterProfileExporter.ExportProfileJson(so);
@@ -3060,7 +3060,8 @@ namespace Hidano.FacialControl.Editor.Inspector
             var choices = BuildLayerDropdownChoices(currentValue);
             dropdown.choices = choices;
             dropdown.SetValueWithoutNotify(currentValue ?? string.Empty);
-            dropdown.SetEnabled(choices.Count > 0);
+            // Profile Variant (HID-540) では所属レイヤーは base のまま（ロックを戻さない）。
+            dropdown.SetEnabled(choices.Count > 0 && !(target is FacialCharacterProfileVariantSO));
         }
 
         protected List<string> CollectExpressionIds()

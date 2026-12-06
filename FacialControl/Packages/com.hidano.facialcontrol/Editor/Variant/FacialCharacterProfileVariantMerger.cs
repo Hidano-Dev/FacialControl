@@ -89,38 +89,101 @@ namespace Hidano.FacialControl.Editor.Variant
             var addedRecords = new List<AdapterBindingOverrideSerializable>();
             var bindings = variant.AdapterBindings;
 
+            // 型を解決できず null になっている Variant だけの binding の記録（values も null）。null の実体と
+            // 出てきた順に対応付けて残す（パッケージを一時的に外しても、戻せば binding が戻るように）。
+            var unresolvedAdded = new List<AdapterBindingOverrideSerializable>();
+            // 値の変わらない記録は今のインスタンスを使い続ける（SerializeReference の参照 ID を変えない）。
+            var previousAdded = new List<AdapterBindingOverrideSerializable>();
+            for (int i = 0; i < records.Count; i++)
+            {
+                var r = records[i];
+                if (r == null || !r.added) continue;
+                if (r.values == null) unresolvedAdded.Add(r);
+                else previousAdded.Add(r);
+            }
+
+            int unresolvedIndex = 0;
+
             // 実体は「base の binding（base の順）→ Variant だけの binding」の順に並ぶ（Rebuild が作る順。
             // Variant の Inspector では base の binding の並べ替え・削除・Slug の変更をさせない）。
             // 先頭から base の数までで Slug が一致するものを base 由来とみなす。
             for (int i = 0; i < bindings.Count; i++)
             {
                 var binding = bindings[i];
-                if (binding == null) continue;
+                if (binding == null)
+                {
+                    if (i >= inherited.Count && unresolvedIndex < unresolvedAdded.Count)
+                    {
+                        addedRecords.Add(unresolvedAdded[unresolvedIndex++]);
+                    }
+
+                    continue;
+                }
+
                 string slug = binding.Slug ?? string.Empty;
 
                 if (i < inherited.Count && string.Equals(inherited[i], slug, StringComparison.Ordinal))
                 {
+                    if (IsAmbiguousInheritedSlug(inherited, slug)) continue;
                     var record = FindInheritedBindingRecord(records, slug);
-                    if (record != null)
+                    // 型が違う（base で型が変わった）ときは上書きの値を残す。当たらないまま消さないため。
+                    if (record != null && (record.values == null || record.values.GetType() == binding.GetType()))
                     {
-                        record.values = SerializableDeepCopy.Copy(binding);
+                        if (record.values == null || !SerializableDeepCopy.ValueEquals(record.values, binding))
+                        {
+                            record.values = SerializableDeepCopy.Copy(binding);
+                        }
                     }
 
                     continue;
                 }
 
                 // base から来ていない binding は Variant だけの binding（Inspector で追加したもの）。
-                addedRecords.Add(new AdapterBindingOverrideSerializable
+                var reused = TakeEqualAddedRecord(previousAdded, slug, binding);
+                addedRecords.Add(reused ?? new AdapterBindingOverrideSerializable
                 {
                     slug = slug,
                     added = true,
                     values = SerializableDeepCopy.Copy(binding),
                 });
             }
+            // 実体に現れなかった型未解決の記録は、Inspector で削除されたものなので捨てる
+            // （Rebuild は型未解決の記録にも null の実体を作るため、合成済みの Variant では必ず実体に現れる）。
 
             // Variant だけの binding の記録は実体の並びで作り直す（削除・Slug の変更・並べ替えをそのまま反映する）。
             records.RemoveAll(r => r == null || r.added);
             records.AddRange(addedRecords);
+        }
+
+        private static AdapterBindingOverrideSerializable TakeEqualAddedRecord(
+            List<AdapterBindingOverrideSerializable> candidates, string slug, AdapterBindingBase binding)
+        {
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var candidate = candidates[i];
+                if (!string.Equals(candidate.slug, slug, StringComparison.Ordinal)) continue;
+                if (!SerializableDeepCopy.ValueEquals(candidate.values, binding)) continue;
+                candidates.RemoveAt(i);
+                return candidate;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// base の binding の Slug が空か base 内で重複していて、上書きの紐付けに使えないとき true。
+        /// このような binding はフィールドの上書きをせず、base のまま使う。
+        /// </summary>
+        public static bool IsAmbiguousInheritedSlug(IReadOnlyList<string> inheritedSlugs, string slug)
+        {
+            if (string.IsNullOrEmpty(slug)) return true;
+            int count = 0;
+            for (int i = 0; i < inheritedSlugs.Count; i++)
+            {
+                if (string.Equals(inheritedSlugs[i], slug, StringComparison.Ordinal) && ++count > 1) return true;
+            }
+
+            return false;
         }
 
         /// <summary>base を複製し、上書きの記録を当てて Variant の実体を作り直す。</summary>
@@ -229,18 +292,23 @@ namespace Hidano.FacialControl.Editor.Variant
             var result = new List<AdapterBindingBase>();
             var inheritedSlugs = new List<string>();
 
+            // InheritedBindingSlugs は実体と同じ位置で base 由来かを判定するので、null の位置にも 1 つ積む
+            // （積まないと後ろの base の binding が Variant だけの binding と誤判定されて複製が増える）。
+            for (int i = 0; i < source.Count; i++)
+            {
+                inheritedSlugs.Add(source[i] != null ? source[i].Slug ?? string.Empty : string.Empty);
+            }
+
             for (int i = 0; i < source.Count; i++)
             {
                 var baseBinding = source[i];
                 // 型が見つからない binding（null）も base と同じ位置に残す。
                 var binding = SerializableDeepCopy.Copy(baseBinding);
-                // InheritedBindingSlugs は実体と同じ位置で base 由来かを判定するので、null の位置にも 1 つ積む
-                // （積まないと後ろの base の binding が Variant だけの binding と誤判定されて複製が増える）。
-                inheritedSlugs.Add(binding != null ? binding.Slug ?? string.Empty : string.Empty);
                 if (binding != null)
                 {
                     string slug = binding.Slug ?? string.Empty;
-                    var record = FindInheritedBindingRecord(records, slug);
+                    // Slug が空・重複の binding はどれに当てる上書きか決められないので base のまま使う。
+                    var record = IsAmbiguousInheritedSlug(inheritedSlugs, slug) ? null : FindInheritedBindingRecord(records, slug);
                     if (record != null && record.values != null && record.overriddenFields != null)
                     {
                         for (int f = 0; f < record.overriddenFields.Count; f++)
@@ -259,7 +327,14 @@ namespace Hidano.FacialControl.Editor.Variant
             for (int i = 0; i < records.Count; i++)
             {
                 var record = records[i];
-                if (record == null || !record.added || record.values == null) continue;
+                if (record == null || !record.added) continue;
+                if (record.values == null)
+                {
+                    // 型を解決できない Variant だけの binding は、位置を保つため null のまま残す（記録は消さない）。
+                    result.Add(null);
+                    continue;
+                }
+
                 var binding = SerializableDeepCopy.Copy(record.values);
                 binding.Slug = record.slug;
                 result.Add(binding);
@@ -470,6 +545,8 @@ namespace Hidano.FacialControl.Editor.Variant
             if (record == null)
             {
                 if (!overridden) return;
+                // Slug が空・重複の base の binding には上書きを付けられない（どれに当てるか決められない）。
+                if (IsAmbiguousInheritedSlug(variant.InheritedBindingSlugs, slug)) return;
                 record = new AdapterBindingOverrideSerializable { slug = slug ?? string.Empty };
                 variant.AdapterBindingOverrides.Add(record);
             }

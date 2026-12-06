@@ -291,6 +291,93 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Variant
         }
 
         [Test]
+        public void Sync_Repeated_KeepsOverrideRecordInstances()
+        {
+            var baseProfile = CreateBase();
+            var variant = CreateVariant(baseProfile);
+            FacialCharacterProfileVariantMerger.SetAdapterBindingFieldOverridden(variant, "osc", "_port", true);
+            var bindings = new List<AdapterBindingBase>(variant.AdapterBindings) { new VariantMergerOtherTestBinding { Slug = "extra" } };
+            variant.ReplaceAdapterBindings(bindings);
+            FacialCharacterProfileVariantMerger.Sync(variant);
+            var inheritedValues = variant.FindAdapterBindingOverride("osc").values;
+            var added = variant.AdapterBindingOverrides.Find(r => r.added);
+            var addedValues = added.values;
+            var materialized = new List<AdapterBindingBase>(variant.AdapterBindings);
+
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            // SerializeReference の参照 ID が変わらないよう、値が同じならインスタンスを使い続ける。
+            Assert.That(variant.FindAdapterBindingOverride("osc").values, Is.SameAs(inheritedValues));
+            Assert.That(variant.AdapterBindingOverrides.Find(r => r.added), Is.SameAs(added));
+            Assert.That(added.values, Is.SameAs(addedValues));
+            Assert.That(variant.AdapterBindings[0], Is.SameAs(materialized[0]));
+            Assert.That(variant.AdapterBindings[1], Is.SameAs(materialized[1]));
+        }
+
+        [Test]
+        public void Sync_VariantOnlyBindingWithUnresolvedType_KeepsRecord()
+        {
+            var baseProfile = CreateBase();
+            var variant = CreateVariant(baseProfile);
+            // 型を解決できなかった Variant だけの binding（SerializeReference が null で読まれた状態）。
+            // 記録の values も実体も、読み込み時に null になる。
+            variant.AdapterBindingOverrides.Add(new AdapterBindingOverrideSerializable { slug = "lipsync", added = true, values = null });
+            variant.ReplaceAdapterBindings(new List<AdapterBindingBase>(variant.AdapterBindings) { null });
+
+            FacialCharacterProfileVariantMerger.Sync(variant);
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            Assert.That(variant.AdapterBindings.Count, Is.EqualTo(2));
+            Assert.That(variant.AdapterBindings[1], Is.Null);
+            Assert.That(variant.AdapterBindingOverrides.FindAll(r => r.added && r.slug == "lipsync").Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Sync_BaseBindingTypeChanged_KeepsOverrideValues()
+        {
+            var baseProfile = CreateBase();
+            var variant = CreateVariant(baseProfile);
+            FacialCharacterProfileVariantMerger.SetAdapterBindingFieldOverridden(variant, "osc", "_port", true);
+            ((VariantMergerTestBinding)variant.AdapterBindings[0]).Port = 9100;
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            baseProfile.ReplaceAdapterBindings(new List<AdapterBindingBase> { new VariantMergerOtherTestBinding { Slug = "osc" } });
+            FacialCharacterProfileVariantMerger.Sync(variant);
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            var values = variant.FindAdapterBindingOverride("osc").values;
+            Assert.That(values, Is.TypeOf<VariantMergerTestBinding>());
+            Assert.That(((VariantMergerTestBinding)values).Port, Is.EqualTo(9100));
+        }
+
+        [Test]
+        public void Sync_BaseBindingsShareSlug_DoNotApplyOrAcceptOverrides()
+        {
+            var baseProfile = CreateBase();
+            var variant = CreateVariant(baseProfile);
+            FacialCharacterProfileVariantMerger.SetAdapterBindingFieldOverridden(variant, "osc", "_port", true);
+            ((VariantMergerTestBinding)variant.AdapterBindings[0]).Port = 9100;
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            baseProfile.ReplaceAdapterBindings(new List<AdapterBindingBase>
+            {
+                new VariantMergerTestBinding { Slug = "osc", Port = 9000 },
+                new VariantMergerTestBinding { Slug = "osc", Port = 9001 },
+                new VariantMergerTestBinding { Slug = "", Port = 9002 },
+            });
+            FacialCharacterProfileVariantMerger.Sync(variant);
+            FacialCharacterProfileVariantMerger.SetAdapterBindingFieldOverridden(variant, "", "_port", true);
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            Assert.That(((VariantMergerTestBinding)variant.AdapterBindings[0]).Port, Is.EqualTo(9000));
+            Assert.That(((VariantMergerTestBinding)variant.AdapterBindings[1]).Port, Is.EqualTo(9001));
+            Assert.That(((VariantMergerTestBinding)variant.AdapterBindings[2]).Port, Is.EqualTo(9002));
+            Assert.That(variant.AdapterBindingOverrides.Exists(r => r != null && !r.added && string.IsNullOrEmpty(r.slug)), Is.False);
+            // Slug が一意に戻れば上書きの値がまた当たるよう、記録は残す。
+            Assert.That(((VariantMergerTestBinding)variant.FindAdapterBindingOverride("osc").values).Port, Is.EqualTo(9100));
+        }
+
+        [Test]
         public void Sync_BaseHasNullBindingBeforeValidOne_DoesNotDuplicateBindings()
         {
             var baseProfile = CreateBase();
