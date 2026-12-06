@@ -380,6 +380,49 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
 
         #endregion
 
+        #region 下から寄せるモード (HID-544)
+
+        [Test]
+        public void ProvidesBlendCoverage_DefaultMode_IsFalse()
+        {
+            AnalogExpressionInputSource sut = Build();
+
+            Assert.That(sut.ProvidesBlendCoverage, Is.False, "Analog 行（置き換え）は補間率を出さない。");
+        }
+
+        [Test]
+        public void WriteBlendCoverage_BlendFromLower_WritesScalarOnExpressionBlendShapes()
+        {
+            AnalogExpressionInputSource sut = Build(
+                new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f), blendFromLower: true);
+
+            Assert.That(sut.ProvidesBlendCoverage, Is.True);
+            AssertOutput(sut, OriginalValue);
+            float[] coverage = new float[BlendShapeNames.Length];
+            sut.WriteBlendCoverage(coverage);
+
+            Assert.That(coverage, Is.EqualTo(new[] { OriginalValue, OriginalValue, 0f }).Within(1e-6f),
+                "Expression の BlendShape（値 0 のキーも含む）にトリガー値の補間率を書き、それ以外は 0。");
+        }
+
+        [Test]
+        public void WriteBlendCoverage_BlendFromLowerAndSuppressed_UsesSuppressedScalar()
+        {
+            AnalogExpressionInputSource sut = Build(
+                new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f), blendFromLower: true);
+            var suppression = CreateSuppression();
+            suppression.SetFactorForTesting(ExpressionId, 0.25f);
+            sut.SetExpressionSuppression(suppression);
+
+            AssertOutput(sut, OriginalValue * 0.75f);
+            float[] coverage = new float[BlendShapeNames.Length];
+            sut.WriteBlendCoverage(coverage);
+
+            Assert.That(coverage[0], Is.EqualTo(OriginalValue * 0.75f).Within(1e-6f));
+        }
+
+        #endregion
+
         private AnalogExpressionInputSource Build(UnityEngine.AnimationCurve responseCurve)
         {
             return Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f, responseCurve));
@@ -390,7 +433,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
             return Build(new AnalogExpressionBinding(SourceId, 0, ExpressionId, 1f));
         }
 
-        private AnalogExpressionInputSource Build(AnalogExpressionBinding binding)
+        private AnalogExpressionInputSource Build(AnalogExpressionBinding binding, bool blendFromLower = false)
         {
             var layers = new[] { new LayerDefinition("emotion", 0, ExclusionMode.LastWins) };
             var smile = new Expression(
@@ -416,7 +459,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
                 BlendShapeNames,
                 profile,
                 sources,
-                bindings);
+                bindings,
+                blendFromLower);
         }
 
         private static void AssertOutput(AnalogExpressionInputSource sut, float scalar)

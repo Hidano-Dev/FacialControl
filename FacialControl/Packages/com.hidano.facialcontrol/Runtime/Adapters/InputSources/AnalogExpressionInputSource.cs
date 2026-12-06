@@ -36,7 +36,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// （Timeline / REC の乗っ取りが BlendShape 出力まで届くための経路）。Attach しない限り従来どおり構築時の source を読む。
     /// </para>
     /// </remarks>
-    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, IExpressionWeightSource, IExpressionSuppressible
+    public sealed class AnalogExpressionInputSource : ValueProviderInputSourceBase, IRegistryAttachableAnalogConsumer, IExpressionWeightSource, IExpressionSuppressible, IBlendCoverageSource
     {
         /// <summary>本ソースの予約識別子。binding の slug と合わせて <c>&lt;slug&gt;:analog</c> で登録される。</summary>
         public const string ReservedId = "analog";
@@ -44,6 +44,10 @@ namespace Hidano.FacialControl.Adapters.InputSources
         private readonly ResolvedBinding[] _resolvedBindings;
         private readonly BitArray _contributeMask;
         private readonly float[] _outputCache;
+
+        // 下から寄せるモード（HID-544。InputSystem の Overlay 行）。直前の TryWriteValues の補間率を持つ。
+        private readonly bool _blendFromLower;
+        private readonly float[] _coverageCache;
 
         private IInputSourceRegistry _attachedRegistry;
         private int _attachGeneration;
@@ -65,6 +69,32 @@ namespace Hidano.FacialControl.Adapters.InputSources
             FacialProfile profile,
             IReadOnlyDictionary<string, IAnalogInputSource> sources,
             IReadOnlyList<AnalogExpressionBinding> bindings)
+            : this(id, blendShapeCount, blendShapeNames, profile, sources, bindings, blendFromLower: false)
+        {
+        }
+
+        /// <summary>
+        /// <see cref="AnalogExpressionInputSource"/> を構築する。
+        /// </summary>
+        /// <param name="id">入力源識別子。</param>
+        /// <param name="blendShapeCount">書込む BlendShape 個数 (&gt;= 0)。</param>
+        /// <param name="blendShapeNames">BlendShape 名配列。expressionId 解決時に使用。</param>
+        /// <param name="profile">Expression 検索元 <see cref="FacialProfile"/>。</param>
+        /// <param name="sources">sourceId → <see cref="IAnalogInputSource"/> の辞書。</param>
+        /// <param name="bindings">analog expression バインディング集合。</param>
+        /// <param name="blendFromLower">
+        /// true なら下のレイヤーの値から Expression へ入力値の割合で寄せる（HID-544。InputSystem の Overlay 行）。
+        /// 出力値は今までと同じ「Expression × 入力値」で、BlendShape ごとの補間率（入力値）を
+        /// <see cref="IBlendCoverageSource"/> として出す。false なら Expression × 入力値で置き換える（Analog 行）。
+        /// </param>
+        public AnalogExpressionInputSource(
+            InputSourceId id,
+            int blendShapeCount,
+            IReadOnlyList<string> blendShapeNames,
+            FacialProfile profile,
+            IReadOnlyDictionary<string, IAnalogInputSource> sources,
+            IReadOnlyList<AnalogExpressionBinding> bindings,
+            bool blendFromLower)
             : base(id, blendShapeCount)
         {
             if (blendShapeNames == null) throw new ArgumentNullException(nameof(blendShapeNames));
@@ -73,6 +103,8 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
             _contributeMask = new BitArray(blendShapeCount);
             _outputCache = blendShapeCount == 0 ? Array.Empty<float>() : new float[blendShapeCount];
+            _blendFromLower = blendFromLower;
+            _coverageCache = blendFromLower && blendShapeCount > 0 ? new float[blendShapeCount] : Array.Empty<float>();
 
             // 名前 → index の逆引きマップ。
             var nameToIndex = new Dictionary<string, int>(blendShapeNames.Count, StringComparer.Ordinal);
@@ -225,6 +257,8 @@ namespace Hidano.FacialControl.Adapters.InputSources
 
             Span<float> cache = _outputCache;
             cache.Clear();
+            Span<float> coverage = _coverageCache;
+            coverage.Clear();
 
             bool anyContribution = false;
             for (int i = 0; i < resolvedCount; i++)
@@ -247,6 +281,14 @@ namespace Hidano.FacialControl.Adapters.InputSources
                 {
                     cache[indices[k]] += values[k] * scalar;
                 }
+
+                if (_blendFromLower)
+                {
+                    for (int k = 0; k < indices.Length; k++)
+                    {
+                        coverage[indices[k]] += scalar;
+                    }
+                }
             }
 
             if (!anyContribution)
@@ -267,6 +309,28 @@ namespace Hidano.FacialControl.Adapters.InputSources
         public void SetExpressionSuppression(ExpressionSuppressionState suppression)
         {
             _suppression = suppression;
+        }
+
+        /// <inheritdoc />
+        public bool ProvidesBlendCoverage => _blendFromLower;
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// 補間率は binding ごとの入力値（応答カーブ・抑止の適用後）を、その Expression の BlendShape に足したもの。
+        /// 値 0 のキーにも補間率が付くので、0 のキーは下の値から入力値の割合で 0 へ寄る。
+        /// </remarks>
+        public void WriteBlendCoverage(Span<float> coverage)
+        {
+            if (!_blendFromLower)
+            {
+                return;
+            }
+
+            int len = coverage.Length < _coverageCache.Length ? coverage.Length : _coverageCache.Length;
+            for (int i = 0; i < len; i++)
+            {
+                coverage[i] = _coverageCache[i];
+            }
         }
 
         /// <summary>

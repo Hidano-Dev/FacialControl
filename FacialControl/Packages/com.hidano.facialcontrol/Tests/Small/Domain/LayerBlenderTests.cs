@@ -101,6 +101,94 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
 
             Assert.That(output, Is.EqualTo(expected).Within(Tolerance));
         }
+
+        // --- 補間率（BlendCoverage。HID-544） ---
+
+        [Test]
+        public void Blend_WithCoverage_LerpsFromLowerOutputByCoverage()
+        {
+            // 下の値 [1, 0] の上に Expression [0, 1] を t=0.25 で寄せる。
+            // 値は E×t（[0, 0.25]）、補間率は t（[0.25, 0.25]）で渡す。
+            // 期待値は lerp(下, E, t) = [0.75, 0.25]（置き換えなら [0, 0.25] になる）。
+            var layers = new[]
+            {
+                new LayerBlender.LayerInput(
+                    priority: 0,
+                    weight: 1f,
+                    blendShapeValues: new[] { 0f, 0.25f },
+                    contributeMask: ContributeMaskTestHelper.AllSetContributeMask(2),
+                    blendCoverage: new[] { 0.25f, 0.25f }),
+            };
+            var output = new[] { 1f, 0f };
+
+            LayerBlender.Blend(layers, output);
+
+            Assert.That(output, Is.EqualTo(new[] { 0.75f, 0.25f }).Within(Tolerance));
+        }
+
+        [Test]
+        public void Blend_WithCoverageAndLayerWeight_ScalesLerpByLayerWeight()
+        {
+            // out = 下 + (V − 下×a) × w = 1 + (0 − 0.5) × 0.5 = 0.75（lerp(1, 0, 0.5×0.5) と同じ）
+            var layers = new[]
+            {
+                new LayerBlender.LayerInput(
+                    priority: 1,
+                    weight: 0.5f,
+                    blendShapeValues: new[] { 0f },
+                    contributeMask: ContributeMaskTestHelper.AllSetContributeMask(1),
+                    blendCoverage: new[] { 0.5f }),
+            };
+            var output = new[] { 1f };
+
+            LayerBlender.Blend(layers, output);
+
+            Assert.That(output, Is.EqualTo(new[] { 0.75f }).Within(Tolerance));
+        }
+
+        [Test]
+        public void Blend_UpperLayerWithCoverage_LerpsFromLowerLayerResult()
+        {
+            // 下のレイヤー（目閉じ 1.0、補間率なし）の上に、上のレイヤーが目閉じ 0 を t=0.4 で寄せる。
+            var layers = new[]
+            {
+                LayerBlenderTestSupport.CreateLayerInput(
+                    priority: 0,
+                    weight: 1f,
+                    values: new[] { 1f },
+                    mask: ContributeMaskTestHelper.AllSetContributeMask(1)),
+                new LayerBlender.LayerInput(
+                    priority: 1,
+                    weight: 1f,
+                    blendShapeValues: new[] { 0f },
+                    contributeMask: ContributeMaskTestHelper.AllSetContributeMask(1),
+                    blendCoverage: new[] { 0.4f }),
+            };
+            var output = new float[1];
+
+            LayerBlender.Blend(layers, output);
+
+            Assert.That(output, Is.EqualTo(new[] { 0.6f }).Within(Tolerance));
+        }
+
+        [Test]
+        public void Blend_EmptyCoverage_ReplacesAsBefore()
+        {
+            var layers = new[]
+            {
+                new LayerBlender.LayerInput(
+                    priority: 0,
+                    weight: 1f,
+                    blendShapeValues: new[] { 0.25f },
+                    contributeMask: ContributeMaskTestHelper.AllSetContributeMask(1),
+                    blendCoverage: null),
+            };
+            var output = new[] { 1f };
+
+            LayerBlender.Blend(layers, output);
+
+            Assert.That(output, Is.EqualTo(new[] { 0.25f }).Within(Tolerance));
+        }
     }
 
     /// <summary>

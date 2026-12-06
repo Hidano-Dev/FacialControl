@@ -21,7 +21,9 @@ namespace Hidano.FacialControl.InputSystem.Adapters.ScriptableObject
 
         /// <summary>
         /// Scalar 連続値で、選んだ Expression を別レイヤー（<c>overlayTargetLayer</c>）に重ねる Overlay モード (HID-531)。
-        /// Expression に Action の値を掛けて出力する点は Analog と同じで、違いは出力先のレイヤーだけ。
+        /// 下のレイヤーまでの顔から Expression へ、Action の値の割合で寄せる（<c>下 + (Expression − 下) × 値</c>。HID-544）。
+        /// Analog は Expression × 値で置き換えるので、Expression の値 0 のキーの扱いが違う
+        /// （Analog は少し押しただけで 0 になり、Overlay は押し込みに比例して 0 へ寄る）。
         /// レイヤー weight は変えない。
         /// </summary>
         Overlay = 3,

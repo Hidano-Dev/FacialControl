@@ -46,6 +46,10 @@ namespace Hidano.FacialControl.Domain.Services
         private readonly LayerInputSourceRegistry _registry;
         private readonly float[][] _perLayerOutput;
         private readonly BitArray[] _perLayerMask;
+
+        // 補間率（HID-544）。補間率を出す入力源があるレイヤーでだけ使う。
+        private readonly float[][] _perLayerCoverage;
+        private readonly float[] _coverageScratch;
         private readonly bool[] _emptyLayerWarned;
         private readonly LayerBlender.LayerInput[] _layerInputScratch;
 
@@ -81,11 +85,14 @@ namespace Hidano.FacialControl.Domain.Services
             int layerCount = registry.LayerCount;
             _perLayerOutput = layerCount == 0 ? Array.Empty<float[]>() : new float[layerCount][];
             _perLayerMask = layerCount == 0 ? Array.Empty<BitArray>() : new BitArray[layerCount];
+            _perLayerCoverage = layerCount == 0 ? Array.Empty<float[]>() : new float[layerCount][];
             for (int l = 0; l < layerCount; l++)
             {
                 _perLayerOutput[l] = blendShapeCount == 0 ? Array.Empty<float>() : new float[blendShapeCount];
                 _perLayerMask[l] = new BitArray(blendShapeCount);
+                _perLayerCoverage[l] = blendShapeCount == 0 ? Array.Empty<float>() : new float[blendShapeCount];
             }
+            _coverageScratch = blendShapeCount == 0 ? Array.Empty<float>() : new float[blendShapeCount];
             _emptyLayerWarned = layerCount == 0 ? Array.Empty<bool>() : new bool[layerCount];
             _layerInputScratch = layerCount == 0
                 ? Array.Empty<LayerBlender.LayerInput>()
@@ -207,6 +214,13 @@ namespace Hidano.FacialControl.Domain.Services
 
                 bool hasAnyValidSource = false;
                 int sourceCount = _registry.GetSourceCountForLayer(l);
+                bool layerUsesCoverage = LayerHasCoverageSource(l, sourceCount);
+                float[] layerCoverage = _perLayerCoverage[l];
+                if (layerUsesCoverage)
+                {
+                    Array.Clear(layerCoverage, 0, layerCoverage.Length);
+                }
+
                 for (int s = 0; s < sourceCount; s++)
                 {
                     var source = _registry.GetSource(l, s);
@@ -246,6 +260,11 @@ namespace Hidano.FacialControl.Domain.Services
                     {
                         layerOutput[k] += scratchSpan[k];
                     }
+
+                    if (layerUsesCoverage)
+                    {
+                        AccumulateCoverage(source, layerCoverage);
+                    }
                 }
 
                 if (!hasAnyValidSource)
@@ -253,17 +272,10 @@ namespace Hidano.FacialControl.Domain.Services
                     WarnEmptyLayerOnce(l);
                 }
 
-                for (int k = 0; k < layerOutput.Length; k++)
+                Clamp01InPlace(layerOutput);
+                if (layerUsesCoverage)
                 {
-                    float v = layerOutput[k];
-                    if (v < 0f)
-                    {
-                        layerOutput[k] = 0f;
-                    }
-                    else if (v > 1f)
-                    {
-                        layerOutput[k] = 1f;
-                    }
+                    Clamp01InPlace(layerCoverage);
                 }
 
                 if ((uint)l < (uint)outputPerLayer.Length)
@@ -274,7 +286,74 @@ namespace Hidano.FacialControl.Domain.Services
                         priority: priority,
                         weight: layerWeight,
                         blendShapeValues: layerOutput,
-                        contributeMask: layerMask);
+                        contributeMask: layerMask,
+                        blendCoverage: layerUsesCoverage ? layerCoverage : null);
+                }
+            }
+        }
+
+        // レイヤー l に補間率を出す入力源があるか（HID-544）。無ければ補間率を作らず従来どおり置き換えで合成する。
+        private bool LayerHasCoverageSource(int layerIdx, int sourceCount)
+        {
+            for (int s = 0; s < sourceCount; s++)
+            {
+                if (_registry.GetSource(layerIdx, s) is IBlendCoverageSource coverageSource
+                    && coverageSource.ProvidesBlendCoverage)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 有効だった入力源 1 本ぶんの補間率をレイヤーの補間率に足す。
+        // 補間率を出さない入力源は、自分の ContributeMask の BlendShape を補間率 1 とする（置き換え）。
+        private void AccumulateCoverage(IInputSource source, float[] layerCoverage)
+        {
+            if (source is IBlendCoverageSource coverageSource && coverageSource.ProvidesBlendCoverage)
+            {
+                Span<float> scratch = _coverageScratch;
+                scratch.Clear();
+                coverageSource.WriteBlendCoverage(scratch);
+                for (int k = 0; k < layerCoverage.Length; k++)
+                {
+                    layerCoverage[k] += scratch[k];
+                }
+                return;
+            }
+
+            BitArray mask = source.ContributeMask;
+            if (mask == null)
+            {
+                for (int k = 0; k < layerCoverage.Length; k++)
+                {
+                    layerCoverage[k] += 1f;
+                }
+                return;
+            }
+
+            int len = layerCoverage.Length < mask.Length ? layerCoverage.Length : mask.Length;
+            for (int k = 0; k < len; k++)
+            {
+                if (mask[k])
+                {
+                    layerCoverage[k] += 1f;
+                }
+            }
+        }
+
+        private static void Clamp01InPlace(float[] values)
+        {
+            for (int k = 0; k < values.Length; k++)
+            {
+                float v = values[k];
+                if (v < 0f)
+                {
+                    values[k] = 0f;
+                }
+                else if (v > 1f)
+                {
+                    values[k] = 1f;
                 }
             }
         }

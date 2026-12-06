@@ -331,6 +331,15 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             Assert.IsTrue(source.TryWriteValues(output));
             Assert.AreEqual(0f, output[0], 1e-5f);
             Assert.AreEqual(0.5f * 0.6f, output[1], 1e-5f, "選んだ Expression の値 × Action の値で出力する。");
+
+            // 下の値から Expression へ Action の値の割合で寄せる（HID-544）。補間率は Expression の BlendShape にだけ付く。
+            Assert.IsInstanceOf<IBlendCoverageSource>(source);
+            var coverageSource = (IBlendCoverageSource)source;
+            Assert.IsTrue(coverageSource.ProvidesBlendCoverage, "Overlay 行は下から寄せる（置き換えない）。");
+            var coverage = new float[2];
+            coverageSource.WriteBlendCoverage(coverage);
+            Assert.AreEqual(0f, coverage[0], 1e-5f);
+            Assert.AreEqual(0.5f, coverage[1], 1e-5f);
         }
 
         [Test]
