@@ -291,6 +291,29 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Variant
         }
 
         [Test]
+        public void Sync_ClipLessExpressionSnapshotChangedInBase_FollowsBase()
+        {
+            var baseProfile = CreateBase();
+            baseProfile.Expressions[0].animationClip = null;
+            baseProfile.Expressions[0].cachedSnapshot = new Hidano.FacialControl.Adapters.Json.Dto.ExpressionSnapshotDto();
+            var variant = CreateVariant(baseProfile);
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            baseProfile.Expressions[0].cachedSnapshot = new Hidano.FacialControl.Adapters.Json.Dto.ExpressionSnapshotDto
+            {
+                blendShapes = new List<Hidano.FacialControl.Adapters.Json.Dto.BlendShapeSnapshotDto>
+                {
+                    new Hidano.FacialControl.Adapters.Json.Dto.BlendShapeSnapshotDto { name = "mouth", value = 0.5f },
+                },
+            };
+            FacialCharacterProfileVariantMerger.Sync(variant);
+
+            Assert.That(variant.Expressions[0].animationClip, Is.Null);
+            Assert.That(variant.Expressions[0].cachedSnapshot.blendShapes.Count, Is.EqualTo(1));
+            Assert.That(variant.Expressions[0].cachedSnapshot, Is.Not.SameAs(baseProfile.Expressions[0].cachedSnapshot));
+        }
+
+        [Test]
         public void Sync_Repeated_KeepsOverrideRecordInstances()
         {
             var baseProfile = CreateBase();

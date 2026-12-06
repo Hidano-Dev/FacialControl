@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters.Json.Dto;
 using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Adapters;
@@ -155,6 +156,13 @@ namespace Hidano.FacialControl.Editor.Variant
             records.AddRange(addedRecords);
         }
 
+        private static bool IsSnapshotContentEmpty(ExpressionSnapshotDto snapshot)
+        {
+            return (snapshot.blendShapes == null || snapshot.blendShapes.Count == 0)
+                   && (snapshot.bones == null || snapshot.bones.Count == 0)
+                   && (snapshot.rendererPaths == null || snapshot.rendererPaths.Count == 0);
+        }
+
         private static AdapterBindingOverrideSerializable TakeEqualAddedRecord(
             List<AdapterBindingOverrideSerializable> candidates, string slug, AdapterBindingBase binding)
         {
@@ -237,12 +245,23 @@ namespace Hidano.FacialControl.Editor.Variant
                 {
                     ApplyExpressionOverride(expression, variant.FindExpressionOverride(expression.id));
 
-                    // clip の無い表情は焼き直されないので、今の Variant の値を使い続ける
-                    // （null と空の snapshot の違いだけで毎回変更扱いになるのを避ける）。
+                    // clip の無い表情は焼き直されず base の snapshot をそのまま継承する。ただし base が snapshot を
+                    // 持たない（null）ときに Variant 側が空の snapshot を持っているなら、それを使い続ける
+                    // （null と空の違いだけで毎回変更扱いになるのを避ける。中身のある snapshot は必ず base に合わせる）。
                     if (expression.animationClip == null)
                     {
+                        // snapshot の遷移時間は書き出し（BuildProfileSnapshotDto）が表情の遷移時間で上書きする派生値なので、
+                        // 比較の前に同じ値へそろえる。
+                        if (expression.cachedSnapshot != null)
+                        {
+                            expression.cachedSnapshot.transitionDuration = expression.transitionDuration;
+                        }
+
                         var current = FindExpression(previous, expression.id);
-                        if (current != null && current.animationClip == null && current.cachedSnapshot != null)
+                        if (current != null && current.animationClip == null && current.cachedSnapshot != null
+                            && (expression.cachedSnapshot == null
+                                ? IsSnapshotContentEmpty(current.cachedSnapshot)
+                                : SerializableDeepCopy.ValueEquals(current.cachedSnapshot, expression.cachedSnapshot)))
                         {
                             expression.cachedSnapshot = current.cachedSnapshot;
                         }
