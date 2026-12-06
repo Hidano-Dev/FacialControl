@@ -6,6 +6,7 @@ using Hidano.FacialControl.Adapters.Json.Dto;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Editor.Sampling;
+using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -55,13 +56,8 @@ namespace Hidano.FacialControl.Editor.AutoExport
                     }
                     if (expr.animationClip != null)
                     {
-                        var snapshotId = string.IsNullOrEmpty(expr.id) ? string.Empty : expr.id;
-                        var snapshot = sampler.SampleSnapshot(snapshotId, expr.animationClip);
-                        var dto = ConvertSnapshotToDto(snapshot);
-                    // Inspector スライダー (expr.transitionDuration) を cachedSnapshot 側にも反映し、
-                    // 後続の JSON 出力経路と SO 直読み経路で値を一致させる。
-                        dto.transitionDuration = expr.transitionDuration;
-                        expr.cachedSnapshot = dto;
+                        expr.cachedSnapshot = CreateExpressionSnapshot(
+                            expr.id, expr.animationClip, expr.transitionDuration, sampler);
                     }
 
                     BakeOverlaySnapshots(expr.overlays, sampler);
@@ -69,7 +65,120 @@ namespace Hidano.FacialControl.Editor.AutoExport
             }
 
             BakeOverlaySnapshots(so.DefaultOverlays, sampler);
-            BakeBaseExpressionSnapshot(so.BaseExpression, sampler);
+            var baseExpression = so.BaseExpression;
+            baseExpression.cachedSnapshot = CreateBaseExpressionSnapshot(baseExpression.animationClip, sampler);
+        }
+
+        /// <summary>
+        /// <see cref="SampleAnimationClipsIntoCachedSnapshots"/> と同じベイクを、SO の managed モデルではなく
+        /// <paramref name="serializedObject"/> の SerializedProperty へ書き込む。
+        /// 確定（<c>ApplyModifiedProperties</c> 系）は呼び出し側で行う。
+        /// </summary>
+        /// <remarks>
+        /// Inspector は自身の SerializedObject を保持しているため、managed モデルを直接書き換えると
+        /// SerializedObject 側に古い値が残り、後の ApplyModifiedProperties で上書きされ得る。
+        /// Inspector からのベイクはこちらを使う。
+        /// </remarks>
+        /// <param name="serializedObject"><see cref="FacialCharacterProfileSO"/> 系アセットの SerializedObject。null は no-op。</param>
+        /// <param name="sampler">注入された sampler 実装。</param>
+        public static void SampleAnimationClipsIntoSerializedObject(
+            SerializedObject serializedObject,
+            IExpressionAnimationClipSampler sampler)
+        {
+            if (serializedObject == null) return;
+            if (sampler == null) throw new ArgumentNullException(nameof(sampler));
+
+            var expressionsProp = serializedObject.FindProperty("_expressions");
+            if (expressionsProp != null && expressionsProp.isArray)
+            {
+                for (int i = 0; i < expressionsProp.arraySize; i++)
+                {
+                    var exprProp = expressionsProp.GetArrayElementAtIndex(i);
+                    var clip = exprProp.FindPropertyRelative(nameof(ExpressionSerializable.animationClip))
+                        ?.objectReferenceValue as AnimationClip;
+                    var snapshotProp = exprProp.FindPropertyRelative(nameof(ExpressionSerializable.cachedSnapshot));
+                    if (clip != null && snapshotProp != null)
+                    {
+                        var idProp = exprProp.FindPropertyRelative(nameof(ExpressionSerializable.id));
+                        var durationProp = exprProp.FindPropertyRelative(nameof(ExpressionSerializable.transitionDuration));
+                        snapshotProp.boxedValue = CreateExpressionSnapshot(
+                            idProp != null ? idProp.stringValue : string.Empty,
+                            clip,
+                            durationProp != null ? durationProp.floatValue : Expression.DefaultTransitionDuration,
+                            sampler);
+                    }
+
+                    BakeOverlaySnapshotProperties(
+                        exprProp.FindPropertyRelative(nameof(ExpressionSerializable.overlays)), sampler);
+                }
+            }
+
+            BakeOverlaySnapshotProperties(serializedObject.FindProperty("_defaultOverlays"), sampler);
+
+            var baseProp = serializedObject.FindProperty("_baseExpression");
+            var baseSnapshotProp = baseProp?.FindPropertyRelative(nameof(BaseExpressionSerializable.cachedSnapshot));
+            if (baseSnapshotProp != null)
+            {
+                var baseClip = baseProp.FindPropertyRelative(nameof(BaseExpressionSerializable.animationClip))
+                    ?.objectReferenceValue as AnimationClip;
+                baseSnapshotProp.boxedValue = CreateBaseExpressionSnapshot(baseClip, sampler);
+            }
+        }
+
+        /// <summary>
+        /// Expression の AnimationClip を時刻 0 でサンプリングした cachedSnapshot を作る。
+        /// Inspector スライダーの transitionDuration を snapshot 側にも反映し、
+        /// JSON 出力経路と SO 直読み経路で値を一致させる。
+        /// </summary>
+        public static ExpressionSnapshotDto CreateExpressionSnapshot(
+            string expressionId,
+            AnimationClip clip,
+            float transitionDuration,
+            IExpressionAnimationClipSampler sampler)
+        {
+            if (clip == null) throw new ArgumentNullException(nameof(clip));
+            if (sampler == null) throw new ArgumentNullException(nameof(sampler));
+
+            var snapshot = sampler.SampleSnapshot(expressionId ?? string.Empty, clip);
+            var dto = ConvertSnapshotToDto(snapshot);
+            dto.transitionDuration = transitionDuration;
+            return dto;
+        }
+
+        /// <summary>
+        /// overlay binding の cachedSnapshot を作る。Suppress / clip 未割り当てなら空の snapshot。
+        /// </summary>
+        public static OverlaySnapshotDto CreateOverlaySnapshot(
+            string slot,
+            bool suppress,
+            AnimationClip clip,
+            IExpressionAnimationClipSampler sampler)
+        {
+            if (suppress || clip == null)
+            {
+                return CreateDefaultOverlaySnapshotDto();
+            }
+
+            if (sampler == null) throw new ArgumentNullException(nameof(sampler));
+            var snapshot = sampler.SampleSnapshot(slot ?? string.Empty, clip);
+            return ConvertSnapshotToOverlayDto(snapshot);
+        }
+
+        /// <summary>
+        /// ベース表情の cachedSnapshot を作る。clip 未割り当てなら空の snapshot。
+        /// </summary>
+        public static ExpressionSnapshotDto CreateBaseExpressionSnapshot(
+            AnimationClip clip,
+            IExpressionAnimationClipSampler sampler)
+        {
+            if (clip == null)
+            {
+                return BaseExpressionSerializable.CreateEmptySnapshot();
+            }
+
+            if (sampler == null) throw new ArgumentNullException(nameof(sampler));
+            var snapshot = sampler.SampleSnapshot(BaseExpressionSnapshotId, clip);
+            return ConvertSnapshotToDto(snapshot);
         }
 
         private static void BakeOverlaySnapshots(
@@ -83,47 +192,44 @@ namespace Hidano.FacialControl.Editor.AutoExport
 
             for (int i = 0; i < overlays.Count; i++)
             {
-                BakeOverlaySnapshot(overlays[i], sampler);
+                var overlay = overlays[i];
+                if (overlay == null)
+                {
+                    continue;
+                }
+
+                overlay.cachedSnapshot = CreateOverlaySnapshot(
+                    overlay.slot, overlay.suppress, overlay.animationClip, sampler);
             }
         }
 
-        private static void BakeOverlaySnapshot(
-            OverlaySlotBindingSerializable overlay,
+        private static void BakeOverlaySnapshotProperties(
+            SerializedProperty overlaysProp,
             IExpressionAnimationClipSampler sampler)
         {
-            if (overlay == null)
+            if (overlaysProp == null || !overlaysProp.isArray)
             {
                 return;
             }
 
-            if (overlay.suppress || overlay.animationClip == null)
+            for (int i = 0; i < overlaysProp.arraySize; i++)
             {
-                overlay.cachedSnapshot = CreateDefaultOverlaySnapshotDto();
-                return;
+                var bindingProp = overlaysProp.GetArrayElementAtIndex(i);
+                var snapshotProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.cachedSnapshot));
+                if (snapshotProp == null)
+                {
+                    continue;
+                }
+
+                var slotProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.slot));
+                var suppressProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.suppress));
+                var clipProp = bindingProp.FindPropertyRelative(nameof(OverlaySlotBindingSerializable.animationClip));
+                snapshotProp.boxedValue = CreateOverlaySnapshot(
+                    slotProp != null ? slotProp.stringValue : string.Empty,
+                    suppressProp != null && suppressProp.boolValue,
+                    clipProp != null ? clipProp.objectReferenceValue as AnimationClip : null,
+                    sampler);
             }
-
-            var snapshotId = string.IsNullOrEmpty(overlay.slot) ? string.Empty : overlay.slot;
-            var snapshot = sampler.SampleSnapshot(snapshotId, overlay.animationClip);
-            overlay.cachedSnapshot = ConvertSnapshotToOverlayDto(snapshot);
-        }
-
-        private static void BakeBaseExpressionSnapshot(
-            BaseExpressionSerializable baseExpression,
-            IExpressionAnimationClipSampler sampler)
-        {
-            if (baseExpression == null)
-            {
-                return;
-            }
-
-            if (baseExpression.animationClip == null)
-            {
-                baseExpression.cachedSnapshot = BaseExpressionSerializable.CreateEmptySnapshot();
-                return;
-            }
-
-            var snapshot = sampler.SampleSnapshot(BaseExpressionSnapshotId, baseExpression.animationClip);
-            baseExpression.cachedSnapshot = ConvertSnapshotToDto(snapshot);
         }
 
         /// <summary>
