@@ -93,8 +93,22 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
         /// </summary>
         public event Action OnLayersAutoModified;
 
+        public const string VariantOverridesFoldoutClassName = "facial-control-adapter-binding-variant-overrides";
+        public const string VariantFieldOverrideToggleClassName = "facial-control-adapter-binding-variant-field-override";
+
+        // Profile Variant (HID-540) のとき非 null。base の binding をフィールド単位の上書きだけにする。
+        private readonly IAdapterBindingOverrideContext _overrideContext;
+
         public AdapterBindingsListView(SerializedProperty listProperty)
+            : this(listProperty, null)
         {
+        }
+
+        /// <param name="listProperty"><c>_adapterBindings</c> のプロパティ。</param>
+        /// <param name="overrideContext">Profile Variant のときの上書きの扱い。通常の Profile は null。</param>
+        public AdapterBindingsListView(SerializedProperty listProperty, IAdapterBindingOverrideContext overrideContext)
+        {
+            _overrideContext = overrideContext;
             _listProperty = listProperty ?? throw new ArgumentNullException(nameof(listProperty));
             if (!_listProperty.isArray)
             {
@@ -213,8 +227,9 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
 
             // 自身用の Layer がプロファイルに無い場合のみ自動的に作成する
             // (例: uLipSync は専用 Layer を必要とするため Inspector 操作の手間を減らす)。
+            // Profile Variant ではレイヤーの構成は base のまま（自動追加しない）。
             bool layersModified = false;
-            if (instance is IAdapterBindingDefaultLayer defaultLayer)
+            if (_overrideContext == null && instance is IAdapterBindingDefaultLayer defaultLayer)
             {
                 layersModified = EnsureDefaultLayerForBinding(defaultLayer);
             }
@@ -400,6 +415,8 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
             var list = ResolveUnderlyingList();
             if (list == null) return;
             if (index < 0 || index >= list.Count) return;
+            // Profile Variant では base の binding を消せない（無効化は Disabled の上書きで行う）。
+            if (IsInheritedAt(index)) return;
 
             string removedKey = index < _listProperty.arraySize
                 ? AdapterBindingFoldoutState.GetSessionStateKey(_listProperty.GetArrayElementAtIndex(index))
@@ -447,6 +464,9 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
         /// </summary>
         public bool MoveBinding(int index, int destinationIndex)
         {
+            // Profile Variant の並びは「base の binding → Variant だけの binding」で固定する。
+            if (_overrideContext != null) return false;
+
             var so = _listProperty.serializedObject;
             so.Update();
             int count = _listProperty.arraySize;
@@ -636,7 +656,111 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
                 foldout.Add(BuildDefaultBody(prop));
             }
 
+            ApplyVariantOverrides(row, foldout, index, prop, bindingType);
             return row;
+        }
+
+        /// <summary>この index の binding が Profile Variant の base から来たものなら true。</summary>
+        private bool IsInheritedAt(int index)
+        {
+            if (_overrideContext == null) return false;
+            if (index < 0 || index >= _listProperty.arraySize) return false;
+            var prop = _listProperty.GetArrayElementAtIndex(index);
+            string slug = prop.FindPropertyRelative(nameof(AdapterBindingBase.Slug))?.stringValue;
+            return _overrideContext.IsInherited(index, slug ?? string.Empty);
+        }
+
+        /// <summary>
+        /// Profile Variant (HID-540) の base の binding に、フィールドごとの上書きトグルを付け、
+        /// 上書きしていないフィールドと Slug を編集できなくする。
+        /// </summary>
+        private void ApplyVariantOverrides(VisualElement row, Foldout foldout, int index, SerializedProperty prop, Type bindingType)
+        {
+            if (_overrideContext == null) return;
+
+            string slug = prop.FindPropertyRelative(nameof(AdapterBindingBase.Slug))?.stringValue ?? string.Empty;
+            if (!_overrideContext.IsInherited(index, slug))
+            {
+                return;
+            }
+
+            var panel = new Foldout
+            {
+                text = "Variant の上書き",
+                value = false,
+                name = $"adapter-binding-variant-overrides-{index}",
+                tooltip = "上書きするフィールドを選びます。上書きしていないフィールドは base の値を使い、ここでは編集できません。"
+                    + "リストのフィールドはリスト丸ごと上書きします。",
+            };
+            panel.AddToClassList(VariantOverridesFoldoutClassName);
+            panel.style.marginTop = 4;
+
+            int overriddenCount = 0;
+            foreach (var field in Variant.SerializableDeepCopy.GetSerializedFields(bindingType))
+            {
+                if (string.Equals(field.Name, nameof(AdapterBindingBase.Slug), StringComparison.Ordinal)) continue;
+                if (field.IsDefined(typeof(HideInInspector), inherit: false)) continue;
+
+                string fieldName = field.Name;
+                bool overridden = _overrideContext.IsFieldOverridden(slug, fieldName);
+                if (overridden) overriddenCount++;
+
+                string label = string.Equals(fieldName, nameof(AdapterBindingBase.Disabled), StringComparison.Ordinal)
+                    ? "有効 / 無効"
+                    : ObjectNames.NicifyVariableName(fieldName);
+                var toggle = new Toggle(label) { name = $"adapter-binding-variant-override-{fieldName}" };
+                toggle.AddToClassList(VariantFieldOverrideToggleClassName);
+                toggle.SetValueWithoutNotify(overridden);
+                toggle.RegisterValueChangedCallback(evt =>
+                {
+                    // 行の Foldout の開閉保存（ChangeEvent<bool> の bubble）に拾わせない。
+                    evt.StopPropagation();
+                    _overrideContext.SetFieldOverridden(slug, fieldName, evt.newValue);
+                });
+                panel.Add(toggle);
+            }
+
+            if (overriddenCount > 0)
+            {
+                panel.text = $"Variant の上書き ({overriddenCount})";
+            }
+
+            foldout.Add(panel);
+
+            // ヘッダーの有効トグルは Disabled を上書きしているときだけ使える。
+            var enabledToggle = row.Q<Toggle>(className: HeaderEnabledToggleClassName);
+            enabledToggle?.SetEnabled(_overrideContext.IsFieldOverridden(slug, nameof(AdapterBindingBase.Disabled)));
+
+            ApplyVariantFieldLocks(foldout, prop.propertyPath, slug);
+            // Drawer が後から要素を足す場合に備えて、描画後にもう一度かける。
+            foldout.schedule.Execute(() => ApplyVariantFieldLocks(foldout, prop.propertyPath, slug));
+        }
+
+        private void ApplyVariantFieldLocks(VisualElement container, string elementPath, string slug)
+        {
+            if (container == null || _overrideContext == null) return;
+            string prefix = elementPath + ".";
+
+            container.Query<VisualElement>().ForEach(element =>
+            {
+                if (element.ClassListContains(VariantFieldOverrideToggleClassName)) return;
+                if (element is AdapterBindingSlugField)
+                {
+                    element.SetEnabled(false);
+                    return;
+                }
+
+                if (!(element is IBindable bindable)) return;
+                string path = bindable.bindingPath;
+                if (string.IsNullOrEmpty(path) || !path.StartsWith(prefix, StringComparison.Ordinal)) return;
+
+                string rest = path.Substring(prefix.Length);
+                int dot = rest.IndexOf('.');
+                string fieldName = dot >= 0 ? rest.Substring(0, dot) : rest;
+                bool editable = !string.Equals(fieldName, nameof(AdapterBindingBase.Slug), StringComparison.Ordinal)
+                                && _overrideContext.IsFieldOverridden(slug, fieldName);
+                element.SetEnabled(editable);
+            });
         }
 
         /// <summary>
@@ -676,6 +800,7 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
                     tooltip = "この Adapter Binding を削除",
                 };
                 removeButton.AddToClassList(HeaderRemoveButtonClassName);
+                removeButton.SetEnabled(!IsInheritedAt(index));
                 // ヘッダーのクリックで開閉・行選択が同時に起きないよう、押下をここで止める。
                 removeButton.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation());
                 removeButton.RegisterCallback<ClickEvent>(evt => evt.StopPropagation());
@@ -683,10 +808,10 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
                 int count = _listProperty.arraySize;
                 headerInput.Add(BuildMoveButton(
                     "▲", "この Adapter Binding を 1 つ上へ移動（Play 時の起動・更新順が変わる）",
-                    HeaderMoveUpButtonClassName, referenceId, index, -1, enabled: index > 0));
+                    HeaderMoveUpButtonClassName, referenceId, index, -1, enabled: _overrideContext == null && index > 0));
                 headerInput.Add(BuildMoveButton(
                     "▼", "この Adapter Binding を 1 つ下へ移動（Play 時の起動・更新順が変わる）",
-                    HeaderMoveDownButtonClassName, referenceId, index, 1, enabled: index < count - 1));
+                    HeaderMoveDownButtonClassName, referenceId, index, 1, enabled: _overrideContext == null && index < count - 1));
                 headerInput.Add(removeButton);
             }
 
@@ -1030,7 +1155,7 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
         private void UpdateRemoveButtonState()
         {
             int count = _listProperty.arraySize;
-            bool enabled = _selectedIndex >= 0 && _selectedIndex < count;
+            bool enabled = _selectedIndex >= 0 && _selectedIndex < count && !IsInheritedAt(_selectedIndex);
             _removeButton.SetEnabled(enabled);
         }
 
