@@ -92,10 +92,18 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         /// <summary>Small 層（シーンを使わない遷移計算）で使う Domain の Profile。PlayMode の Profile SO と同じ内容。</summary>
         public static FacialProfile CreateDomainProfile()
         {
-            var expressions = new Expression[Expressions.Count];
+            return CreateDomainProfile(ProfileVariant.Standard);
+        }
+
+        /// <summary><paramref name="variant"/> の構成で、PlayMode の Profile SO と同じ内容の Domain の Profile を作る。</summary>
+        public static FacialProfile CreateDomainProfile(ProfileVariant variant)
+        {
+            variant = variant ?? ProfileVariant.Standard;
+            IReadOnlyList<ExpressionSpec> specs = variant.AllExpressions;
+            var expressions = new Expression[specs.Count];
             for (int i = 0; i < expressions.Length; i++)
             {
-                ExpressionSpec spec = Expressions[i];
+                ExpressionSpec spec = specs[i];
                 expressions[i] = new Expression(
                     id: spec.Id,
                     name: spec.Id,
@@ -109,11 +117,62 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 schemaVersion: "1.0.0",
                 layers: new[]
                 {
-                    new LayerDefinition(EmotionLayer, 0, ExclusionMode.LastWins),
+                    new LayerDefinition(EmotionLayer, 0, variant.EmotionExclusionMode),
                     new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
                     new LayerDefinition(FaceLayer, 2, ExclusionMode.LastWins),
                 },
                 expressions: expressions);
+        }
+
+        /// <summary>
+        /// シナリオごとの Profile の差分（trigger 入力源を宣言するレイヤー・emotion レイヤーの排他モード・追加の Expression）。
+        /// 既定（<see cref="Standard"/>）は trigger を emotion だけが宣言し、emotion は LastWins、Expression は <see cref="Expressions"/> だけ。
+        /// </summary>
+        public sealed class ProfileVariant
+        {
+            public static readonly ProfileVariant Standard = new ProfileVariant(
+                new[] { EmotionLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<ExpressionSpec>());
+
+            public ProfileVariant(
+                IReadOnlyList<string> triggerLayers,
+                ExclusionMode emotionExclusionMode,
+                IReadOnlyList<ExpressionSpec> extraExpressions)
+            {
+                TriggerLayers = triggerLayers ?? throw new ArgumentNullException(nameof(triggerLayers));
+                EmotionExclusionMode = emotionExclusionMode;
+                ExtraExpressions = extraExpressions ?? Array.Empty<ExpressionSpec>();
+
+                var all = new List<ExpressionSpec>(Expressions.Count + ExtraExpressions.Count);
+                all.AddRange(Expressions);
+                all.AddRange(ExtraExpressions);
+                AllExpressions = all;
+            }
+
+            /// <summary>trigger 入力源（<see cref="TriggerSourceId"/>）を inputSources に宣言するレイヤー。</summary>
+            public IReadOnlyList<string> TriggerLayers { get; }
+
+            public ExclusionMode EmotionExclusionMode { get; }
+
+            /// <summary><see cref="Expressions"/> に足す Expression。</summary>
+            public IReadOnlyList<ExpressionSpec> ExtraExpressions { get; }
+
+            /// <summary><see cref="Expressions"/> と <see cref="ExtraExpressions"/> を合わせた、Profile に載せる全 Expression。</summary>
+            public IReadOnlyList<ExpressionSpec> AllExpressions { get; }
+
+            public bool DeclaresTrigger(string layerName)
+            {
+                for (int i = 0; i < TriggerLayers.Count; i++)
+                {
+                    if (string.Equals(TriggerLayers[i], layerName, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
         }
 
         public static string CurvePresetName(TransitionCurveType curve)

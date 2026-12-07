@@ -30,9 +30,9 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
         public static EquivalenceReport Run(RecEquivalenceScenario scenario, RecEquivalenceFrameStepMode stepMode)
         {
-            FacialProfile profile = RecEquivalenceSpec.CreateDomainProfile();
-            string[] blendShapeNames = CollectBlendShapeNames();
-            string[] emotionBlendShapes = CollectEmotionBlendShapes();
+            FacialProfile profile = RecEquivalenceSpec.CreateDomainProfile(scenario.Profile);
+            string[] blendShapeNames = CollectBlendShapeNames(scenario.Profile);
+            string[] emotionBlendShapes = CollectEmotionBlendShapes(scenario.Profile);
 
             var channels = new EquivalenceChannel[emotionBlendShapes.Length];
             for (int i = 0; i < channels.Length; i++)
@@ -218,12 +218,12 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         /// <summary>Bake と同じ並び（Profile の Expression 順、重複なし）の BlendShape 名。</summary>
-        private static string[] CollectBlendShapeNames()
+        private static string[] CollectBlendShapeNames(RecEquivalenceSpec.ProfileVariant variant)
         {
             var names = new List<string>();
-            for (int i = 0; i < RecEquivalenceSpec.Expressions.Count; i++)
+            for (int i = 0; i < variant.AllExpressions.Count; i++)
             {
-                string name = RecEquivalenceSpec.Expressions[i].BlendShape;
+                string name = variant.AllExpressions[i].BlendShape;
                 if (!names.Contains(name))
                 {
                     names.Add(name);
@@ -233,12 +233,12 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             return names.ToArray();
         }
 
-        private static string[] CollectEmotionBlendShapes()
+        private static string[] CollectEmotionBlendShapes(RecEquivalenceSpec.ProfileVariant variant)
         {
             var names = new List<string>();
-            for (int i = 0; i < RecEquivalenceSpec.Expressions.Count; i++)
+            for (int i = 0; i < variant.AllExpressions.Count; i++)
             {
-                RecEquivalenceSpec.ExpressionSpec spec = RecEquivalenceSpec.Expressions[i];
+                RecEquivalenceSpec.ExpressionSpec spec = variant.AllExpressions[i];
                 if (spec.Layer == RecEquivalenceSpec.EmotionLayer && !names.Contains(spec.BlendShape))
                 {
                     names.Add(spec.BlendShape);

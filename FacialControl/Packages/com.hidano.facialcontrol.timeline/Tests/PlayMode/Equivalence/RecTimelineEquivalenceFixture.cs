@@ -92,7 +92,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             var profileAsset = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
             profileAsset.name = "RecEquivalenceProfile_" + guid;
-            ConfigureProfile(profileAsset);
+            ConfigureProfile(profileAsset, scenario.Profile);
             AssetDatabase.CreateAsset(profileAsset, folderPath + "/" + profileAsset.name + ".asset");
 
             string recordingPath = Path.GetFullPath(folderPath + "/recording.fcrec");
@@ -321,42 +321,19 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             }
         }
 
-        private static void ConfigureProfile(FacialCharacterProfileSO profileAsset)
+        private static void ConfigureProfile(FacialCharacterProfileSO profileAsset, RecEquivalenceSpec.ProfileVariant variant)
         {
-            profileAsset.Layers.Add(new LayerDefinitionSerializable
-            {
-                name = RecEquivalenceSpec.EmotionLayer,
-                priority = 0,
-                exclusionMode = ExclusionMode.LastWins,
-                inputSources = new List<InputSourceDeclarationSerializable>
-                {
-                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.TriggerSourceId },
-                },
-            });
-            profileAsset.Layers.Add(new LayerDefinitionSerializable
-            {
-                name = RecEquivalenceSpec.OverlayLayer,
-                priority = 1,
-                exclusionMode = ExclusionMode.LastWins,
-                inputSources = new List<InputSourceDeclarationSerializable>
-                {
-                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.AnalogExpressionSourceId },
-                },
-            });
-            profileAsset.Layers.Add(new LayerDefinitionSerializable
-            {
-                name = RecEquivalenceSpec.FaceLayer,
-                priority = 2,
-                exclusionMode = ExclusionMode.LastWins,
-                inputSources = new List<InputSourceDeclarationSerializable>
-                {
-                    new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.ValueProviderSourceId },
-                },
-            });
+            profileAsset.Layers.Add(CreateLayer(
+                RecEquivalenceSpec.EmotionLayer, 0, variant.EmotionExclusionMode, null, variant));
+            profileAsset.Layers.Add(CreateLayer(
+                RecEquivalenceSpec.OverlayLayer, 1, ExclusionMode.LastWins, RecEquivalenceSpec.AnalogExpressionSourceId, variant));
+            profileAsset.Layers.Add(CreateLayer(
+                RecEquivalenceSpec.FaceLayer, 2, ExclusionMode.LastWins, RecEquivalenceSpec.ValueProviderSourceId, variant));
 
-            for (int i = 0; i < RecEquivalenceSpec.Expressions.Count; i++)
+            IReadOnlyList<RecEquivalenceSpec.ExpressionSpec> expressions = variant.AllExpressions;
+            for (int i = 0; i < expressions.Count; i++)
             {
-                profileAsset.Expressions.Add(CreateExpression(RecEquivalenceSpec.Expressions[i]));
+                profileAsset.Expressions.Add(CreateExpression(expressions[i]));
             }
 
             GazeChannel gaze = profileAsset.GazeChannels[0];
@@ -367,6 +344,36 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             bindings.Add(new FakeAnalogAdapterBinding { AnalogExpressionId = RecEquivalenceSpec.SquintExpressionId });
             bindings.Add(new FakeValueProviderAdapterBinding());
             bindings.Add(new FakeTriggerAdapterBinding());
+        }
+
+        /// <summary>
+        /// レイヤーを作る。<paramref name="variant"/> が trigger を宣言するレイヤーでは、trigger 入力源を inputSources の先頭に置く。
+        /// </summary>
+        private static LayerDefinitionSerializable CreateLayer(
+            string name,
+            int priority,
+            ExclusionMode exclusionMode,
+            string ownSourceId,
+            RecEquivalenceSpec.ProfileVariant variant)
+        {
+            var sources = new List<InputSourceDeclarationSerializable>();
+            if (variant.DeclaresTrigger(name))
+            {
+                sources.Add(new InputSourceDeclarationSerializable { id = RecEquivalenceSpec.TriggerSourceId });
+            }
+
+            if (!string.IsNullOrEmpty(ownSourceId))
+            {
+                sources.Add(new InputSourceDeclarationSerializable { id = ownSourceId });
+            }
+
+            return new LayerDefinitionSerializable
+            {
+                name = name,
+                priority = priority,
+                exclusionMode = exclusionMode,
+                inputSources = sources,
+            };
         }
 
         /// <summary>
