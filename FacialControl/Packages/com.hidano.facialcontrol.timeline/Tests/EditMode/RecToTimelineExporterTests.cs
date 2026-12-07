@@ -282,7 +282,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             {
                 LogAssert.Expect(
                     LogType.Warning,
-                    new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\] Expression 'wink' was recorded on the layers that declare input source 'pad:a' \(emotion\)"));
+                    new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\] Expression 'wink' is exported to the layers that declare input source 'pad:a' \(emotion\)"));
 
                 timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
                     sequence, CreateTwoLayerProfile(new[] { "pad:a" }, Array.Empty<string>()));
@@ -319,7 +319,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             {
                 LogAssert.Expect(
                     LogType.Warning,
-                    new System.Text.RegularExpressions.Regex(@"Expression 'ghost' was recorded on the layers that declare input source 'pad:a' \(emotion, face\) because it is missing from the profile"));
+                    new System.Text.RegularExpressions.Regex(@"Expression 'ghost' is exported to the layers that declare input source 'pad:a' \(emotion, face\) because it is missing from the profile"));
 
                 timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
                     sequence, CreateTwoLayerProfile(new[] { "pad:a" }, new[] { "pad:a" }));
@@ -358,6 +358,44 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 LogAssert.NoUnexpectedReceived();
                 Assert.That(FindTrack<FacialExpressionTrack>(timeline, "emotion"), Is.Null);
                 AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "face").GetClips())[0], "wink", 0.10d, 0.30d);
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        [Test]
+        public void CreateTimelineAsset_SameExpressionFromTwoSourcesOnDifferentLayers_PairsOffWithSameSource()
+        {
+            // key:b は emotion だけ、pad:a は face だけが宣言する。key:b の wink は emotion、pad:a の wink は face に出る。
+            // 押した期間が重なっても、Off は同じ入力源の On と組にする（録画時は入力源ごとに別のスタック）。
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    new RecordedEvent(0.10d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "key:b"),
+                    new RecordedEvent(0.20d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "pad:a"),
+                    new RecordedEvent(0.30d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "key:b"),
+                    new RecordedEvent(0.50d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "pad:a"),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new System.Text.RegularExpressions.Regex(@"Expression 'wink' is exported to the layers that declare input source 'key:b' \(emotion\)"));
+
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
+                    sequence, CreateTwoLayerProfile(new[] { "key:b" }, new[] { "pad:a" }));
+
+                LogAssert.NoUnexpectedReceived();
+                AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "emotion").GetClips())[0], "wink", 0.10d, 0.30d);
+                AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "face").GetClips())[0], "wink", 0.20d, 0.50d);
             }
             finally
             {

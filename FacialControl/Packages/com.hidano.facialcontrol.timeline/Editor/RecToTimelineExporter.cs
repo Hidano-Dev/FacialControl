@@ -712,23 +712,25 @@ namespace Hidano.FacialControl.Timeline.Editor
         private static List<ExpressionClipInfo> BuildExpressionClips(IRecordedEventSequence sequence, FacialProfile profile)
         {
             var clips = new List<ExpressionClipInfo>();
-            var openClipsByExpression = new Dictionary<string, Stack<OpenExpressionClip>>(StringComparer.Ordinal);
+            // 録画時は入力源ごとに別のスタックを持つ。入力源ごとに振り分け先のレイヤーが違い得るので、Off は同じ入力源の On と組にする。
+            var openClipsByExpression = new Dictionary<(string SourceId, string ExpressionId), Stack<OpenExpressionClip>>();
             var triggerSourcesByLayer = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var warnedUnroutedExpressions = new HashSet<string>(StringComparer.Ordinal);
+            var warnedTriggers = new HashSet<(string SourceId, string ExpressionId)>();
             string fallbackLayerName = ResolveFallbackLayerName(profile);
 
             for (int i = 0; i < sequence.Count; i++)
             {
                 RecordedEvent evt = sequence[i];
+                var key = (evt.SourceId ?? string.Empty, evt.ExpressionId);
                 if (evt.Kind == RecordedEventKind.TriggerOn)
                 {
                     IReadOnlyList<string> layerNames = ResolveTriggerLayers(
-                        profile, evt, fallbackLayerName, warnedUnroutedExpressions);
+                        profile, evt, fallbackLayerName, warnedTriggers);
 
-                    if (!openClipsByExpression.TryGetValue(evt.ExpressionId, out Stack<OpenExpressionClip> openClips))
+                    if (!openClipsByExpression.TryGetValue(key, out Stack<OpenExpressionClip> openClips))
                     {
                         openClips = new Stack<OpenExpressionClip>();
-                        openClipsByExpression.Add(evt.ExpressionId, openClips);
+                        openClipsByExpression.Add(key, openClips);
                     }
 
                     openClips.Push(new OpenExpressionClip(evt.ExpressionId, layerNames, evt.TimeSeconds, i, evt.IsBaseline));
@@ -745,7 +747,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                     continue;
                 }
 
-                if (!openClipsByExpression.TryGetValue(evt.ExpressionId, out Stack<OpenExpressionClip> pendingClips)
+                if (!openClipsByExpression.TryGetValue(key, out Stack<OpenExpressionClip> pendingClips)
                     || pendingClips.Count == 0)
                 {
                     continue;
@@ -764,7 +766,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 }
             }
 
-            foreach (KeyValuePair<string, Stack<OpenExpressionClip>> pair in openClipsByExpression)
+            foreach (KeyValuePair<(string SourceId, string ExpressionId), Stack<OpenExpressionClip>> pair in openClipsByExpression)
             {
                 foreach (OpenExpressionClip openClip in pair.Value)
                 {
@@ -796,12 +798,14 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// （<c>ExpressionTriggerInputSourceBase</c>。HID-418）。ここでも同じ規則で、宣言しているレイヤーそれぞれに Clip を置く。</para>
         /// <para>記録の入力源 id を宣言しているレイヤーが Profile に 1 つも無い（記録の id と宣言の id が違う・宣言が無い）ときは、
         /// 録画時の振り分けを判断できないので、従来どおり Expression.Layer（Profile に無い表情は既定のレイヤー）に置く。</para>
+        /// <para>判断に使うのは Export 先の Profile の宣言（対応表を当てた後の id）。録画時と同じ Profile なら録画時のレイヤーと一致する。</para>
+        /// <para>警告は (入力源, 表情) ごとに 1 回だけ出す。</para>
         /// </remarks>
         private static IReadOnlyList<string> ResolveTriggerLayers(
             FacialProfile profile,
             RecordedEvent evt,
             string fallbackLayerName,
-            HashSet<string> warnedUnroutedExpressions)
+            HashSet<(string SourceId, string ExpressionId)> warnedTriggers)
         {
             Expression? expression = profile.FindExpressionById(evt.ExpressionId);
             string expressionLayer = expression.HasValue ? profile.GetEffectiveLayer(expression.Value) : null;
@@ -814,21 +818,27 @@ namespace Hidano.FacialControl.Timeline.Editor
                 return new[] { expressionLayer };
             }
 
+            bool firstWarning = warnedTriggers.Add((evt.SourceId ?? string.Empty, evt.ExpressionId));
             if (declaringLayers.Count == 0)
             {
-                Debug.LogWarning(
-                    $"[RecToTimelineExporter] Missing expression '{evt.ExpressionId}' at {evt.TimeSeconds:0.###}s. The clip is exported to layer '{fallbackLayerName}'.");
+                if (firstWarning)
+                {
+                    Debug.LogWarning(
+                        $"[RecToTimelineExporter] Missing expression '{evt.ExpressionId}' at {evt.TimeSeconds:0.###}s. The clip is exported to layer '{fallbackLayerName}'.");
+                }
+
                 return new[] { fallbackLayerName };
             }
 
-            if (warnedUnroutedExpressions.Add(evt.ExpressionId))
+            if (firstWarning)
             {
                 string reason = expressionLayer != null
                     ? $"its layer '{expressionLayer}' does not declare input source '{evt.SourceId}'"
                     : "it is missing from the profile";
                 Debug.LogWarning(
-                    $"[RecToTimelineExporter] Expression '{evt.ExpressionId}' was recorded on the layers that declare input source '{evt.SourceId}' " +
-                    $"({string.Join(", ", declaringLayers)}) because {reason}. The clip is exported to those layers, as it was output while recording.");
+                    $"[RecToTimelineExporter] Expression '{evt.ExpressionId}' is exported to the layers that declare input source '{evt.SourceId}' " +
+                    $"({string.Join(", ", declaringLayers)}) because {reason}. These are the layers the expression plays on with this profile " +
+                    "(the trigger input source pushes it to every layer that declares the source).");
             }
 
             return declaringLayers;
