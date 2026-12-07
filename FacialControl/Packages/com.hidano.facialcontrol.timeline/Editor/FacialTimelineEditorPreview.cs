@@ -161,7 +161,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             RegisterBlendShapeProperties(controller, collector);
-            RegisterGazeProperties(controller, track, collector);
+            RegisterGazeProperties(controller, collector);
         }
 
         private static CompositorEntry AcquireCompositor(
@@ -340,7 +340,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
         }
 
-        private static void RegisterGazeProperties(FacialController controller, TrackAsset track, IPropertyCollector collector)
+        private static void RegisterGazeProperties(FacialController controller, IPropertyCollector collector)
         {
             IReadOnlyList<GazeChannel> gazeConfigs = controller.CharacterSO != null
                 ? controller.CharacterSO.GazeChannels
@@ -370,12 +370,7 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             GazeTargetBuffer.Clear();
 
-            // REC に記録された目線ボーンのパスで駆動する目 (HID-192) は、ジョイント名の規則と別のボーンになり得るので併せて登録する。
-            if (track is FacialValueTrack valueTrack && valueTrack.ChannelKind == FacialValueChannelKind.Gaze)
-            {
-                RegisterRotationProperties(cached.Resolver.ResolveRelativePath(valueTrack.LeftEyeBonePath).Bone, collector);
-                RegisterRotationProperties(cached.Resolver.ResolveRelativePath(valueTrack.RightEyeBonePath).Bone, collector);
-            }
+            // REC に記録された目線ボーンのパスは Edit プレビューでは使わない (Play と同じボーンだけを駆動する。HID-292) ので登録しない。
         }
 
         /// <summary>

@@ -289,9 +289,9 @@ namespace Hidano.FacialControl.Timeline.Editor
                 return;
             }
 
+            // Edit プレビューは Play と同じボーンだけを駆動するので、記録した目線ボーンのパスは渡さない（HID-292）。
             buffer.Clear();
-            FacialTimelinePreviewGazeTargets.Resolve(
-                resolver, gazeChannels, _gazeSourceIds, buffer, _gazeLeftEyeBonePaths, _gazeRightEyeBonePaths);
+            FacialTimelinePreviewGazeTargets.Resolve(resolver, gazeChannels, _gazeSourceIds, buffer);
             for (int i = 0; i < buffer.Count; i++)
             {
                 FacialTimelinePreviewEyeTarget target = buffer[i];
@@ -302,9 +302,13 @@ namespace Hidano.FacialControl.Timeline.Editor
         }
 
         /// <summary>
-        /// <see cref="EvaluateGaze"/> が書き込む目ボーンを <paramref name="targets"/> に解決する（ボーンは書き換えない）。
+        /// AnimationTrack 変換で目ボーン回転を書く対象を <paramref name="targets"/> に解決する（ボーンは書き換えない）。
         /// 描画できない・Gaze トラックが無いときは何も追加しない。
         /// </summary>
+        /// <remarks>
+        /// <see cref="EvaluateGaze"/> と同じボーン（Play と同じ規則）に加え、その規則でボーンが決まらない目は、Gaze トラックに
+        /// 記録した目線ボーンのパスで解決する（HID-192。Generic のモデルへの書き出し用。HID-292）。
+        /// </remarks>
         public void ResolveGazeTargets(
             IReadOnlyList<GazeChannel> gazeChannels,
             GazeEyeBoneResolver resolver,

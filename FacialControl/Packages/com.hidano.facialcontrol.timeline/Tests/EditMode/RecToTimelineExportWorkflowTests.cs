@@ -248,16 +248,14 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void TryExportTimelineAsset_RecWithoutGazeEyeBonePaths_SkipsGazeTrackAndExportsOthers()
+        public void TryExportTimelineAsset_RecWithoutGazeEyeBonePaths_ExportsGazeTrackWithoutPaths()
         {
-            // 目線パスの無い REC（旧形式を含む）は、書き出し側のモデルで目線ボーンを推測しないよう Gaze トラックを作らない（HID-192）。
+            // Play と Edit プレビューは目線ボーンを目線メニューのジョイント名で解決し、記録したパスを要らないため、
+            // 目線パスの無い REC（旧形式を含む）からも Gaze トラックを書き出す（HID-292）。
             ExportFixture fixture = ExportFixture.Create(recordGazeEyeBonePaths: false);
 
             try
             {
-                LogAssert.Expect(
-                    LogType.Warning,
-                    new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\].*no gaze eye bone paths.*1 gaze track\(s\): live:gaze"));
                 LogAssert.Expect(
                     LogType.Warning,
                     new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\].*expression activate/deactivate record"));
@@ -269,7 +267,11 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     out RecToTimelineExporter.ExportResult result);
 
                 Assert.That(success, Is.True);
-                Assert.That(FindValueTrack(result.Timeline, "live:gaze"), Is.Null, "目線のキーは作らない");
+                FacialValueTrack gazeTrack = FindValueTrack(result.Timeline, "live:gaze");
+                Assert.That(gazeTrack, Is.Not.Null, "目線のトラックも書き出す");
+                Assert.That(gazeTrack.ChannelKind, Is.EqualTo(FacialValueChannelKind.Gaze));
+                Assert.That(gazeTrack.LeftEyeBonePath, Is.Empty);
+                Assert.That(gazeTrack.RightEyeBonePath, Is.Empty);
 
                 var expressionTracks = new List<FacialExpressionTrack>();
                 foreach (TrackAsset track in result.Timeline.GetOutputTracks())
@@ -280,7 +282,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     }
                 }
 
-                Assert.That(expressionTracks, Has.Count.EqualTo(1), "目線以外は従来どおり書き出す");
+                Assert.That(expressionTracks, Has.Count.EqualTo(1), "表情も従来どおり書き出す");
                 Assert.That(ToArray(expressionTracks[0].GetClips()), Has.Length.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
             }

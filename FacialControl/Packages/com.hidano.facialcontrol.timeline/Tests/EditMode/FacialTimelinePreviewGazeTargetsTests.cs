@@ -267,13 +267,16 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         // ================================================================
-        // REC に記録された目線ボーンのパス (HID-192)
+        // REC に記録された目線ボーンのパス (HID-192 / HID-292)
+        // 目ボーンはまず Play と同じ規則 (ジョイント名 → Avatar の目線ボーン) で解決し、記録したパスは
+        // その規則でボーンが決まらない目にだけ使う (AnimationTrack 変換・REC → AnimationClip 書き出し用)。
         // ================================================================
 
         [Test]
         public void Resolve_RecordedPathsOnGenericRig_ResolvesEyesByPathWithoutAvatar()
         {
             // 書き出し側は Generic (Avatar の目線ボーンなし) で、目線メニューのジョイント名も未指定。
+            // Play の規則では目ボーンが決まらないので、記録したパスで引く。
             var channel = new GazeChannel { id = "gaze" };
 
             FacialTimelinePreviewGazeTargets.Resolve(
@@ -294,9 +297,27 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void Resolve_RecordedPathTakesPrecedenceOverJointName()
+        public void Resolve_JointNameTakesPrecedenceOverRecordedPath()
         {
             var channel = PathChannel("gaze", "LeftEye", "RightEye");
+
+            FacialTimelinePreviewGazeTargets.Resolve(
+                CreateResolver(withAvatarEyes: false),
+                new[] { channel },
+                new[] { "osc:gaze" },
+                _results,
+                new[] { "Head/LeftEye2" },
+                new[] { "Head/RightEye2" });
+
+            Assert.That(_results.Count, Is.EqualTo(2));
+            Assert.That(_results[0].Bone, Is.SameAs(_leftEye), "Play と同じくジョイント名のボーン");
+            Assert.That(_results[1].Bone, Is.SameAs(_rightEye));
+        }
+
+        [Test]
+        public void Resolve_AvatarEyesAvailable_UsesAvatarEyesInsteadOfRecordedPath()
+        {
+            var channel = new GazeChannel { id = "gaze" };
 
             FacialTimelinePreviewGazeTargets.Resolve(
                 CreateResolver(withAvatarEyes: true),
@@ -306,28 +327,29 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 new[] { "Head/LeftEye2" },
                 new[] { "Head/RightEye2" });
 
-            Assert.That(_results[0].Bone, Is.SameAs(_leftEye2));
-            Assert.That(_results[1].Bone, Is.SameAs(_rightEye2));
+            Assert.That(_results.Count, Is.EqualTo(2));
+            Assert.That(_results[0].Bone, Is.SameAs(_leftEye), "Play と同じく Avatar の目線ボーン");
+            Assert.That(_results[0].IsFallback, Is.True);
+            Assert.That(_results[1].Bone, Is.SameAs(_rightEye));
         }
 
         [Test]
-        public void Resolve_RecordedPathNotFound_WarnsAndFallsBackToJointRules()
+        public void Resolve_NoLiveBoneAndRecordedPathNotFound_WarnsAndDoesNotDriveThatEye()
         {
             var channel = new GazeChannel { id = "gaze" };
             LogAssert.Expect(LogType.Warning, new Regex("'Armature/Missing/LeftEye'"));
 
             FacialTimelinePreviewGazeTargets.Resolve(
-                CreateResolver(withAvatarEyes: true),
+                CreateResolver(withAvatarEyes: false),
                 new[] { channel },
                 new[] { "osc:gaze" },
                 _results,
                 new[] { "Armature/Missing/LeftEye" },
-                new string[] { null });
+                new[] { "Head/RightEye2" });
 
-            Assert.That(_results.Count, Is.EqualTo(2));
-            Assert.That(_results[0].Bone, Is.SameAs(_leftEye));
-            Assert.That(_results[0].IsFallback, Is.True);
-            Assert.That(_results[1].Bone, Is.SameAs(_rightEye));
+            Assert.That(_results.Count, Is.EqualTo(1));
+            Assert.That(_results[0].Bone, Is.SameAs(_rightEye2));
+            Assert.That(_results[0].IsLeftEye, Is.False);
         }
 
         [Test]

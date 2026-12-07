@@ -50,7 +50,7 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         /// <summary>
         /// ジョイント名が未指定で、Avatar の目線ボーン (Humanoid の目ボーン) を使う target か。
-        /// REC に記録されたパスで解決した target は false。
+        /// REC に記録されたパスで解決した target (ジョイント名・Avatar の目線ボーンで決まらなかった目) は false。
         /// </summary>
         public bool IsFallback { get; }
     }
@@ -67,8 +67,10 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// 一致する値チャネルが無い目は駆動しない（ランタイムは入力源の無い channel を駆動しない）。</item>
     /// <item>目線ボーンはランタイムと同じ <see cref="GazeEyeBoneResolver"/> で解決する (ジョイント名 → 見つからなければ
     /// Avatar の目線ボーン)。どちらも無い側は駆動しない。</item>
-    /// <item>駆動する Gaze 値チャネル (トラック) に REC で記録した目線ボーンのパスがあれば、その目はパス (Animator のルート相対) で
-    /// 解決する (HID-192。Generic のモデルでも Avatar に頼らずに引ける)。パスが見つからなければ上の規則に戻す。</item>
+    /// <item>呼出側が REC で記録した目線ボーンのパスを渡した場合 (AnimationTrack 変換・REC → AnimationClip 書き出し) に限り、
+    /// 上の規則でボーンが決まらない目をそのパス (Animator のルート相対) で解決する (HID-192。Generic のモデルでも Avatar に
+    /// 頼らずに引ける)。上の規則で決まる目には使わない (Play と同じボーンを駆動する。HID-292)。
+    /// Edit プレビューはパスを渡さず、Play と同じボーンだけを駆動する。</item>
     /// <item>同じボーンに解決された目は、先の channel (channel 順、左目 → 右目) だけが駆動する。</item>
     /// </list>
     /// </remarks>
@@ -90,6 +92,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// </param>
         /// <param name="leftEyeBonePaths">
         /// <paramref name="sourceIds"/> と同じ並びの、REC に記録された左目の目線ボーンのパス。null / 空要素は記録なし。
+        /// ジョイント名・Avatar の目線ボーンで決まらない目にだけ使う。
         /// </param>
         /// <param name="rightEyeBonePaths">同じく右目のパス。</param>
         public static void Resolve(
@@ -222,14 +225,14 @@ namespace Hidano.FacialControl.Timeline.Editor
             int start,
             List<FacialTimelinePreviewEyeTarget> results)
         {
+            // Play (GazeBonePoseProvider) と同じ規則を先に使う。記録したパスは、その規則でボーンが決まらない目にだけ使う。
             string jointName = GazeEyeBoneResolver.ToJointName(isLeftEye ? config.leftEyeBonePath : config.rightEyeBonePath);
-            GazeEyeBoneFallback.FallbackEye eye = string.IsNullOrEmpty(recordedPath)
-                ? default
-                : resolver.ResolveRelativePath(recordedPath);
-            bool usesRecordedPath = eye.Bone != null;
-            if (!usesRecordedPath)
+            GazeEyeBoneFallback.FallbackEye eye = resolver.Resolve(jointName, isLeftEye);
+            bool usesRecordedPath = false;
+            if (eye.Bone == null && !string.IsNullOrEmpty(recordedPath))
             {
-                eye = resolver.Resolve(jointName, isLeftEye);
+                eye = resolver.ResolveRelativePath(recordedPath);
+                usesRecordedPath = eye.Bone != null;
             }
 
             if (eye.Bone == null)

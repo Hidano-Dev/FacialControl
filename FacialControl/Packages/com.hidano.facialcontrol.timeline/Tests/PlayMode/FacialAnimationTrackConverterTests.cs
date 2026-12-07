@@ -155,21 +155,19 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         [Test]
-        public void Convert_RecWithoutGazeEyeBonePaths_HasNoEyeRotationCurves()
+        public void Convert_RecWithoutGazeEyeBonePaths_DrivesEyesByJointNames()
         {
-            // 目線パスの無い REC は Export が Gaze トラックを作らないため、変換結果にも目線のキーは無い (HID-192)。
-            LogAssert.Expect(LogType.Warning, new Regex(@"\[RecToTimelineExporter\].*no gaze eye bone paths"));
+            // 目線パスの無い REC（旧形式を含む）からも Gaze トラックを書き出し、目線ボーンは Play と同じく
+            // 目線メニューのジョイント名で解決する (HID-292)。
             TimelineE2ECharacter character = Prepare(
-                new RecFixtureWriter.Recording { LeftEyeBonePath = null, RightEyeBonePath = null },
-                ClearGazeJointNames);
+                new RecFixtureWriter.Recording { LeftEyeBonePath = null, RightEyeBonePath = null });
 
-            AnimationTrackConversionResult result = Convert(character)[0];
+            AnimationClip clip = FindClip(Convert(character)[0], FacialAnimationClipKind.Gaze);
 
-            Assert.That(FindClip(result, FacialAnimationClipKind.Gaze), Is.Null, "目線の Clip は作らない");
-            List<EditorCurveBinding> bindings = AllBindings(result);
-            Assert.That(HasRotationCurve(bindings, RecFixtureWriter.DefaultLeftEyeBonePath), Is.False);
-            Assert.That(HasRotationCurve(bindings, RecFixtureWriter.DefaultRightEyeBonePath), Is.False);
-            Assert.That(bindings.Count, Is.GreaterThan(0), "目線以外 (BlendShape) は従来どおり変換する");
+            Assert.That(clip, Is.Not.Null, "目線の Clip がある");
+            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
+            Assert.That(HasRotationCurve(bindings, TimelineE2EFixture.LeftEyeName), Is.True, "左目の回転カーブがある");
+            Assert.That(HasRotationCurve(bindings, TimelineE2EFixture.RightEyeName), Is.True, "右目の回転カーブがある");
         }
 
         private static void ClearGazeJointNames(Hidano.FacialControl.Adapters.ScriptableObject.Serializable.FacialCharacterProfileSO profileAsset)

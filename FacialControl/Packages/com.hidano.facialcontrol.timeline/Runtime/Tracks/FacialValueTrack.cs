@@ -22,8 +22,8 @@ namespace Hidano.FacialControl.Timeline.Tracks
         [SerializeField] private string channelSubId = string.Empty;
         [SerializeField] private FacialValueChannelKind channelKind = FacialValueChannelKind.Analog;
 
-        // REC に記録された目線ボーンのパス（Animator のルート相対、HID-192）。Gaze トラックのみ。空なら目線メニューの
-        // ジョイント名 → Avatar の目線ボーンで解決する。
+        // REC に記録された目線ボーンのパス（Animator のルート相対、HID-192）。Gaze トラックのみ。目線ボーンは Play と同じく
+        // 目線メニューのジョイント名 → Avatar の目線ボーンで解決し、このパスは AnimationTrack 変換でそれでも決まらない目にだけ使う（HID-292）。
         [SerializeField] private string leftEyeBonePath = string.Empty;
         [SerializeField] private string rightEyeBonePath = string.Empty;
 
@@ -50,7 +50,9 @@ namespace Hidano.FacialControl.Timeline.Tracks
 
         /// <summary>
         /// REC に記録された左目の目線ボーンのパス（Animator のルート相対）。Gaze トラックで REC から書き出したときだけ入る。
-        /// Edit プレビューと AnimationTrack 変換はこのパスで目線ボーンを解決する。空なら目線メニューの規則で解決する。
+        /// Play と Edit プレビューは使わない（目線メニューのジョイント名 → Avatar の目線ボーンで解決する。HID-292）。
+        /// AnimationTrack 変換（REC → AnimationClip 書き出しを含む）が、その規則で目線ボーンが決まらない目にだけ使う
+        /// （Generic のモデルへの書き出し用。HID-192）。
         /// </summary>
         public string LeftEyeBonePath
         {
