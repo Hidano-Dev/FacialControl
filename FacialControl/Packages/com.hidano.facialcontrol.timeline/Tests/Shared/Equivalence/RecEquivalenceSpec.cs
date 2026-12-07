@@ -140,14 +140,46 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 ExclusionMode emotionExclusionMode,
                 IReadOnlyList<ExpressionSpec> extraExpressions)
             {
-                TriggerLayers = triggerLayers ?? throw new ArgumentNullException(nameof(triggerLayers));
-                EmotionExclusionMode = emotionExclusionMode;
-                ExtraExpressions = extraExpressions ?? Array.Empty<ExpressionSpec>();
+                if (triggerLayers == null)
+                {
+                    throw new ArgumentNullException(nameof(triggerLayers));
+                }
 
-                var all = new List<ExpressionSpec>(Expressions.Count + ExtraExpressions.Count);
-                all.AddRange(Expressions);
-                all.AddRange(ExtraExpressions);
-                AllExpressions = all;
+                var layers = new List<string>(triggerLayers.Count);
+                for (int i = 0; i < triggerLayers.Count; i++)
+                {
+                    if (!IsKnownLayer(triggerLayers[i]) || layers.Contains(triggerLayers[i]))
+                    {
+                        throw new ArgumentException("unknown or duplicate trigger layer: " + triggerLayers[i], nameof(triggerLayers));
+                    }
+
+                    layers.Add(triggerLayers[i]);
+                }
+
+                var all = new List<ExpressionSpec>(Expressions);
+                var extras = new List<ExpressionSpec>();
+                if (extraExpressions != null)
+                {
+                    for (int i = 0; i < extraExpressions.Count; i++)
+                    {
+                        ExpressionSpec spec = extraExpressions[i];
+                        // メッシュに無い BlendShape は Medium で比べられず、Small と比べる BlendShape の集合もずれる。
+                        if (Array.IndexOf(MeshBlendShapes, spec.BlendShape) < 0
+                            || !IsKnownLayer(spec.Layer)
+                            || all.Exists(existing => string.Equals(existing.Id, spec.Id, StringComparison.Ordinal)))
+                        {
+                            throw new ArgumentException("invalid extra expression: " + spec.Id, nameof(extraExpressions));
+                        }
+
+                        extras.Add(spec);
+                        all.Add(spec);
+                    }
+                }
+
+                TriggerLayers = layers.AsReadOnly();
+                EmotionExclusionMode = emotionExclusionMode;
+                ExtraExpressions = extras.AsReadOnly();
+                AllExpressions = all.AsReadOnly();
             }
 
             /// <summary>trigger 入力源（<see cref="TriggerSourceId"/>）を inputSources に宣言するレイヤー。</summary>
@@ -160,6 +192,13 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
             /// <summary><see cref="Expressions"/> と <see cref="ExtraExpressions"/> を合わせた、Profile に載せる全 Expression。</summary>
             public IReadOnlyList<ExpressionSpec> AllExpressions { get; }
+
+            private static bool IsKnownLayer(string layerName)
+            {
+                return string.Equals(layerName, EmotionLayer, StringComparison.Ordinal)
+                    || string.Equals(layerName, OverlayLayer, StringComparison.Ordinal)
+                    || string.Equals(layerName, FaceLayer, StringComparison.Ordinal);
+            }
 
             public bool DeclaresTrigger(string layerName)
             {

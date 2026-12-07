@@ -29,6 +29,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-1",
             "random-mix-2",
             "random-mix-3",
+            // HID-299: emotion の子スタックだけを比べる（overlay の出力は Medium で比べる）。
+            "shared-trigger-two-layers",
         };
 
         /// <summary>Medium（REC 再生 ⇔ Timeline 再生の全経路）の必須テストで回すシナリオ。</summary>
