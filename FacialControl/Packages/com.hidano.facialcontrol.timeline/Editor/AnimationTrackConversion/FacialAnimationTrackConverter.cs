@@ -521,6 +521,25 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion
                 }
             }
 
+            // 表情の寄与 mask（階段カーブ）が切り替わる時刻。抜けの遷移が終わった瞬間に下位レイヤーの値へ戻る段差になる（HID-295）。
+            ExpressionSourceBake[] expressionBakes = bake != null ? bake.ExpressionBakes : null;
+            if (expressionBakes != null)
+            {
+                for (int i = 0; i < expressionBakes.Length; i++)
+                {
+                    BlendShapeCurve[] curves = expressionBakes[i]?.Curves;
+                    if (curves == null)
+                    {
+                        continue;
+                    }
+
+                    for (int c = 0; c < curves.Length; c++)
+                    {
+                        AddStairKeyTimes(times, 0d, curves[c]?.Contributes);
+                    }
+                }
+            }
+
             return times;
         }
 

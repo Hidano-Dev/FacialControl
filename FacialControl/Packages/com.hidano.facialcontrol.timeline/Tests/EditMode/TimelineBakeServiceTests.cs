@@ -88,6 +88,64 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void Bake_ContributeMask_CoversOnlyActiveExpressionBlendShapesWhileActive()
+        {
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            FacialTimelineBakeAsset bake = null;
+            try
+            {
+                var profile = new FacialProfile(
+                    schemaVersion: "1.0.0",
+                    layers: new[] { new LayerDefinition("Expressions", 0, ExclusionMode.LastWins) },
+                    expressions: new[]
+                    {
+                        new Expression("smile", "Smile", "Expressions", 0.1f, TransitionCurve.Linear, new[] { new BlendShapeMapping("Smile", 1f) }),
+                        new Expression("frown", "Frown", "Expressions", 0.1f, TransitionCurve.Linear, new[] { new BlendShapeMapping("Frown", 1f) }),
+                    });
+                CreateExpressionTrack(timeline, start: 0.2d, duration: 0.4d);
+
+                bake = Editor.TimelineBakeService.Bake(timeline, profile);
+                BlendShapeCurve smile = FindCurve(bake, "Expressions", "Smile");
+                BlendShapeCurve frown = FindCurve(bake, "Expressions", "Frown");
+
+                // 録画時の trigger 入力源と同じく、表情の無い区間はどの BlendShape にも寄与しない（下位レイヤーを 0 で上書きしない。HID-295）。
+                Assert.That(smile.ContributesAt(0.1f), Is.False, "表情の前");
+                Assert.That(smile.ContributesAt(0.3f), Is.True, "smile の間");
+                Assert.That(frown.ContributesAt(0.3f), Is.False, "アクティブな表情に含まれない BlendShape");
+                Assert.That(smile.ContributesAt(0.62f), Is.True, "抜けの遷移の間は寄与する");
+                Assert.That(smile.ContributesAt(0.9f), Is.False, "表情が抜けて遷移も終わった後");
+                Assert.That(frown.ContributesAt(0.9f), Is.False);
+            }
+            finally
+            {
+                DestroyAll(bake, timeline);
+            }
+        }
+
+        [Test]
+        public void Bake_ContributeMask_FirstEventInsideFirstSample_DoesNotContributeBeforeIt()
+        {
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            FacialTimelineBakeAsset bake = null;
+            try
+            {
+                FacialProfile profile = CreateProfile(transitionDuration: 0.1f);
+                CreateExpressionTrack(timeline, start: 0.01d, duration: 0.3d);
+
+                bake = Editor.TimelineBakeService.Bake(timeline, profile);
+                BlendShapeCurve smile = FindCurve(bake, "Expressions", "Smile");
+
+                Assert.That(smile.ContributesAt(0f), Is.False, "t=0");
+                Assert.That(smile.ContributesAt(0.005f), Is.False, "最初のイベントの前");
+                Assert.That(smile.ContributesAt(0.05f), Is.True, "最初のイベントの後");
+            }
+            finally
+            {
+                DestroyAll(bake, timeline);
+            }
+        }
+
+        [Test]
         public void Bake_StartsActiveClipAtTimelineStart_IsFullyActiveFromZeroAndTransitionsOutAtEnd()
         {
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();

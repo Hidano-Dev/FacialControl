@@ -16,6 +16,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
         private readonly int[] _bufferToBlendShapeIndex;
         private readonly Dictionary<string, int> _bakedNameToBufferIndex;
         private bool _isValid;
+        private bool _hasPartialMask;
 
         public TimelineBakedValueSink(
             InputSourceId id,
@@ -101,6 +102,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
             return _bakedNameToBufferIndex.TryGetValue(blendShapeName, out bufferIndex);
         }
 
+        /// <summary>値バッファ全体を書き、Bake の全 BlendShape に寄与させる。</summary>
         public bool SetValues(ReadOnlySpan<float> values)
         {
             if (values.Length != _values.Length)
@@ -109,6 +111,48 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
             }
 
             values.CopyTo(_values);
+            RestoreFullContributeMask();
+            _isValid = true;
+            return true;
+        }
+
+        /// <summary>
+        /// 値バッファ全体を書き、<paramref name="contributeMask"/>（値バッファの並び）の立った BlendShape にだけ寄与させる（HID-295）。
+        /// 立っていない BlendShape はレイヤーに寄与しないので、下位レイヤーの値がそのまま見える。ヒープ確保しない。
+        /// </summary>
+        /// <returns>値または mask の長さが値バッファと合わなければ false（何も変えない）。</returns>
+        public bool SetValues(ReadOnlySpan<float> values, BitArray contributeMask)
+        {
+            if (contributeMask == null)
+            {
+                return SetValues(values);
+            }
+
+            if (values.Length != _values.Length || contributeMask.Length != _values.Length)
+            {
+                return false;
+            }
+
+            values.CopyTo(_values);
+            for (int i = 0; i < _bufferToBlendShapeIndex.Length; i++)
+            {
+                int blendShapeIndex = _bufferToBlendShapeIndex[i];
+                if (blendShapeIndex >= 0)
+                {
+                    _contributeMask[blendShapeIndex] = false;
+                }
+            }
+
+            for (int i = 0; i < _bufferToBlendShapeIndex.Length; i++)
+            {
+                int blendShapeIndex = _bufferToBlendShapeIndex[i];
+                if (blendShapeIndex >= 0 && contributeMask[i])
+                {
+                    _contributeMask[blendShapeIndex] = true;
+                }
+            }
+
+            _hasPartialMask = true;
             _isValid = true;
             return true;
         }
@@ -121,8 +165,28 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
             }
 
             _values[bufferIndex] = value;
+            RestoreFullContributeMask();
             _isValid = true;
             return true;
+        }
+
+        private void RestoreFullContributeMask()
+        {
+            if (!_hasPartialMask)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _bufferToBlendShapeIndex.Length; i++)
+            {
+                int blendShapeIndex = _bufferToBlendShapeIndex[i];
+                if (blendShapeIndex >= 0)
+                {
+                    _contributeMask[blendShapeIndex] = true;
+                }
+            }
+
+            _hasPartialMask = false;
         }
 
         public void Invalidate()

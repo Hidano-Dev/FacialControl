@@ -223,11 +223,29 @@ namespace Hidano.FacialControl.Timeline.Editor
                 }
                 else
                 {
+                    // 値と一緒に、Bake した寄与 mask（録画時の trigger 入力源と同じ「アクティブな表情の BlendShape だけ」）を入れる。
+                    // どの BlendShape にも寄与しない時刻（表情が無く遷移も終わった区間）は、Play と同じく値 sink を無効にする（HID-295）。
                     CurveBinding[] bindings = layer.Bindings;
+                    float[] values = layer.ValueScratch;
+                    System.Collections.BitArray mask = layer.MaskScratch;
+                    Array.Clear(values, 0, values.Length);
+                    mask.SetAll(false);
+                    bool anyContributes = false;
                     for (int b = 0; b < bindings.Length; b++)
                     {
+                        int bufferIndex = bindings[b].BufferIndex;
                         AnimationCurve curve = bindings[b].Curve;
-                        layer.ValueSink.SetValue(bindings[b].BufferIndex, curve != null ? curve.Evaluate(time) : 0f);
+                        values[bufferIndex] = curve != null ? curve.Evaluate(time) : 0f;
+                        if (bindings[b].Source.ContributesAt(time))
+                        {
+                            mask[bufferIndex] = true;
+                            anyContributes = true;
+                        }
+                    }
+
+                    if (!anyContributes || !layer.ValueSink.SetValues(values, mask))
+                    {
+                        layer.ValueSink.Invalidate();
                     }
                 }
 
@@ -450,6 +468,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                     _profile);
 
                 _layerUseCase.BindLateInputSource(layer.LayerIndex, valueId.Value, valueSink);
+                // レイヤーに接続した state sink のスタックの表情は、OverrideMask で他レイヤーを抑制する（HID-297。
+                // Play は FacialController.TryRegisterLayerStateSource が状態入力源として登録して同じ結果になる）。
                 _layerUseCase.BindLateInputSource(layer.LayerIndex, stateId.Value, stateSink);
 
                 TimelineStateEvent[] events = CollectLayerEvents(_bake, layer.LayerName);
@@ -799,7 +819,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                     continue;
                 }
 
-                bindings.Add(new CurveBinding(bufferIndex, curve.Curve));
+                bindings.Add(new CurveBinding(bufferIndex, curve));
             }
 
             return bindings.ToArray();
@@ -882,15 +902,18 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         private readonly struct CurveBinding
         {
-            public CurveBinding(int bufferIndex, AnimationCurve curve)
+            public CurveBinding(int bufferIndex, BlendShapeCurve source)
             {
                 BufferIndex = bufferIndex;
-                Curve = curve;
+                Source = source;
             }
 
             public int BufferIndex { get; }
 
-            public AnimationCurve Curve { get; }
+            /// <summary>Bake の 1 BlendShape 分（値のカーブと寄与 mask のカーブ）。</summary>
+            public BlendShapeCurve Source { get; }
+
+            public AnimationCurve Curve => Source.Curve;
         }
 
         private readonly struct LayerWeightTrackPlayback
@@ -1104,7 +1127,15 @@ namespace Hidano.FacialControl.Timeline.Editor
                 Reconstructor = reconstructor;
                 Bindings = bindings ?? Array.Empty<CurveBinding>();
                 HasEvents = hasEvents;
+                ValueScratch = new float[valueSink.BakedValueCount];
+                MaskScratch = new System.Collections.BitArray(valueSink.BakedValueCount);
             }
+
+            /// <summary>値 sink の値バッファと同じ並びの作業領域（評価ごとに確保しない）。</summary>
+            public float[] ValueScratch { get; }
+
+            /// <summary>値 sink の値バッファと同じ並びの寄与 mask の作業領域。</summary>
+            public System.Collections.BitArray MaskScratch { get; }
 
             public TimelineBakedValueSink ValueSink { get; }
 

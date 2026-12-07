@@ -124,6 +124,48 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void ContributeMask_ActiveExpression_CoversOnlyItsBlendShapes()
+        {
+            var player = CreatePlayer(On(0.2d, "smile"), Off(1d, "smile"));
+
+            player.JumpTo(0.5d);
+
+            // 録画時の trigger 入力源と同じく、アクティブな表情の BlendShape だけに寄与する（HID-295）。
+            Assert.That(player.ContributeMask[0], Is.True, "smile");
+            Assert.That(player.ContributeMask[1], Is.False, "angry は表情に含まれないので下位レイヤーを上書きしない");
+            Assert.That(player.ContributeMask[2], Is.False, "instant");
+        }
+
+        [Test]
+        public void ContributeMask_DuringSwitchTransition_CoversOutgoingAndIncoming()
+        {
+            var player = CreatePlayer(On(0.2d, "smile"), Off(0.5d, "smile"), On(0.5d, "angry"), Off(1d, "angry"));
+
+            player.JumpTo(0.55d);
+
+            Assert.That(player.ContributeMask[0], Is.True, "遷移中は出ていく表情の BlendShape にも寄与する");
+            Assert.That(player.ContributeMask[1], Is.True, "入ってくる表情");
+            Assert.That(player.ContributeMask[2], Is.False);
+
+            player.JumpTo(0.8d);
+
+            Assert.That(player.ContributeMask[0], Is.False, "遷移が終われば出ていった表情には寄与しない");
+            Assert.That(player.ContributeMask[1], Is.True);
+        }
+
+        [Test]
+        public void ContributeMask_NoExpression_IsEmpty()
+        {
+            var player = CreatePlayer(On(0.2d, "smile"), Off(0.5d, "smile"));
+
+            player.JumpTo(0.1d);
+            Assert.That(CountSet(player), Is.EqualTo(0), "表情の前");
+
+            player.JumpTo(0.9d);
+            Assert.That(CountSet(player), Is.EqualTo(0), "表情を離して遷移も終わった後");
+        }
+
+        [Test]
         public void IsLinearAdvance_MatchesDirectorDelta_IsTrue()
         {
             Assert.That(FacialTrackMixerBehaviour.IsLinearAdvance(1d / 60d, 1d / 60d, 0.5d), Is.True, "Director の dt があればそれで判定する");
@@ -160,6 +202,20 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         private static TimelineStateEvent Off(double time, string expressionId)
         {
             return new TimelineStateEvent(time, TimelineStateEvent.KindOff, expressionId, Layer);
+        }
+
+        private static int CountSet(TimelineExpressionTransitionPlayer player)
+        {
+            int count = 0;
+            for (int i = 0; i < player.ContributeMask.Length; i++)
+            {
+                if (player.ContributeMask[i])
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         private static float Value(TimelineExpressionTransitionPlayer player, int index)

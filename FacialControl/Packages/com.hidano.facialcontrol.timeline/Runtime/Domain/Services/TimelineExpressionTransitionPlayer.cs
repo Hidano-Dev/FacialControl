@@ -122,6 +122,14 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             _source.Tick(deltaTime);
         }
 
+        /// <summary>
+        /// 現在の値が寄与する BlendShape（コンストラクタの BlendShape 名の並び）。ランタイムの trigger 入力源と同じく、アクティブな
+        /// 表情の |値| が閾値を超える BlendShape だけが立ち、遷移中は出ていく表情の分も立つ（HID-295）。これに含まれない BlendShape は
+        /// 下位レイヤーの値をそのまま通す。
+        /// </summary>
+        /// <remarks>内部のバッファを返す（毎フレーム確保しない）。次の <see cref="Advance"/> / <see cref="JumpTo"/> で変わり得る。</remarks>
+        public BitArray ContributeMask => _source.ActiveContributeMask;
+
         /// <summary>現在の値を書く。表情が無く遷移も終わっていれば false（レイヤーに寄与しない）。</summary>
         public bool TryWriteValues(Span<float> output)
         {
@@ -194,6 +202,9 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             }
 
             public override BitArray ContributeMask => _contributeMask;
+
+            /// <summary>基底（ランタイムの trigger 入力源）が計算する、アクティブな表情の寄与 mask。</summary>
+            public BitArray ActiveContributeMask => base.ContributeMask;
         }
     }
 }

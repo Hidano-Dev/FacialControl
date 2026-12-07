@@ -53,8 +53,12 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-1",
             "random-mix-2",
             "random-mix-3",
+            // HID-297: Timeline が再生する表情の OverrideMask で他レイヤー（Analog 消費者・値提供型）を抑制する。
+            "override-mask",
             // HID-299: 同じ trigger 入力源を 2 レイヤーが宣言しても、録画時の遷移は 1 倍速（Timeline と一致する）。
             "shared-trigger-two-layers",
+            // HID-295: 表情のレイヤーは、アクティブな表情の BlendShape にだけ寄与する（下位レイヤーを 0 で上書きしない）。
+            "lower-layer-through",
             // HID-293: Blend のレイヤーで最大スタック深度を超えて押しても、排他モードと深度が録画時と同じ。
             "blend-stack-overflow",
         };
@@ -75,8 +79,12 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             () => RandomMix(1),
             () => RandomMix(2),
             () => RandomMix(3),
+            // HID-297
+            OverrideMaskSuppression,
             // HID-299
             SharedTriggerTwoLayers,
+            // HID-295
+            LowerLayerThrough,
             // HID-293
             BlendStackOverflow,
         };
@@ -304,6 +312,29 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         }
 
         /// <summary>
+        /// OverrideMask で overlay / face を抑制する表情（shock）の on / off（HID-297）。overlay は Analog 消費者（Squint）、
+        /// face は値提供型（Blink / JawOpen）が下で値を出し続け、shock がスタックにある間だけ消える。
+        /// LastWins で smile を置き換える / smile へ戻る切り替えと、抑制中の値提供型の値の更新を含む。
+        /// </summary>
+        private static RecEquivalenceScenario OverrideMaskSuppression()
+        {
+            // メッシュの index 5 / 6（Blink / JawOpen）。values は mask の立った順。
+            const byte blinkJaw = 0b0110_0000;
+            return new RecEquivalenceScenarioBuilder("override-mask", 0, 2.4d)
+                .ValueProviderBaseline(true, new[] { blinkJaw }, new[] { 0.4f, 0.7f })
+                .Analog(T(0.05), 0.7f)
+                .TriggerOn(T(0.10), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(0.50), RecEquivalenceSpec.ShockExpressionId)
+                .ValueProvider(T(0.80), true, null, new[] { 0.2f, 0.9f })
+                .TriggerOff(T(1.10), RecEquivalenceSpec.ShockExpressionId)
+                .TriggerOn(T(1.40), RecEquivalenceSpec.ShockExpressionId)
+                .Analog(T(1.55), 0.3f)
+                .TriggerOff(T(1.70), RecEquivalenceSpec.ShockExpressionId)
+                .TriggerOff(T(1.90), RecEquivalenceSpec.SmileExpressionId)
+                .Build();
+        }
+
+        /// <summary>
         /// HID-299: trigger 入力源を emotion と overlay の 2 レイヤーが宣言した Profile で、それぞれのレイヤーの表情を遷移の途中で切り替える。
         /// 録画時に入力源がレイヤーの数だけ Tick されると遷移が N 倍速になり、1 倍速で進む Timeline と一致しなくなる。
         /// </summary>
@@ -380,6 +411,38 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         private static string BlendOverflowExpressionId(int index)
         {
             return "blend-" + (index + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// emotion レイヤーを最上位にして、下位レイヤー（overlay の Squint、face の値提供型）を出し続ける（HID-295）。
+        /// 表情の無い区間と、表情に含まれない BlendShape（Squint など）では、下位レイヤーの値が見えたままでなければならない。
+        /// </summary>
+        private static RecEquivalenceScenario LowerLayerThrough()
+        {
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<RecEquivalenceSpec.ExpressionSpec>(),
+                emotionLayerPriority: 3);
+
+            // メッシュの index 5 / 6（Blink / JawOpen）。values は mask の立った順。
+            const byte blinkJaw = 0b0110_0000;
+            return new RecEquivalenceScenarioBuilder("lower-layer-through", 0, 2.8d)
+                .WithProfile(profile)
+                .Tag(RecEquivalenceTags.ContributeMask)
+                .ValueProviderBaseline(true, new[] { blinkJaw }, new[] { 0.3f, 0.6f })
+                .Analog(T(0.05), 0.6f)
+                .TriggerOn(T(0.30), RecEquivalenceSpec.SmileExpressionId)
+                .Analog(T(0.70), 0.9f)
+                .TriggerOff(T(0.90), RecEquivalenceSpec.SmileExpressionId)
+                .ValueProvider(T(1.10), true, null, new[] { 0.8f, 0.2f })
+                .TriggerOn(T(1.40), RecEquivalenceSpec.AngryExpressionId)
+                .Analog(T(1.50), 0.4f)
+                .TriggerOn(T(1.70), RecEquivalenceSpec.CalmExpressionId)
+                .TriggerOff(T(1.90), RecEquivalenceSpec.CalmExpressionId)
+                .Analog(T(2.10), 0.8f)
+                .TriggerOff(T(2.20), RecEquivalenceSpec.AngryExpressionId)
+                .Build();
         }
 
         /// <summary>表情・目線・Analog・レイヤー weight を乱数で混ぜた 3 秒の記録。</summary>

@@ -15,6 +15,9 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public const string ValueProvider = "value-provider";
         public const string LayerWeight = "layer-weight";
         public const string Baseline = "baseline";
+
+        /// <summary>表情のレイヤーが下位レイヤーの BlendShape をどこまで上書きするか（寄与 mask。HID-295）。</summary>
+        public const string ContributeMask = "contribute-mask";
     }
 
     /// <summary>REC の記録 1 本分のシナリオ（合成した <see cref="RecTimeline"/> と、レポート用のイベント一覧）。</summary>
