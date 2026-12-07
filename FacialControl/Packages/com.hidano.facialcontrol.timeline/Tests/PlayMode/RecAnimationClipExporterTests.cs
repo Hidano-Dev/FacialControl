@@ -477,8 +477,9 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(HasKind(actual, FacialAnimationClipKind.Gaze), Is.True, "目ボーンの Clip も作る（prefab の初期姿勢から）");
         }
 
-        // 録画時の目ボーンのパスが実在する場合（VRM 等で録った REC）と、見つからず Humanoid Avatar の LeftEye / RightEye へ
-        // 落ちる場合（別キャラで録った REC）。どちらも Profile の目ボーン名は空にして、Avatar の rest 姿勢・目ボーンを使わせる。
+        // 録画時の目ボーンのパスが実在する場合（VRM 等で録った REC）と、実在しない場合（別キャラで録った REC）。
+        // どちらも Profile の目ボーン名は空にする。Play と同じく Humanoid Avatar の LeftEye / RightEye が先に決まるので、
+        // 記録したパスの有無に関わらず Avatar の rest 姿勢・目ボーンで書き出す（HID-292）。
         [TestCase("Hips/Spine/Neck/Head/LeftEye", "Hips/Spine/Neck/Head/RightEye")]
         [TestCase("Missing/LeftEye", "Missing/RightEye")]
         public void TryExport_HumanoidPrefabAsset_GazeMatchesSamePrefabPlacedInScene(string recordedLeftEye, string recordedRightEye)
