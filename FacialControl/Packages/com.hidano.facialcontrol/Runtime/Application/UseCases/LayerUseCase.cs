@@ -53,6 +53,11 @@ namespace Hidano.FacialControl.Application.UseCases
         private bool[] _layerSuppressed;
         // 抑止リスト (HID-531) の抑止係数。抑止リストを持つ Expression が無いプロファイルでは null。
         private ExpressionSuppressionState _expressionSuppression;
+
+        // OverrideMask 抑制の計算に加える、レイヤー入力源ではない状態入力源（HID-297。Timeline の state sink 等）。
+        // Profile の切り替え（パイプラインの作り直し）をまたいで保つ。
+        private readonly List<ExpressionTriggerInputSourceBase> _suppressionStateSources =
+            new List<ExpressionTriggerInputSourceBase>();
         private float[] _finalOutput;
         // ベース表情を BlendShape index 順に解決した出力初期値。
         // プロファイル構築時に 1 度だけ確保し、毎フレーム _finalOutput へコピーする（GC ゼロ維持）。
@@ -180,7 +185,7 @@ namespace Hidano.FacialControl.Application.UseCases
             {
                 Array.Clear(_layerSuppressed, 0, _layerSuppressed.Length);
                 // 抑制は実機の active 表情（系2 = ExpressionTriggerInputSource 群）から計算する。
-                // 系1(GetActiveExpressions)は InputSystem 経路で空のため、additionalSources の系2 を集約する。
+                // 系1(GetActiveExpressions)は InputSystem 経路で空のため、レイヤーに接続された系2 と状態入力源を集約する。
                 CollectActiveExpressionsFromAdditionalSources(_layer2ActiveBuffer);
                 for (int e = 0; e < _layer2ActiveBuffer.Count; e++)
                 {
@@ -530,6 +535,32 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
+        /// 表情の状態だけを持つトリガー型入力源（レイヤー入力源として登録しない Timeline の state sink など）を、
+        /// OverrideMask による他レイヤー抑制の計算対象に加える（HID-297）。スタックに積まれている表情の
+        /// OverrideMask が、宣言経路のトリガー型入力源と同じ規則で他レイヤーを抑制する。
+        /// 同じインスタンスは重複登録しない。null は無視する。
+        /// </summary>
+        /// <param name="source">抑制の計算に加える入力源。</param>
+        public void RegisterSuppressionStateSource(ExpressionTriggerInputSourceBase source)
+        {
+            if (source == null || _suppressionStateSources.Contains(source))
+            {
+                return;
+            }
+
+            _suppressionStateSources.Add(source);
+        }
+
+        /// <summary>
+        /// <see cref="RegisterSuppressionStateSource"/> の逆操作。
+        /// </summary>
+        /// <returns>取り除いた場合 true。未登録・null は false。</returns>
+        public bool UnregisterSuppressionStateSource(ExpressionTriggerInputSourceBase source)
+        {
+            return source != null && _suppressionStateSources.Remove(source);
+        }
+
+        /// <summary>
         /// 指定レイヤーに宣言 id <paramref name="id"/> の追加入力源が接続済みかを返す。
         /// init 時に解決された宣言経路のスロットと、<see cref="BindLateInputSource(int, string, IInputSource)"/>
         /// による後付け接続のどちらも同じスロット同定キー（宣言 id）で判定する。
@@ -752,6 +783,7 @@ namespace Hidano.FacialControl.Application.UseCases
 
             ReleaseLayerSlotSources();
             DisposePipeline();
+            _suppressionStateSources.Clear();
             _disposed = true;
             GC.SuppressFinalize(this);
         }
@@ -956,7 +988,8 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
-        /// 追加入力源（系2 = <see cref="ExpressionTriggerInputSourceBase"/> 群）の
+        /// レイヤーに接続された系2（<see cref="ExpressionTriggerInputSourceBase"/>。構築時の宣言経路と後付け）と、
+        /// <see cref="RegisterSuppressionStateSource"/> で登録した状態入力源の
         /// <see cref="ExpressionTriggerInputSourceBase.ActiveExpressionIds"/> を走査し、
         /// 実機で active な表情を <paramref name="buffer"/> に集約する（layerOverrideMask 抑制計算用）。
         /// 同一 id が複数 sink に積まれていても OverrideMask 適用は冪等なので重複は許容する。
@@ -964,27 +997,42 @@ namespace Hidano.FacialControl.Application.UseCases
         private void CollectActiveExpressionsFromAdditionalSources(List<Expression> buffer)
         {
             buffer.Clear();
-            if (_additionalInputSources == null)
+            // レイヤーに接続されたトリガー型入力源（構築時の宣言経路と BindLateInputSource の後付けの両方）。
+            // スロットに入っているのはレイヤー別の子スタック（HID-418）で、全レイヤー分を合わせると親のスタックと同じ集合になる。
+            if (_registry != null)
+            {
+                for (int l = 0; l < _registry.LayerCount; l++)
+                {
+                    int sourceCount = _registry.GetSourceCountForLayer(l);
+                    for (int s = 0; s < sourceCount; s++)
+                    {
+                        if (_registry.GetSource(l, s) is ExpressionTriggerInputSourceBase trigger)
+                        {
+                            AddActiveExpressions(trigger, buffer);
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < _suppressionStateSources.Count; i++)
+            {
+                AddActiveExpressions(_suppressionStateSources[i], buffer);
+            }
+        }
+
+        private void AddActiveExpressions(ExpressionTriggerInputSourceBase trigger, List<Expression> buffer)
+        {
+            var ids = trigger.ActiveExpressionIds;
+            if (ids == null)
             {
                 return;
             }
-            for (int i = 0; i < _additionalInputSources.Count; i++)
+            for (int j = 0; j < ids.Count; j++)
             {
-                if (_additionalInputSources[i].source is ExpressionTriggerInputSourceBase trigger)
+                var expr = _profile.FindExpressionById(ids[j]);
+                if (expr.HasValue)
                 {
-                    var ids = trigger.ActiveExpressionIds;
-                    if (ids == null)
-                    {
-                        continue;
-                    }
-                    for (int j = 0; j < ids.Count; j++)
-                    {
-                        var expr = _profile.FindExpressionById(ids[j]);
-                        if (expr.HasValue)
-                        {
-                            buffer.Add(expr.Value);
-                        }
-                    }
+                    buffer.Add(expr.Value);
                 }
             }
         }

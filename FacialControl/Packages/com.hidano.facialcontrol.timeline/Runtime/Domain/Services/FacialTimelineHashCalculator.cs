@@ -56,7 +56,8 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
             }
 
             Fnv1A64Writer writer = Fnv1A64Writer.Create();
-            writer.WriteString("facial-timeline-hash/v2");
+            // v3: Bake に寄与 mask（BlendShapeCurve.Contributes）を足した（HID-295）。v2 の Bake は Stale として再ベイクさせる。
+            writer.WriteString("facial-timeline-hash/v3");
 
             WriteTimeline(ref writer, timeline);
             writer.WriteUInt64(ComputeProfileContentHash(profile, gazeChannels));

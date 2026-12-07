@@ -39,6 +39,13 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         /// <summary>Analog で駆動する Expression（overlay レイヤー）。</summary>
         public const string SquintExpressionId = "squint";
 
+        /// <summary>
+        /// OverrideMask で overlay / face レイヤーを抑制する Expression（emotion レイヤー。HID-297）。
+        /// BlendShape は Surprise を別の値で使う（メッシュの BlendShape の並びを変えないため）。
+        /// <see cref="TriggerExpressionIds"/> には入れない（乱数シナリオの結果を変えないため）。
+        /// </summary>
+        public const string ShockExpressionId = "shock";
+
         public const string LeftEyeName = "LeftEye";
         public const string RightEyeName = "RightEye";
 
@@ -87,7 +94,11 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             new ExpressionSpec(SurpriseExpressionId, EmotionLayer, "Surprise", 1f, 0.12f, TransitionCurveType.EaseIn),
             new ExpressionSpec(CalmExpressionId, EmotionLayer, "Calm", 0.7f, 0f, TransitionCurveType.Linear),
             new ExpressionSpec(SquintExpressionId, OverlayLayer, "Squint", AnalogExpressionValue, 0.1f, TransitionCurveType.Linear),
+            new ExpressionSpec(ShockExpressionId, EmotionLayer, "Surprise", 0.6f, 0.15f, TransitionCurveType.Linear, OverlayLayer, FaceLayer),
         };
+
+        /// <summary>Profile のレイヤーの宣言順。OverrideMask の bit 位置に対応する。</summary>
+        public static readonly string[] LayerOrder = { EmotionLayer, OverlayLayer, FaceLayer };
 
         /// <summary>Small 層（シーンを使わない遷移計算）で使う Domain の Profile。PlayMode の Profile SO と同じ内容。</summary>
         public static FacialProfile CreateDomainProfile()
@@ -110,14 +121,15 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                     layer: spec.Layer,
                     transitionDuration: spec.TransitionDuration,
                     transitionCurve: new TransitionCurve(spec.Curve),
-                    blendShapeValues: new[] { new BlendShapeMapping(spec.BlendShape, spec.Value) });
+                    blendShapeValues: new[] { new BlendShapeMapping(spec.BlendShape, spec.Value) },
+                    overrideMask: OverrideMaskOf(spec));
             }
 
             return new FacialProfile(
                 schemaVersion: "1.0.0",
                 layers: new[]
                 {
-                    new LayerDefinition(EmotionLayer, 0, variant.EmotionExclusionMode),
+                    new LayerDefinition(EmotionLayer, variant.EmotionLayerPriority, variant.EmotionExclusionMode),
                     new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
                     new LayerDefinition(FaceLayer, 2, ExclusionMode.LastWins),
                 },
@@ -150,6 +162,21 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             return declarations.ToArray();
         }
 
+        private static LayerOverrideMask OverrideMaskOf(ExpressionSpec spec)
+        {
+            int mask = 0;
+            for (int i = 0; i < spec.OverrideLayers.Length; i++)
+            {
+                int bit = Array.IndexOf(LayerOrder, spec.OverrideLayers[i]);
+                if (bit >= 0)
+                {
+                    mask |= 1 << bit;
+                }
+            }
+
+            return (LayerOverrideMask)mask;
+        }
+
         /// <summary>
         /// シナリオごとの Profile の差分（trigger 入力源を宣言するレイヤー・emotion レイヤーの排他モード・追加の Expression）。
         /// 既定（<see cref="Standard"/>）は trigger を emotion だけが宣言し、emotion は LastWins、Expression は <see cref="Expressions"/> だけ。
@@ -164,7 +191,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             public ProfileVariant(
                 IReadOnlyList<string> triggerLayers,
                 ExclusionMode emotionExclusionMode,
-                IReadOnlyList<ExpressionSpec> extraExpressions)
+                IReadOnlyList<ExpressionSpec> extraExpressions,
+                int emotionLayerPriority = 0)
             {
                 if (triggerLayers == null)
                 {
@@ -204,6 +232,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
                 TriggerLayers = layers.AsReadOnly();
                 EmotionExclusionMode = emotionExclusionMode;
+                EmotionLayerPriority = emotionLayerPriority;
                 ExtraExpressions = extras.AsReadOnly();
                 AllExpressions = all.AsReadOnly();
             }
@@ -212,6 +241,12 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             public IReadOnlyList<string> TriggerLayers { get; }
 
             public ExclusionMode EmotionExclusionMode { get; }
+
+            /// <summary>
+            /// emotion レイヤーの優先度（既定 0 = 最下位）。overlay（1）/ face（2）より大きくすると、emotion が他のレイヤーの上に来る
+            /// （表情の無い区間・表情に含まれない BlendShape で、下位レイヤーの値が見えるかを確かめるため。HID-295）。
+            /// </summary>
+            public int EmotionLayerPriority { get; }
 
             /// <summary><see cref="Expressions"/> に足す Expression。</summary>
             public IReadOnlyList<ExpressionSpec> ExtraExpressions { get; }
@@ -257,7 +292,14 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
         public readonly struct ExpressionSpec
         {
-            public ExpressionSpec(string id, string layer, string blendShape, float value, float transitionDuration, TransitionCurveType curve)
+            public ExpressionSpec(
+                string id,
+                string layer,
+                string blendShape,
+                float value,
+                float transitionDuration,
+                TransitionCurveType curve,
+                params string[] overrideLayers)
             {
                 Id = id;
                 Layer = layer;
@@ -265,7 +307,10 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 Value = value;
                 TransitionDuration = transitionDuration;
                 Curve = curve;
+                _overrideLayers = overrideLayers;
             }
+
+            private readonly string[] _overrideLayers;
 
             public string Id { get; }
 
@@ -279,6 +324,9 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             public float TransitionDuration { get; }
 
             public TransitionCurveType Curve { get; }
+
+            /// <summary>OverrideMask で抑制するレイヤー名（無ければ空）。</summary>
+            public string[] OverrideLayers => _overrideLayers ?? Array.Empty<string>();
         }
     }
 }

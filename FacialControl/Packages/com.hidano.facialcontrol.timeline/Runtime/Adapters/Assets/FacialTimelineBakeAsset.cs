@@ -86,6 +86,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
     {
         [SerializeField] private string blendShapeName = string.Empty;
         [SerializeField] private AnimationCurve curve;
+        [SerializeField] private AnimationCurve contributes;
 
         public string BlendShapeName
         {
@@ -97,6 +98,23 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
         {
             get => curve;
             set => curve = value;
+        }
+
+        /// <summary>
+        /// この BlendShape にレイヤーが寄与するか（0 / 1 の階段カーブ。0.5 以上で寄与）。録画時の trigger 入力源と同じく、アクティブな
+        /// 表情の BlendShape だけが 1 になり、表情が無く遷移も終わった区間は 0 になる（HID-295）。
+        /// </summary>
+        /// <remarks>null またはキーが無ければ常に寄与する（このフィールドより前に焼いた Bake）。</remarks>
+        public AnimationCurve Contributes
+        {
+            get => contributes;
+            set => contributes = value;
+        }
+
+        /// <summary>時刻 <paramref name="time"/> でこの BlendShape に寄与するか（<see cref="Contributes"/> が無ければ true）。</summary>
+        public bool ContributesAt(float time)
+        {
+            return contributes == null || contributes.length == 0 || contributes.Evaluate(time) >= 0.5f;
         }
     }
 
