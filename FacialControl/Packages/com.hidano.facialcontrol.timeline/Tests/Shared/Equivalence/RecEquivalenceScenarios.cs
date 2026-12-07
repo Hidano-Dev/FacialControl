@@ -31,6 +31,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-3",
             // HID-299: emotion の子スタックだけを比べる（overlay の出力は Medium で比べる）。
             "shared-trigger-two-layers",
+            // HID-293: Blend のレイヤーで最大スタック深度を超えて押す。
+            "blend-stack-overflow",
         };
 
         /// <summary>Medium（REC 再生 ⇔ Timeline 再生の全経路）の必須テストで回すシナリオ。</summary>
@@ -53,6 +55,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-3",
             // HID-299: 同じ trigger 入力源を 2 レイヤーが宣言しても、録画時の遷移は 1 倍速（Timeline と一致する）。
             "shared-trigger-two-layers",
+            // HID-293: Blend のレイヤーで最大スタック深度を超えて押しても、排他モードと深度が録画時と同じ。
+            "blend-stack-overflow",
         };
 
         private static readonly Func<RecEquivalenceScenario>[] Factories =
@@ -73,6 +77,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             () => RandomMix(3),
             // HID-299
             SharedTriggerTwoLayers,
+            // HID-293
+            BlendStackOverflow,
         };
 
         /// <summary>全シナリオを生成する（呼ぶたびに新しいインスタンス）。</summary>
@@ -324,6 +330,55 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 .TriggerOn(T(1.75), RecEquivalenceSpec.SurpriseExpressionId)
                 .TriggerOff(T(1.90), RecEquivalenceSpec.SurpriseExpressionId)
                 .Build();
+        }
+
+        /// <summary>HID-293: <see cref="BlendStackOverflow"/> で同時に押す emotion の表情の数（最大スタック深度 16 を 2 つ超える）。</summary>
+        private const int BlendOverflowExpressionCount = 18;
+
+        /// <summary>
+        /// HID-293: emotion を Blend にし、遷移・BlendShape の違う小さな値の表情 18 個を順に押したまま重ねる（17・18 個目で最古から落ちる）。
+        /// 落ちた表情の Off（何もしない）、途中の表情の Off、深度いっぱいのスタックへの smile の追加までを、録画時（Profile のレイヤーの
+        /// 排他モード・深度 16）と Timeline（Play の遷移計算。Profile の排他モード・深度 16）で比べる。
+        /// </summary>
+        private static RecEquivalenceScenario BlendStackOverflow()
+        {
+            string[] blendShapes = { "Smile", "Angry", "Surprise", "Calm" };
+            TransitionCurveType[] curves = { TransitionCurveType.Linear, TransitionCurveType.EaseIn, TransitionCurveType.EaseOut };
+            var extras = new RecEquivalenceSpec.ExpressionSpec[BlendOverflowExpressionCount];
+            for (int i = 0; i < extras.Length; i++)
+            {
+                extras[i] = new RecEquivalenceSpec.ExpressionSpec(
+                    BlendOverflowExpressionId(i),
+                    RecEquivalenceSpec.EmotionLayer,
+                    blendShapes[i % blendShapes.Length],
+                    0.1f,
+                    0.05f + (0.05f * (i % 3)),
+                    curves[i % curves.Length]);
+            }
+
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer },
+                ExclusionMode.Blend,
+                extras);
+            var builder = new RecEquivalenceScenarioBuilder("blend-stack-overflow", 0, 2.2d).WithProfile(profile);
+            for (int i = 0; i < extras.Length; i++)
+            {
+                builder.TriggerOn(T(0.10 + (0.05 * i)), BlendOverflowExpressionId(i));
+            }
+
+            return builder
+                .TriggerOff(T(1.10), BlendOverflowExpressionId(0))
+                .TriggerOff(T(1.20), BlendOverflowExpressionId(5))
+                .TriggerOn(T(1.35), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOff(T(1.50), BlendOverflowExpressionId(17))
+                .TriggerOff(T(1.65), BlendOverflowExpressionId(2))
+                .TriggerOff(T(1.80), RecEquivalenceSpec.SmileExpressionId)
+                .Build();
+        }
+
+        private static string BlendOverflowExpressionId(int index)
+        {
+            return "blend-" + (index + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>表情・目線・Analog・レイヤー weight を乱数で混ぜた 3 秒の記録。</summary>

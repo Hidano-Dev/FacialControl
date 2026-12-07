@@ -4,6 +4,7 @@ using Hidano.FacialControl.Adapters.InputSources;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Adapters.InputSources;
 using Hidano.FacialControl.Timeline.Domain.Diagnostics;
@@ -41,7 +42,8 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
     /// </remarks>
     public sealed class TimelineLayerConnector : IDisposable
     {
-        public const int DefaultMaxStackDepth = 16;
+        /// <summary>録画時の trigger 入力源と同じ最大スタック深度（<see cref="ExpressionTriggerInputSourceBase.DefaultMaxStackDepth"/>）。</summary>
+        public const int DefaultMaxStackDepth = ExpressionTriggerInputSourceBase.DefaultMaxStackDepth;
 
         private const string LegacyStateDetailFormat =
             "Layer.inputSources から '{0}' を削除してください。Receiver Inspector の『旧 timeline 宣言を削除』で除去できます。";

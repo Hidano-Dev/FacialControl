@@ -7,6 +7,7 @@ using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.InputSystem.Adapters.ScriptableObject;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -313,7 +314,7 @@ namespace Hidano.FacialControl.Adapters.AdapterBindings.InputSystem
             _triggerSink = new ExpressionTriggerInputSource(
                 id: InputSourceId.Parse(ExpressionTriggerInputSource.InputReservedId),
                 blendShapeCount: blendShapeCount,
-                maxStackDepth: 16,
+                maxStackDepth: ExpressionTriggerInputSourceBase.DefaultMaxStackDepth,
                 exclusionMode: ExclusionMode.LastWins,
                 blendShapeNames: blendShapeNames,
                 profile: ctx.Profile);

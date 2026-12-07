@@ -22,7 +22,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public const string TriggerSub = "trigger";
 
         /// <summary>InputSystem の trigger sink と同じ最大スタック深度。</summary>
-        public const int MaxStackDepth = 16;
+        public const int MaxStackDepth = ExpressionTriggerInputSourceBase.DefaultMaxStackDepth;
 
         [NonSerialized] private FakeTriggerInputSource _source;
 
