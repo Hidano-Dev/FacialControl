@@ -143,6 +143,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             // 書き出し側は Generic (Avatar なし) で、目線メニューのジョイント名も未指定。Avatar からも名前からも目線ボーンを
             // 引けないが、REC に記録された目線ボーンのパスで引いて目線を再現する (HID-192)。
             TimelineE2ECharacter character = Prepare(new RecFixtureWriter.Recording(), ClearGazeJointNames);
+            // Play と Edit プレビューでは目線が出ない目なので、パスで書き出したことを Warning で知らせる (HID-292)。
+            LogAssert.Expect(LogType.Warning, new Regex(@"REC に記録したパス \(LeftEye, RightEye\) で書き出します"));
 
             AnimationClip clip = FindClip(Convert(character)[0], FacialAnimationClipKind.Gaze);
 
@@ -168,6 +170,23 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
             Assert.That(HasRotationCurve(bindings, TimelineE2EFixture.LeftEyeName), Is.True, "左目の回転カーブがある");
             Assert.That(HasRotationCurve(bindings, TimelineE2EFixture.RightEyeName), Is.True, "右目の回転カーブがある");
+        }
+
+        [Test]
+        public void Convert_NoEyeBoneResolvable_WarnsAndHasNoEyeRotationCurves()
+        {
+            // Generic・目線メニューの名前も空・REC にパスも無い: どの規則でも目ボーンが決まらないことを黙らずに知らせる (HID-292)。
+            TimelineE2ECharacter character = Prepare(
+                new RecFixtureWriter.Recording { LeftEyeBonePath = null, RightEyeBonePath = null },
+                ClearGazeJointNames);
+            LogAssert.Expect(LogType.Warning, new Regex(@"目線のカーブを書き出しません"));
+
+            AnimationTrackConversionResult result = Convert(character)[0];
+
+            Assert.That(FindClip(result, FacialAnimationClipKind.Gaze), Is.Null, "目線の Clip は作らない");
+            List<EditorCurveBinding> bindings = AllBindings(result);
+            Assert.That(HasRotationCurve(bindings, TimelineE2EFixture.LeftEyeName), Is.False);
+            Assert.That(bindings.Count, Is.GreaterThan(0), "目線以外 (BlendShape) は従来どおり変換する");
         }
 
         private static void ClearGazeJointNames(Hidano.FacialControl.Adapters.ScriptableObject.Serializable.FacialCharacterProfileSO profileAsset)

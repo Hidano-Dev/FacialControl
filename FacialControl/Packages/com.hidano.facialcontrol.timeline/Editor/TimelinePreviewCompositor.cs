@@ -308,6 +308,8 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// <remarks>
         /// <see cref="EvaluateGaze"/> と同じボーン（Play と同じ規則）に加え、その規則でボーンが決まらない目は、Gaze トラックに
         /// 記録した目線ボーンのパスで解決する（HID-192。Generic のモデルへの書き出し用。HID-292）。
+        /// パスで解決した目（Play と Edit プレビューでは目線が出ない目）と、Gaze トラックがあるのに目ボーンが 1 本も決まらない場合は、
+        /// 呼出 1 回につき 1 行の Warning で知らせる。
         /// </remarks>
         public void ResolveGazeTargets(
             IReadOnlyList<GazeChannel> gazeChannels,
@@ -320,8 +322,39 @@ namespace Hidano.FacialControl.Timeline.Editor
                 return;
             }
 
+            int start = targets.Count;
             FacialTimelinePreviewGazeTargets.Resolve(
                 resolver, gazeChannels, _gazeSourceIds, targets, _gazeLeftEyeBonePaths, _gazeRightEyeBonePaths);
+            WarnGazeTargetsDifferFromPlay(targets, start);
+        }
+
+        private void WarnGazeTargetsDifferFromPlay(List<FacialTimelinePreviewEyeTarget> targets, int start)
+        {
+            string characterName = _controller != null ? _controller.name : string.Empty;
+            if (targets.Count == start)
+            {
+                Debug.LogWarning(
+                    $"[FacialControl] '{characterName}' の目線のカーブを書き出しません。目線ボーンが目線メニューのジョイント名・"
+                    + "Avatar の目線ボーン・REC に記録したパスのどれでも見つからないか、Gaze トラックの入力源 id が目線メニューの"
+                    + "チャネル id と一致しません。");
+                return;
+            }
+
+            List<string> recordedPaths = null;
+            for (int i = start; i < targets.Count; i++)
+            {
+                if (targets[i].RecordedPath != null)
+                {
+                    (recordedPaths ??= new List<string>()).Add(targets[i].RecordedPath);
+                }
+            }
+
+            if (recordedPaths != null)
+            {
+                Debug.LogWarning(
+                    $"[FacialControl] '{characterName}' の目線ボーンが目線メニューのジョイント名・Avatar の目線ボーンで見つからないため、"
+                    + $"REC に記録したパス ({string.Join(", ", recordedPaths)}) で書き出します。Play と Edit プレビューでは、この目の目線は出ません。");
+            }
         }
 
         /// <summary>

@@ -21,7 +21,8 @@ namespace Hidano.FacialControl.Timeline.Editor
             Quaternion restRotation,
             Vector3 yawAxisLocal,
             Vector3 pitchAxisLocal,
-            bool isFallback)
+            bool isFallback,
+            string recordedPath = null)
         {
             ChannelIndex = channelIndex;
             SourceIndex = sourceIndex;
@@ -31,6 +32,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             YawAxisLocal = yawAxisLocal;
             PitchAxisLocal = pitchAxisLocal;
             IsFallback = isFallback;
+            RecordedPath = recordedPath;
         }
 
         /// <summary>対応する <see cref="GazeChannel"/> の index（角度制限・rest の取得元）。</summary>
@@ -53,6 +55,12 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// REC に記録されたパスで解決した target (ジョイント名・Avatar の目線ボーンで決まらなかった目) は false。
         /// </summary>
         public bool IsFallback { get; }
+
+        /// <summary>
+        /// ジョイント名・Avatar の目線ボーンで決まらず、REC に記録されたパスで解決した target ならそのパス。それ以外は null。
+        /// Play と Edit プレビューはこの目を駆動しない（AnimationTrack 変換だけが使う。HID-292）。
+        /// </summary>
+        public string RecordedPath { get; }
     }
 
     /// <summary>
@@ -256,7 +264,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                 eye.RestRotation,
                 eye.YawAxisLocal,
                 eye.PitchAxisLocal,
-                !usesRecordedPath && jointName.Length == 0));
+                !usesRecordedPath && jointName.Length == 0,
+                usesRecordedPath ? recordedPath : null));
         }
 
         private static string GetPath(IReadOnlyList<string> paths, int sourceIndex)
