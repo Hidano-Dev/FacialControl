@@ -189,9 +189,6 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// <summary>録画時に解決した右目の目線ボーンのパス（Animator のルート相対）。記録の無いファイルでは null。</summary>
         public string RightEyeBonePath { get; }
 
-        /// <summary>目線ボーンのパスを片目でも記録しているか。</summary>
-        public bool HasGazeEyeBonePaths => LeftEyeBonePath != null || RightEyeBonePath != null;
-
         public int Count => _events.Length;
 
         /// <summary>

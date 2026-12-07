@@ -110,6 +110,51 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         /// <summary>
+        /// REC に記録した目線ボーンのパスが目線メニューのジョイント名と別のボーンを指していても、Edit プレビューは Play と同じく
+        /// ライブのジョイント名で目ボーンを解決し、記録したパスのボーンは動かさない（HID-292）。
+        /// </summary>
+        [UnityTest]
+        public IEnumerator EvaluateGaze_RecordedPathDiffersFromJointName_DrivesJointNameBonesLikePlay()
+        {
+            _fixture = TimelineE2EFixture.Create(new RecFixtureWriter.Recording
+            {
+                AnalogValue = 0f,
+                LeftEyeBonePath = "DecoyLeftEye",
+                RightEyeBonePath = "DecoyRightEye",
+            });
+            PrepareSameSnapshot(_fixture);
+            TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
+            Transform decoyLeft = new GameObject("DecoyLeftEye").transform;
+            decoyLeft.SetParent(character.Root.transform, false);
+            Transform decoyRight = new GameObject("DecoyRightEye").transform;
+            decoyRight.SetParent(character.Root.transform, false);
+            _compositor = CreateCompositor(character);
+            Assert.That(_compositor.CanRender, Is.True, "前提: Export 直後の Timeline は Bake を Found で解決できる");
+
+            GazeEyeBoneResolver resolver = GazeEyeBoneResolver.FromAnimator(character.Controller.GetComponent<Animator>());
+            bool sawGaze = false;
+            foreach (double time in CollectComparisonTimes(_fixture.Timeline))
+            {
+                yield return character.EvaluateAt(time);
+                Quaternion playedLeft = character.LeftEye.localRotation;
+                Quaternion playedRight = character.RightEye.localRotation;
+                sawGaze |= Quaternion.Angle(playedLeft, Quaternion.identity) > 1f;
+
+                // Play の書いた値が残っていると、Edit が書かなくても一致して見えるので rest に戻してから描く。
+                character.LeftEye.localRotation = Quaternion.identity;
+                character.RightEye.localRotation = Quaternion.identity;
+                _compositor.EvaluateGaze(time, _fixture.ProfileAsset.GazeChannels, resolver, _gazeBuffer);
+
+                AssertRotation(playedLeft, character.LeftEye.localRotation, $"t={time:F4} LeftEye");
+                AssertRotation(playedRight, character.RightEye.localRotation, $"t={time:F4} RightEye");
+                Assert.That(decoyLeft.localRotation, Is.EqualTo(Quaternion.identity), $"t={time:F4} 記録パスの左目ボーンは動かさない");
+                Assert.That(decoyRight.localRotation, Is.EqualTo(Quaternion.identity), $"t={time:F4} 記録パスの右目ボーンは動かさない");
+            }
+
+            Assert.That(sawGaze, Is.True, "前提: 比較時刻に Gaze が出ている時刻を含む");
+        }
+
+        /// <summary>
         /// Analog 値が 0 でない記録でも、Edit プレビュー（Compositor）は Profile の binding 宣言から Play と同じ analog 消費者を組み、
         /// Analog Value トラックの値で駆動するため、squint を含めて比較時刻ごとに Play と一致する（HID-148）。
         /// </summary>
