@@ -123,6 +123,29 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void Bake_ContributeMask_FirstEventInsideFirstSample_DoesNotContributeBeforeIt()
+        {
+            var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            FacialTimelineBakeAsset bake = null;
+            try
+            {
+                FacialProfile profile = CreateProfile(transitionDuration: 0.1f);
+                CreateExpressionTrack(timeline, start: 0.01d, duration: 0.3d);
+
+                bake = Editor.TimelineBakeService.Bake(timeline, profile);
+                BlendShapeCurve smile = FindCurve(bake, "Expressions", "Smile");
+
+                Assert.That(smile.ContributesAt(0f), Is.False, "t=0");
+                Assert.That(smile.ContributesAt(0.005f), Is.False, "最初のイベントの前");
+                Assert.That(smile.ContributesAt(0.05f), Is.True, "最初のイベントの後");
+            }
+            finally
+            {
+                DestroyAll(bake, timeline);
+            }
+        }
+
+        [Test]
         public void Bake_StartsActiveClipAtTimelineStart_IsFullyActiveFromZeroAndTransitionsOutAtEnd()
         {
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();

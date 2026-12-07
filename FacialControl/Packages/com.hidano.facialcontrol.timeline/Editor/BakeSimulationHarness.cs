@@ -355,7 +355,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                 ContributeKeys = new List<Keyframe>[blendShapeCount];
                 for (int i = 0; i < blendShapeCount; i++)
                 {
-                    ContributeKeys[i] = new List<Keyframe>();
+                    // 最初の観測より前（最初のイベントまで）は寄与しない。カーブは最初のキーの値を手前にも保持するため、t=0 に明示する。
+                    ContributeKeys[i] = new List<Keyframe> { StepKey(0f, 0f) };
                 }
             }
 
