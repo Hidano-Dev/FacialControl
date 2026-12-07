@@ -121,7 +121,33 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                     new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
                     new LayerDefinition(FaceLayer, 2, ExclusionMode.LastWins),
                 },
-                expressions: expressions);
+                expressions: expressions,
+                layerInputSources: new[]
+                {
+                    CreateLayerDeclarations(variant, EmotionLayer, null),
+                    CreateLayerDeclarations(variant, OverlayLayer, AnalogExpressionSourceId),
+                    CreateLayerDeclarations(variant, FaceLayer, ValueProviderSourceId),
+                });
+        }
+
+        /// <summary>
+        /// レイヤーの inputSources（PlayMode の Profile SO と同じ並び: trigger の宣言が先、レイヤー自身の入力源が後）。
+        /// Export は表情トリガーを置くレイヤーをこの宣言で決める（HID-296）。
+        /// </summary>
+        private static InputSourceDeclaration[] CreateLayerDeclarations(ProfileVariant variant, string layerName, string ownSourceId)
+        {
+            var declarations = new List<InputSourceDeclaration>(2);
+            if (variant.DeclaresTrigger(layerName))
+            {
+                declarations.Add(new InputSourceDeclaration(TriggerSourceId, null));
+            }
+
+            if (ownSourceId != null)
+            {
+                declarations.Add(new InputSourceDeclaration(ownSourceId, null));
+            }
+
+            return declarations.ToArray();
         }
 
         /// <summary>
