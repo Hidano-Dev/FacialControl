@@ -382,6 +382,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 layer = spec.Layer,
                 transitionDuration = spec.TransitionDuration,
                 transitionCurve = new TransitionCurveSerializable { type = spec.Curve },
+                layerOverrideMask = new List<string>(spec.OverrideLayers),
                 cachedSnapshot = new ExpressionSnapshotDto
                 {
                     transitionDuration = spec.TransitionDuration,

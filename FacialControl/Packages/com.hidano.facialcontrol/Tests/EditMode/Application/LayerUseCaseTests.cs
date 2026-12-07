@@ -439,6 +439,108 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             Assert.AreEqual(1f, output[1], 1e-5f, "overlay は mask 対象外なので出力される");
         }
 
+        // --- UpdateWeights: 状態入力源（Timeline の state sink 等）の OverrideMask 抑制（HID-297）---
+
+        private static (LayerUseCase luc, ExpressionUseCase euc, FakeTriggerSource stateSource, Expression ov)
+            BuildStateSourceOverrideScenario()
+        {
+            var layers = new[]
+            {
+                new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                new LayerDefinition("overlay", 1, ExclusionMode.LastWins),
+            };
+            var bsNames = new[] { "bs_a", "bs_b" };
+            var smile = new Expression(
+                "smile", "smile", "emotion", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("bs_a", 1f, null) },
+                null,
+                LayerOverrideMask.Bit1);
+            var ov = new Expression(
+                "ov", "ov", "overlay", 0.1f, TransitionCurve.Linear,
+                new[] { new BlendShapeMapping("bs_b", 1f, null) });
+            var profile = new FacialProfile("1.0", layers, new[] { smile, ov });
+            var euc = new ExpressionUseCase(profile);
+            var luc = new LayerUseCase(profile, euc, bsNames);
+            // レイヤー入力源には繋がない、表情の状態だけを持つ入力源（Timeline の state sink の代役）。
+            var stateSource = new FakeTriggerSource(profile, bsNames);
+            return (luc, euc, stateSource, ov);
+        }
+
+        [Test]
+        public void UpdateWeights_RegisteredStateSourceActiveExpressionHasOverrideMask_SuppressesTargetLayer()
+        {
+            var (luc, euc, stateSource, ov) = BuildStateSourceOverrideScenario();
+            euc.Activate(ov);
+            luc.RegisterSuppressionStateSource(stateSource);
+            stateSource.TriggerOn("smile");
+
+            luc.UpdateWeights(1f);
+            var output = luc.GetBlendedOutput();
+
+            Assert.AreEqual(0f, output[1], 1e-5f, "状態入力源の active 表情の OverrideMask で overlay が抑制される");
+        }
+
+        [Test]
+        public void UpdateWeights_StateSourceNotRegistered_DoesNotSuppress()
+        {
+            var (luc, euc, stateSource, ov) = BuildStateSourceOverrideScenario();
+            euc.Activate(ov);
+            stateSource.TriggerOn("smile");
+
+            luc.UpdateWeights(1f);
+            var output = luc.GetBlendedOutput();
+
+            Assert.AreEqual(1f, output[1], 1e-5f, "登録していない状態入力源は抑制の計算に入らない");
+        }
+
+        [Test]
+        public void UpdateWeights_StateSourceUnregistered_StopsSuppressing()
+        {
+            var (luc, euc, stateSource, ov) = BuildStateSourceOverrideScenario();
+            euc.Activate(ov);
+            luc.RegisterSuppressionStateSource(stateSource);
+            stateSource.TriggerOn("smile");
+            luc.UpdateWeights(1f);
+
+            Assert.That(luc.UnregisterSuppressionStateSource(stateSource), Is.True);
+            luc.UpdateWeights(1f);
+            var output = luc.GetBlendedOutput();
+
+            Assert.AreEqual(1f, output[1], 1e-5f, "登録を外せば抑制も外れる");
+        }
+
+        [Test]
+        public void UpdateWeights_StateSourceExpressionTriggeredOff_StopsSuppressing()
+        {
+            var (luc, euc, stateSource, ov) = BuildStateSourceOverrideScenario();
+            euc.Activate(ov);
+            luc.RegisterSuppressionStateSource(stateSource);
+            stateSource.TriggerOn("smile");
+            luc.UpdateWeights(1f);
+
+            stateSource.TriggerOff("smile");
+            luc.UpdateWeights(1f);
+            var output = luc.GetBlendedOutput();
+
+            Assert.AreEqual(1f, output[1], 1e-5f, "スタックから外れた表情は抑制しない（録画時と同じくスタックの有無で決まる）");
+        }
+
+        [Test]
+        public void RegisterSuppressionStateSource_SameSourceTwice_UnregisterOnceRemovesIt()
+        {
+            var (luc, euc, stateSource, ov) = BuildStateSourceOverrideScenario();
+            euc.Activate(ov);
+            luc.RegisterSuppressionStateSource(stateSource);
+            luc.RegisterSuppressionStateSource(stateSource);
+            stateSource.TriggerOn("smile");
+
+            Assert.That(luc.UnregisterSuppressionStateSource(stateSource), Is.True);
+            Assert.That(luc.UnregisterSuppressionStateSource(stateSource), Is.False, "重複登録しない");
+            luc.UpdateWeights(1f);
+
+            Assert.AreEqual(1f, luc.GetBlendedOutput()[1], 1e-5f);
+        }
+
         // --- UpdateWeights ---
 
         [Test]

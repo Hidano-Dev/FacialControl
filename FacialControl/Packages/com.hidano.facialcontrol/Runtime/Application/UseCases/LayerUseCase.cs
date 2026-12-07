@@ -53,6 +53,11 @@ namespace Hidano.FacialControl.Application.UseCases
         private bool[] _layerSuppressed;
         // 抑止リスト (HID-531) の抑止係数。抑止リストを持つ Expression が無いプロファイルでは null。
         private ExpressionSuppressionState _expressionSuppression;
+
+        // OverrideMask 抑制の計算に加える、レイヤー入力源ではない状態入力源（HID-297。Timeline の state sink 等）。
+        // Profile の切り替え（パイプラインの作り直し）をまたいで保つ。
+        private readonly List<ExpressionTriggerInputSourceBase> _suppressionStateSources =
+            new List<ExpressionTriggerInputSourceBase>();
         private float[] _finalOutput;
         // ベース表情を BlendShape index 順に解決した出力初期値。
         // プロファイル構築時に 1 度だけ確保し、毎フレーム _finalOutput へコピーする（GC ゼロ維持）。
@@ -530,6 +535,32 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
+        /// 表情の状態だけを持つトリガー型入力源（レイヤー入力源として登録しない Timeline の state sink など）を、
+        /// OverrideMask による他レイヤー抑制の計算対象に加える（HID-297）。スタックに積まれている表情の
+        /// OverrideMask が、宣言経路のトリガー型入力源と同じ規則で他レイヤーを抑制する。
+        /// 同じインスタンスは重複登録しない。null は無視する。
+        /// </summary>
+        /// <param name="source">抑制の計算に加える入力源。</param>
+        public void RegisterSuppressionStateSource(ExpressionTriggerInputSourceBase source)
+        {
+            if (source == null || _suppressionStateSources.Contains(source))
+            {
+                return;
+            }
+
+            _suppressionStateSources.Add(source);
+        }
+
+        /// <summary>
+        /// <see cref="RegisterSuppressionStateSource"/> の逆操作。
+        /// </summary>
+        /// <returns>取り除いた場合 true。未登録・null は false。</returns>
+        public bool UnregisterSuppressionStateSource(ExpressionTriggerInputSourceBase source)
+        {
+            return source != null && _suppressionStateSources.Remove(source);
+        }
+
+        /// <summary>
         /// 指定レイヤーに宣言 id <paramref name="id"/> の追加入力源が接続済みかを返す。
         /// init 時に解決された宣言経路のスロットと、<see cref="BindLateInputSource(int, string, IInputSource)"/>
         /// による後付け接続のどちらも同じスロット同定キー（宣言 id）で判定する。
@@ -964,27 +995,36 @@ namespace Hidano.FacialControl.Application.UseCases
         private void CollectActiveExpressionsFromAdditionalSources(List<Expression> buffer)
         {
             buffer.Clear();
-            if (_additionalInputSources == null)
+            if (_additionalInputSources != null)
+            {
+                for (int i = 0; i < _additionalInputSources.Count; i++)
+                {
+                    if (_additionalInputSources[i].source is ExpressionTriggerInputSourceBase trigger)
+                    {
+                        AddActiveExpressions(trigger, buffer);
+                    }
+                }
+            }
+
+            for (int i = 0; i < _suppressionStateSources.Count; i++)
+            {
+                AddActiveExpressions(_suppressionStateSources[i], buffer);
+            }
+        }
+
+        private void AddActiveExpressions(ExpressionTriggerInputSourceBase trigger, List<Expression> buffer)
+        {
+            var ids = trigger.ActiveExpressionIds;
+            if (ids == null)
             {
                 return;
             }
-            for (int i = 0; i < _additionalInputSources.Count; i++)
+            for (int j = 0; j < ids.Count; j++)
             {
-                if (_additionalInputSources[i].source is ExpressionTriggerInputSourceBase trigger)
+                var expr = _profile.FindExpressionById(ids[j]);
+                if (expr.HasValue)
                 {
-                    var ids = trigger.ActiveExpressionIds;
-                    if (ids == null)
-                    {
-                        continue;
-                    }
-                    for (int j = 0; j < ids.Count; j++)
-                    {
-                        var expr = _profile.FindExpressionById(ids[j]);
-                        if (expr.HasValue)
-                        {
-                            buffer.Add(expr.Value);
-                        }
-                    }
+                    buffer.Add(expr.Value);
                 }
             }
         }

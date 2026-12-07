@@ -414,6 +414,9 @@ namespace Hidano.FacialControl.Timeline.Editor
 
                 _layerUseCase.BindLateInputSource(layer.LayerIndex, valueId.Value, valueSink);
                 _layerUseCase.BindLateInputSource(layer.LayerIndex, stateId.Value, stateSink);
+                // Play（FacialController.TryRegisterLayerStateSource）と同じく、積まれている表情の OverrideMask で
+                // 他レイヤーを抑制する（HID-297）。
+                _layerUseCase.RegisterSuppressionStateSource(stateSink);
 
                 TimelineStateEvent[] events = CollectLayerEvents(_bake, layer.LayerName);
                 var reconstructor = new TimelineEventStateReconstructor();
