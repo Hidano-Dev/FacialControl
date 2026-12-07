@@ -226,6 +226,228 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             }
         }
 
+        // ================================================================
+        // 表情を置くレイヤー = 録画時に表情が出たレイヤー（HID-296）
+        // ================================================================
+
+        [Test]
+        public void CreateTimelineAsset_ExpressionLayerDeclaresSource_ExportsToExpressionLayer()
+        {
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    new RecordedEvent(0.10d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "pad:a"),
+                    new RecordedEvent(0.40d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "pad:a"),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
+                    sequence, CreateTwoLayerProfile(new[] { "pad:a" }, new[] { "pad:a" }));
+
+                Assert.That(FindTrack<FacialExpressionTrack>(timeline, "emotion"), Is.Null, "宣言している別レイヤーへは複製しない");
+                TimelineClip[] clips = ToArray(FindTrack<FacialExpressionTrack>(timeline, "face").GetClips());
+                Assert.That(clips, Has.Length.EqualTo(1));
+                AssertClip(clips[0], "wink", 0.10d, 0.40d);
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        [Test]
+        public void CreateTimelineAsset_ExpressionLayerDoesNotDeclareSource_ExportsToDeclaringLayerWithWarning()
+        {
+            // 録画時は Expression.Layer（face）に子スタックが無く、入力源を宣言している emotion の子スタックへ積まれる（HID-418）。
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    new RecordedEvent(0.10d, RecordedEventKind.TriggerOn, expressionId: "smile", sourceId: "pad:a"),
+                    new RecordedEvent(0.20d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "pad:a"),
+                    new RecordedEvent(0.40d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "pad:a"),
+                    new RecordedEvent(0.50d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "pad:a"),
+                    new RecordedEvent(0.60d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "pad:a"),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\] Expression 'wink' is exported to the layers that declare input source 'pad:a' \(emotion\)"));
+
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
+                    sequence, CreateTwoLayerProfile(new[] { "pad:a" }, Array.Empty<string>()));
+
+                LogAssert.NoUnexpectedReceived();
+                Assert.That(FindTrack<FacialExpressionTrack>(timeline, "face"), Is.Null);
+                var emotion = FindTrack<FacialExpressionTrack>(timeline, "emotion");
+                var ids = new List<string>();
+                CollectExpressionIds(emotion, ids);
+                Assert.That(ids, Is.EquivalentTo(new[] { "smile", "wink", "wink" }), "wink も emotion のスタックで smile と切り替わる");
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        [Test]
+        public void CreateTimelineAsset_ExpressionMissingButSourceDeclaredOnTwoLayers_ExportsToEachDeclaringLayer()
+        {
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    new RecordedEvent(0.10d, RecordedEventKind.TriggerOn, expressionId: "ghost", sourceId: "pad:a"),
+                    new RecordedEvent(0.30d, RecordedEventKind.TriggerOff, expressionId: "ghost", sourceId: "pad:a"),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new System.Text.RegularExpressions.Regex(@"Expression 'ghost' is exported to the layers that declare input source 'pad:a' \(emotion, face\) because it is missing from the profile"));
+
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
+                    sequence, CreateTwoLayerProfile(new[] { "pad:a" }, new[] { "pad:a" }));
+
+                LogAssert.NoUnexpectedReceived();
+                AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "emotion").GetClips())[0], "ghost", 0.10d, 0.30d);
+                AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "face").GetClips())[0], "ghost", 0.10d, 0.30d);
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        [Test]
+        public void CreateTimelineAsset_SourceDeclaredNowhere_KeepsExpressionLayer()
+        {
+            // 記録の入力源 id を宣言しているレイヤーが無いときは録画時の振り分けが分からないので、従来どおり Expression.Layer。
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    new RecordedEvent(0.10d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "other:x"),
+                    new RecordedEvent(0.30d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "other:x"),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
+                    sequence, CreateTwoLayerProfile(new[] { "pad:a" }, Array.Empty<string>()));
+
+                LogAssert.NoUnexpectedReceived();
+                Assert.That(FindTrack<FacialExpressionTrack>(timeline, "emotion"), Is.Null);
+                AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "face").GetClips())[0], "wink", 0.10d, 0.30d);
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        [Test]
+        public void CreateTimelineAsset_SameExpressionFromTwoSourcesOnDifferentLayers_PairsOffWithSameSource()
+        {
+            // key:b は emotion だけ、pad:a は face だけが宣言する。key:b の wink は emotion、pad:a の wink は face に出る。
+            // 押した期間が重なっても、Off は同じ入力源の On と組にする（録画時は入力源ごとに別のスタック）。
+            var sequence = new FakeRecordedEventSequence(
+                1.0d,
+                new[]
+                {
+                    new RecordedEvent(0.10d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "key:b"),
+                    new RecordedEvent(0.20d, RecordedEventKind.TriggerOn, expressionId: "wink", sourceId: "pad:a"),
+                    new RecordedEvent(0.30d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "key:b"),
+                    new RecordedEvent(0.50d, RecordedEventKind.TriggerOff, expressionId: "wink", sourceId: "pad:a"),
+                });
+
+            TimelineAsset timeline = null;
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new System.Text.RegularExpressions.Regex(@"Expression 'wink' is exported to the layers that declare input source 'key:b' \(emotion\)"));
+
+                timeline = Editor.RecToTimelineExporter.CreateTimelineAsset(
+                    sequence, CreateTwoLayerProfile(new[] { "key:b" }, new[] { "pad:a" }));
+
+                LogAssert.NoUnexpectedReceived();
+                AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "emotion").GetClips())[0], "wink", 0.10d, 0.30d);
+                AssertClip(ToArray(FindTrack<FacialExpressionTrack>(timeline, "face").GetClips())[0], "wink", 0.20d, 0.50d);
+            }
+            finally
+            {
+                if (timeline != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(timeline);
+                }
+            }
+        }
+
+        /// <summary>emotion（smile）と face（wink）の 2 レイヤー。各レイヤーの inputSources に宣言する id を渡す。</summary>
+        private static FacialProfile CreateTwoLayerProfile(string[] emotionSources, string[] faceSources)
+        {
+            return new FacialProfile(
+                "1.0.0",
+                layers: new[]
+                {
+                    new LayerDefinition("emotion", 0, ExclusionMode.LastWins),
+                    new LayerDefinition("face", 1, ExclusionMode.LastWins),
+                },
+                expressions: new[]
+                {
+                    new Expression("smile", "Smile", "emotion"),
+                    new Expression("wink", "Wink", "face"),
+                },
+                layerInputSources: new[] { ToDeclarations(emotionSources), ToDeclarations(faceSources) });
+        }
+
+        private static InputSourceDeclaration[] ToDeclarations(string[] ids)
+        {
+            var declarations = new InputSourceDeclaration[ids.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                declarations[i] = new InputSourceDeclaration(ids[i], null);
+            }
+
+            return declarations;
+        }
+
+        private static void CollectExpressionIds(TrackAsset track, List<string> ids)
+        {
+            foreach (TimelineClip clip in track.GetClips())
+            {
+                ids.Add(((FacialExpressionClip)clip.asset).ExpressionId);
+            }
+
+            foreach (TrackAsset child in track.GetChildTracks())
+            {
+                CollectExpressionIds(child, ids);
+            }
+        }
+
         /// <summary>
         /// 録画開始時に smile → angry のスタック（angry が上）と lt = 0.4 があり、angry を 0.3 s、smile を 0.8 s で離し、
         /// 1.2 s に smile を押し直す記録。

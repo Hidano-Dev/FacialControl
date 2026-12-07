@@ -31,6 +31,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-3",
             // HID-299: emotion の子スタックだけを比べる（overlay の出力は Medium で比べる）。
             "shared-trigger-two-layers",
+            // HID-296: 宣言していない face の表情は emotion のスタックで切り替わる（Export も emotion のトラック）。
+            "expr-layer-undeclared",
             // HID-293: Blend のレイヤーで最大スタック深度を超えて押す。
             "blend-stack-overflow",
         };
@@ -59,6 +61,9 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "shared-trigger-two-layers",
             // HID-295: 表情のレイヤーは、アクティブな表情の BlendShape にだけ寄与する（下位レイヤーを 0 で上書きしない）。
             "lower-layer-through",
+            // HID-296: 表情を出すレイヤー（録画時）と Export の振り分けが一致する。
+            "expr-layer-declared",
+            "expr-layer-undeclared",
             // HID-293: Blend のレイヤーで最大スタック深度を超えて押しても、排他モードと深度が録画時と同じ。
             "blend-stack-overflow",
         };
@@ -85,6 +90,9 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             SharedTriggerTwoLayers,
             // HID-295
             LowerLayerThrough,
+            // HID-296
+            ExpressionLayerDeclared,
+            ExpressionLayerUndeclared,
             // HID-293
             BlendStackOverflow,
         };
@@ -411,6 +419,62 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         private static string BlendOverflowExpressionId(int index)
         {
             return "blend-" + (index + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>HID-296: face レイヤーの表情（<see cref="WinkExpressionId"/>。Surprise を 0.6）。</summary>
+        private const string WinkExpressionId = "wink";
+
+        private static readonly RecEquivalenceSpec.ExpressionSpec[] WinkExpressions =
+        {
+            new RecEquivalenceSpec.ExpressionSpec(
+                WinkExpressionId, RecEquivalenceSpec.FaceLayer, "Surprise", 0.6f, 0.15f, TransitionCurveType.EaseOut),
+        };
+
+        /// <summary>
+        /// HID-296: trigger 入力源を emotion と face が宣言し、Expression.Layer が face の表情を押す。録画時は face の子スタックに積まれ、
+        /// Export も face のトラックへ置く。
+        /// </summary>
+        /// <remarks>2 レイヤーの表情を同時に出す区間は作らない（HID-295 の差に左右されないため。<see cref="SharedTriggerTwoLayers"/> と同じ）。</remarks>
+        private static RecEquivalenceScenario ExpressionLayerDeclared()
+        {
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer, RecEquivalenceSpec.FaceLayer },
+                ExclusionMode.LastWins,
+                WinkExpressions);
+            return new RecEquivalenceScenarioBuilder("expr-layer-declared", 0, 2.0d)
+                .WithProfile(profile)
+                .TriggerOn(T(0.20), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOff(T(0.60), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(0.95), WinkExpressionId)
+                .TriggerOff(T(1.03), WinkExpressionId)
+                .TriggerOn(T(1.07), WinkExpressionId)
+                .TriggerOff(T(1.40), WinkExpressionId)
+                .TriggerOn(T(1.65), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOff(T(1.85), RecEquivalenceSpec.AngryExpressionId)
+                .Build();
+        }
+
+        /// <summary>
+        /// HID-296: trigger 入力源を emotion だけが宣言し、Expression.Layer が face の表情を押す。録画時は宣言している emotion の
+        /// 子スタックに積まれ（HID-418 の決定。警告付き）、emotion の表情と LastWins で切り替わる。Export も emotion のトラックへ置く。
+        /// </summary>
+        private static RecEquivalenceScenario ExpressionLayerUndeclared()
+        {
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer },
+                ExclusionMode.LastWins,
+                WinkExpressions);
+            return new RecEquivalenceScenarioBuilder("expr-layer-undeclared", 0, 2.0d)
+                .WithProfile(profile)
+                .TriggerOn(T(0.20), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(0.55), WinkExpressionId)
+                .TriggerOff(T(0.90), WinkExpressionId)
+                .TriggerOn(T(1.10), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOn(T(1.20), WinkExpressionId)
+                .TriggerOff(T(1.30), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOff(T(1.45), WinkExpressionId)
+                .TriggerOff(T(1.60), RecEquivalenceSpec.SmileExpressionId)
+                .Build();
         }
 
         /// <summary>
