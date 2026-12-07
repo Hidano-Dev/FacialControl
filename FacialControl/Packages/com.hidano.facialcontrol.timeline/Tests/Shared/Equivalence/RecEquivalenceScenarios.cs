@@ -68,6 +68,33 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "blend-stack-overflow",
         };
 
+        /// <summary>
+        /// 録画中のライブ出力 ⇔ REC 再生 ⇔ Timeline 再生（HID-549）の必須テストで回すシナリオ。シナリオの入力を実際の入力源へ流して録画する。
+        /// </summary>
+        public static readonly HashSet<string> EnabledInLive = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "analog-ramp",
+            "gaze-dense",
+            "gaze-sparse",
+            "baseline-hold",
+            "expr-switch-basic",
+            "expr-interrupt",
+            "expr-hold-fallback",
+            "expr-zero-duration",
+            "layer-weight",
+            "baseline-trigger",
+            "value-provider",
+            "random-mix-1",
+            "random-mix-2",
+            "random-mix-3",
+            "override-mask",
+            "shared-trigger-two-layers",
+            "lower-layer-through",
+            "expr-layer-declared",
+            "expr-layer-undeclared",
+            "blend-stack-overflow",
+        };
+
         private static readonly Func<RecEquivalenceScenario>[] Factories =
         {
             ExpressionSwitchBasic,
