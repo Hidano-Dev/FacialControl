@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Models;
 
 namespace Hidano.FacialControl.Timeline.Tests.Shared
 {
@@ -28,6 +29,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-1",
             "random-mix-2",
             "random-mix-3",
+            // HID-299: emotion の子スタックだけを比べる（overlay の出力は Medium で比べる）。
+            "shared-trigger-two-layers",
         };
 
         /// <summary>Medium（REC 再生 ⇔ Timeline 再生の全経路）の必須テストで回すシナリオ。</summary>
@@ -50,6 +53,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-3",
             // HID-297: Timeline が再生する表情の OverrideMask で他レイヤー（Analog 消費者・値提供型）を抑制する。
             "override-mask",
+            // HID-299: 同じ trigger 入力源を 2 レイヤーが宣言しても、録画時の遷移は 1 倍速（Timeline と一致する）。
+            "shared-trigger-two-layers",
         };
 
         private static readonly Func<RecEquivalenceScenario>[] Factories =
@@ -70,6 +75,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             () => RandomMix(3),
             // HID-297
             OverrideMaskSuppression,
+            // HID-299
+            SharedTriggerTwoLayers,
         };
 
         /// <summary>全シナリオを生成する（呼ぶたびに新しいインスタンス）。</summary>
@@ -314,6 +321,35 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 .Analog(T(1.55), 0.3f)
                 .TriggerOff(T(1.70), RecEquivalenceSpec.ShockExpressionId)
                 .TriggerOff(T(1.90), RecEquivalenceSpec.SmileExpressionId)
+                .Build();
+        }
+
+        /// <summary>
+        /// HID-299: trigger 入力源を emotion と overlay の 2 レイヤーが宣言した Profile で、それぞれのレイヤーの表情を遷移の途中で切り替える。
+        /// 録画時に入力源がレイヤーの数だけ Tick されると遷移が N 倍速になり、1 倍速で進む Timeline と一致しなくなる。
+        /// </summary>
+        /// <remarks>
+        /// 2 レイヤーの表情を同時に出す区間は作らない。Timeline の上位レイヤーの値 sink が、表情の無い BlendShape まで 0 で上書きする
+        /// 別の差（HID-295）に左右されないようにするため。
+        /// </remarks>
+        private static RecEquivalenceScenario SharedTriggerTwoLayers()
+        {
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer, RecEquivalenceSpec.OverlayLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<RecEquivalenceSpec.ExpressionSpec>());
+            return new RecEquivalenceScenarioBuilder("shared-trigger-two-layers", 0, 2.0d)
+                .WithProfile(profile)
+                .TriggerOn(T(0.20), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(0.45), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOff(T(0.70), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOff(T(0.90), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(1.25), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOff(T(1.30), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOn(T(1.33), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOff(T(1.60), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOn(T(1.75), RecEquivalenceSpec.SurpriseExpressionId)
+                .TriggerOff(T(1.90), RecEquivalenceSpec.SurpriseExpressionId)
                 .Build();
         }
 

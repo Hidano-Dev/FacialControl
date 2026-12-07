@@ -103,10 +103,18 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         /// <summary>Small 層（シーンを使わない遷移計算）で使う Domain の Profile。PlayMode の Profile SO と同じ内容。</summary>
         public static FacialProfile CreateDomainProfile()
         {
-            var expressions = new Expression[Expressions.Count];
+            return CreateDomainProfile(ProfileVariant.Standard);
+        }
+
+        /// <summary><paramref name="variant"/> の構成で、PlayMode の Profile SO と同じ内容の Domain の Profile を作る。</summary>
+        public static FacialProfile CreateDomainProfile(ProfileVariant variant)
+        {
+            variant = variant ?? ProfileVariant.Standard;
+            IReadOnlyList<ExpressionSpec> specs = variant.AllExpressions;
+            var expressions = new Expression[specs.Count];
             for (int i = 0; i < expressions.Length; i++)
             {
-                ExpressionSpec spec = Expressions[i];
+                ExpressionSpec spec = specs[i];
                 expressions[i] = new Expression(
                     id: spec.Id,
                     name: spec.Id,
@@ -121,7 +129,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 schemaVersion: "1.0.0",
                 layers: new[]
                 {
-                    new LayerDefinition(EmotionLayer, 0, ExclusionMode.LastWins),
+                    new LayerDefinition(EmotionLayer, 0, variant.EmotionExclusionMode),
                     new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
                     new LayerDefinition(FaceLayer, 2, ExclusionMode.LastWins),
                 },
@@ -141,6 +149,96 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             }
 
             return (LayerOverrideMask)mask;
+        }
+
+        /// <summary>
+        /// シナリオごとの Profile の差分（trigger 入力源を宣言するレイヤー・emotion レイヤーの排他モード・追加の Expression）。
+        /// 既定（<see cref="Standard"/>）は trigger を emotion だけが宣言し、emotion は LastWins、Expression は <see cref="Expressions"/> だけ。
+        /// </summary>
+        public sealed class ProfileVariant
+        {
+            public static readonly ProfileVariant Standard = new ProfileVariant(
+                new[] { EmotionLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<ExpressionSpec>());
+
+            public ProfileVariant(
+                IReadOnlyList<string> triggerLayers,
+                ExclusionMode emotionExclusionMode,
+                IReadOnlyList<ExpressionSpec> extraExpressions)
+            {
+                if (triggerLayers == null)
+                {
+                    throw new ArgumentNullException(nameof(triggerLayers));
+                }
+
+                var layers = new List<string>(triggerLayers.Count);
+                for (int i = 0; i < triggerLayers.Count; i++)
+                {
+                    if (!IsKnownLayer(triggerLayers[i]) || layers.Contains(triggerLayers[i]))
+                    {
+                        throw new ArgumentException("unknown or duplicate trigger layer: " + triggerLayers[i], nameof(triggerLayers));
+                    }
+
+                    layers.Add(triggerLayers[i]);
+                }
+
+                var all = new List<ExpressionSpec>(Expressions);
+                var extras = new List<ExpressionSpec>();
+                if (extraExpressions != null)
+                {
+                    for (int i = 0; i < extraExpressions.Count; i++)
+                    {
+                        ExpressionSpec spec = extraExpressions[i];
+                        // メッシュに無い BlendShape は Medium で比べられず、Small と比べる BlendShape の集合もずれる。
+                        if (Array.IndexOf(MeshBlendShapes, spec.BlendShape) < 0
+                            || !IsKnownLayer(spec.Layer)
+                            || all.Exists(existing => string.Equals(existing.Id, spec.Id, StringComparison.Ordinal)))
+                        {
+                            throw new ArgumentException("invalid extra expression: " + spec.Id, nameof(extraExpressions));
+                        }
+
+                        extras.Add(spec);
+                        all.Add(spec);
+                    }
+                }
+
+                TriggerLayers = layers.AsReadOnly();
+                EmotionExclusionMode = emotionExclusionMode;
+                ExtraExpressions = extras.AsReadOnly();
+                AllExpressions = all.AsReadOnly();
+            }
+
+            /// <summary>trigger 入力源（<see cref="TriggerSourceId"/>）を inputSources に宣言するレイヤー。</summary>
+            public IReadOnlyList<string> TriggerLayers { get; }
+
+            public ExclusionMode EmotionExclusionMode { get; }
+
+            /// <summary><see cref="Expressions"/> に足す Expression。</summary>
+            public IReadOnlyList<ExpressionSpec> ExtraExpressions { get; }
+
+            /// <summary><see cref="Expressions"/> と <see cref="ExtraExpressions"/> を合わせた、Profile に載せる全 Expression。</summary>
+            public IReadOnlyList<ExpressionSpec> AllExpressions { get; }
+
+            private static bool IsKnownLayer(string layerName)
+            {
+                return string.Equals(layerName, EmotionLayer, StringComparison.Ordinal)
+                    || string.Equals(layerName, OverlayLayer, StringComparison.Ordinal)
+                    || string.Equals(layerName, FaceLayer, StringComparison.Ordinal);
+            }
+
+            public bool DeclaresTrigger(string layerName)
+            {
+                for (int i = 0; i < TriggerLayers.Count; i++)
+                {
+                    if (string.Equals(TriggerLayers[i], layerName, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
         }
 
         public static string CurvePresetName(TransitionCurveType curve)
