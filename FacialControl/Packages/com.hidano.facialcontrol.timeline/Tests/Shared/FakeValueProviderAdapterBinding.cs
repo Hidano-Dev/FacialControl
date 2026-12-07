@@ -68,6 +68,36 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             _isValid = true;
         }
 
+        /// <summary>
+        /// REC の値提供型レコードと同じ差分形式で状態を変える。<paramref name="maskBytes"/> が空でなければ mask を置き換え
+        /// （LSB-first）、<paramref name="values"/> が空でなければ mask の立った順に値を書く。どちらも空なら有効性だけを変える。
+        /// </summary>
+        public void Apply(bool isValid, ReadOnlySpan<byte> maskBytes, ReadOnlySpan<float> values)
+        {
+            if (maskBytes.Length > 0)
+            {
+                for (int i = 0; i < _mask.Length; i++)
+                {
+                    int byteIndex = i >> 3;
+                    _mask[i] = byteIndex < maskBytes.Length && (maskBytes[byteIndex] & (1 << (i & 7))) != 0;
+                }
+            }
+
+            if (values.Length > 0)
+            {
+                int packed = 0;
+                for (int i = 0; i < _mask.Length && packed < values.Length; i++)
+                {
+                    if (_mask[i])
+                    {
+                        _values[i] = values[packed++];
+                    }
+                }
+            }
+
+            _isValid = isValid;
+        }
+
         public override bool TryWriteValues(Span<float> output)
         {
             if (!_isValid)

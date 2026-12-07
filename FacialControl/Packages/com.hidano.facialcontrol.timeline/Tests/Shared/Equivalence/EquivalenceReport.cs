@@ -21,14 +21,24 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             RecEquivalenceScenario scenario,
             RecEquivalenceFrameStepMode stepMode,
             EquivalenceResult result,
-            IReadOnlyList<string> timelineContext)
+            IReadOnlyList<string> timelineContext,
+            string expectedLabel = "REC",
+            string actualLabel = "Timeline")
         {
             Tier = tier ?? string.Empty;
             Scenario = scenario ?? throw new ArgumentNullException(nameof(scenario));
             StepMode = stepMode;
             Result = result ?? throw new ArgumentNullException(nameof(result));
             TimelineContext = timelineContext ?? Array.Empty<string>();
+            ExpectedLabel = string.IsNullOrEmpty(expectedLabel) ? "REC" : expectedLabel;
+            ActualLabel = string.IsNullOrEmpty(actualLabel) ? "Timeline" : actualLabel;
         }
+
+        /// <summary>期待側の出力の名前（既定 REC。録画中のライブ出力と比べるときは Live）。</summary>
+        public string ExpectedLabel { get; }
+
+        /// <summary>実際側の出力の名前（既定 Timeline。録画中のライブ出力と比べるときは REC か Timeline）。</summary>
+        public string ActualLabel { get; }
 
         /// <summary>Small（遷移計算のみ）/ Medium（全経路）。</summary>
         public string Tier { get; }
@@ -49,7 +59,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public string ToSummary()
         {
             var sb = new StringBuilder();
-            sb.Append("[REC⇔Timeline ").Append(Tier).Append("] scenario=").Append(Scenario.Name)
+            sb.Append('[').Append(ExpectedLabel).Append('⇔').Append(ActualLabel).Append(' ').Append(Tier).Append("] scenario=").Append(Scenario.Name)
                 .Append(" seed=").Append(Scenario.Seed)
                 .Append(" step=").Append(StepMode)
                 .Append(" tags=").Append(string.Join(",", Scenario.Tags))
@@ -70,8 +80,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             sb.Append("最初の不一致: frame ").Append(first.Frame)
                 .Append(" t=").Append(Format(first.TimeSeconds, "0.00000"))
                 .Append(" channel=").Append(first.ChannelName)
-                .Append(" expected(REC)=").Append(first.Expected)
-                .Append(" actual(Timeline)=").Append(first.Actual)
+                .Append(" expected(").Append(ExpectedLabel).Append(")=").Append(first.Expected)
+                .Append(" actual(").Append(ActualLabel).Append(")=").Append(first.Actual)
                 .Append(" diff=").Append(Format(first.Difference, "0.#####"))
                 .Append(" (許容 ").Append(Format(first.Tolerance, "0.#####")).Append(")\n");
             sb.Append("不一致フレーム数: ").Append(Result.MismatchFrameCount).Append(" / ").Append(Result.ComparedFrameCount).Append('\n');
@@ -95,7 +105,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public string ToMarkdown()
         {
             var sb = new StringBuilder();
-            sb.Append("# REC ⇔ Timeline 往復検証: ").Append(Scenario.Name).Append(" / ").Append(StepMode).Append(" (").Append(Tier).Append(")\n\n");
+            sb.Append("# ").Append(ExpectedLabel).Append(" ⇔ ").Append(ActualLabel).Append(" 往復検証: ").Append(Scenario.Name).Append(" / ").Append(StepMode).Append(" (").Append(Tier).Append(")\n\n");
             sb.Append("- 結果: ").Append(Result.IsMatch ? "一致" : "不一致").Append('\n');
             sb.Append("- シード: ").Append(Scenario.Seed).Append('\n');
             sb.Append("- タグ: ").Append(string.Join(", ", Scenario.Tags)).Append('\n');
@@ -110,7 +120,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             {
                 EquivalenceMismatch first = Result.FirstMismatch.Value;
                 sb.Append("\n## 最初の不一致\n\n");
-                sb.Append("| frame | t (s) | channel | 期待 (REC 再生) | 実際 (Timeline) | 差 | 許容 |\n");
+                sb.Append("| frame | t (s) | channel | 期待 (").Append(ExpectedLabel).Append(") | 実際 (").Append(ActualLabel).Append(") | 差 | 許容 |\n");
                 sb.Append("|---|---|---|---|---|---|---|\n");
                 sb.Append("| ").Append(first.Frame)
                     .Append(" | ").Append(Format(first.TimeSeconds, "0.00000"))

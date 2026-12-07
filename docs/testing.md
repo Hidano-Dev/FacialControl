@@ -115,13 +115,16 @@ REC（`.fcrec`）を Timeline に書き出して再生したとき、収録時�
 | 層 | テスト | サイズ | 内容 |
 |---|---|---|---|
 | 全経路 | `RecTimelineEquivalenceTests` | Medium（PlayMode） | REC 再生のキャラクターと Timeline 再生のキャラクターを同じ Profile・メッシュ・目ボーンで作り、毎フレームの出力を比べる |
+| 録画中のライブ出力 | `RecLiveEquivalenceTests` | Medium（PlayMode） | シナリオの入力を実際の入力源（Fake binding が registry に登録した trigger / Analog / 目線 / 値提供型と、レイヤー weight）へ流して録画し、録画中の出力を正解にして、そのテイクの REC 再生と Export した Timeline の再生を比べる（HID-549） |
 | 遷移計算 | `ExpressionTransitionEquivalenceTests` | Small（EditMode） | シーンを使わず、REC 再生と同じ順序で回した trigger 入力源と、Export → Bake したカーブを比べる（全経路の近似。食い違ったら Medium が正しい） |
 | 仕組み自体 | `EquivalenceHarnessSelfTests`（Small）、`RecTimelineEquivalenceTests.Harness_*`（Medium） | | 1 フレームずらした入力を不一致と判定できること、REC 再生・Timeline 再生が決定的であること |
 | 現状調査 | `RecTimelineEquivalenceSurveyTests`（PlayMode）、`ExpressionTransitionEquivalenceSurveyTests`（EditMode） | Large | 全シナリオを回して差分レポートと一覧（`survey-medium.md` / `survey-small.md`）を書く。不一致では失敗しない |
 
 **シナリオ**は `RecEquivalenceScenarios` に並べる。`RecEquivalenceScenarioBuilder` で表情の on/off・目線・Analog・値提供型・レイヤー weight・録画開始時の表情を時刻付きで積み、時刻は `OffGrid` で 1/60・1/120 秒の格子から外す（どのフレームでイベントが効くかが浮動小数点の誤差で揺れないように）。乱数を使うものはシードを固定する。キャラクターの構成（BlendShape・Expression・遷移時間・入力源 id）は `RecEquivalenceSpec` にあり、Small と Medium が同じ定義を使う。
 
-**必須にするシナリオ**は `RecEquivalenceScenarios.EnabledInSmall` / `EnabledInMedium` に名前を載せる。載せたシナリオだけを Small / Medium のジョブが回し、1 件でも食い違えば失敗する。既知の差を直す Issue は、自分の差に当たるシナリオ（タグで探す）をここに足して一致させるところまでを完了条件にする。
+**録画中のライブ出力との比較**（`RecLiveEquivalenceTests`）は、シナリオの `.fcrec` を書かず、シナリオを入力の台本として `RecEquivalenceLiveInputDriver` が入力源へ流し、`RecCharacterBinding` で実際に録画する。記録クロックは REC 再生の経過時間と同じ足し方（フレームの dt の和）で進め、フレームの時刻より 0.4 ms 手前の値を返す（Timeline の Clip の境界をフレームの時刻ちょうどに乗せないため）。録画の前に基準の入力を流して 60 フレーム待ち、遷移の途中から録画を始めない。差分レポートの Tier は `Live-REC` / `Live-Timeline`。
+
+**必須にするシナリオ**は `RecEquivalenceScenarios.EnabledInSmall` / `EnabledInMedium` / `EnabledInLive` に名前を載せる。載せたシナリオだけを Small / Medium のジョブが回し、1 件でも食い違えば失敗する。既知の差を直す Issue は、自分の差に当たるシナリオ（タグで探す）をここに足して一致させるところまでを完了条件にする。
 
 **レポートの読み方**: 不一致のテストは、失敗メッセージの先頭に次の要約を出す（CI のジョブログの「失敗の内容(先頭):」に出る）。
 
