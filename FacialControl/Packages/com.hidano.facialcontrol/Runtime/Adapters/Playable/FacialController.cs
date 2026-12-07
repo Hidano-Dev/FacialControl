@@ -1234,9 +1234,19 @@ namespace Hidano.FacialControl.Adapters.Playable
             {
                 _layer2Provider?.RemoveSource(layerName, previous);
             }
+            else
+            {
+                previous = null;
+            }
             _lateLayerStateSources[key] = source;
+            if (previous != null && !_lateLayerStateSources.ContainsValue(previous))
+            {
+                _layerUseCase.UnregisterSuppressionStateSource(previous);
+            }
 
             _layer2Provider?.AddSource(layerName, source);
+            // 積まれている表情の OverrideMask で他レイヤーを抑制する（HID-297。宣言経路のトリガー型入力源と同じ規則）。
+            _layerUseCase.RegisterSuppressionStateSource(source);
             UpdateObservedTriggerSource(sourceId, source);
             return true;
         }
@@ -1260,6 +1270,10 @@ namespace Hidano.FacialControl.Adapters.Playable
 
             _lateLayerStateSources.Remove(key);
             _layer2Provider?.RemoveSource(layerName, source);
+            if (!_lateLayerStateSources.ContainsValue(source))
+            {
+                _layerUseCase.UnregisterSuppressionStateSource(source);
+            }
             UpdateObservedTriggerSource(sourceId, null);
             return true;
         }

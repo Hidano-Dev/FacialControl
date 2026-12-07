@@ -450,6 +450,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                     _profile);
 
                 _layerUseCase.BindLateInputSource(layer.LayerIndex, valueId.Value, valueSink);
+                // レイヤーに接続した state sink のスタックの表情は、OverrideMask で他レイヤーを抑制する（HID-297。
+                // Play は FacialController.TryRegisterLayerStateSource が状態入力源として登録して同じ結果になる）。
                 _layerUseCase.BindLateInputSource(layer.LayerIndex, stateId.Value, stateSink);
 
                 TimelineStateEvent[] events = CollectLayerEvents(_bake, layer.LayerName);

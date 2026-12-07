@@ -51,6 +51,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-1",
             "random-mix-2",
             "random-mix-3",
+            // HID-297: Timeline が再生する表情の OverrideMask で他レイヤー（Analog 消費者・値提供型）を抑制する。
+            "override-mask",
             // HID-299: 同じ trigger 入力源を 2 レイヤーが宣言しても、録画時の遷移は 1 倍速（Timeline と一致する）。
             "shared-trigger-two-layers",
         };
@@ -71,6 +73,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             () => RandomMix(1),
             () => RandomMix(2),
             () => RandomMix(3),
+            // HID-297
+            OverrideMaskSuppression,
             // HID-299
             SharedTriggerTwoLayers,
         };
@@ -294,6 +298,29 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 .BaselineTrigger(RecEquivalenceSpec.AngryExpressionId, RecEquivalenceSpec.SmileExpressionId)
                 .BaselineGaze(0.6f, -0.4f)
                 .Gaze(T(0.70), -0.3f, 0.5f)
+                .Build();
+        }
+
+        /// <summary>
+        /// OverrideMask で overlay / face を抑制する表情（shock）の on / off（HID-297）。overlay は Analog 消費者（Squint）、
+        /// face は値提供型（Blink / JawOpen）が下で値を出し続け、shock がスタックにある間だけ消える。
+        /// LastWins で smile を置き換える / smile へ戻る切り替えと、抑制中の値提供型の値の更新を含む。
+        /// </summary>
+        private static RecEquivalenceScenario OverrideMaskSuppression()
+        {
+            // メッシュの index 5 / 6（Blink / JawOpen）。values は mask の立った順。
+            const byte blinkJaw = 0b0110_0000;
+            return new RecEquivalenceScenarioBuilder("override-mask", 0, 2.4d)
+                .ValueProviderBaseline(true, new[] { blinkJaw }, new[] { 0.4f, 0.7f })
+                .Analog(T(0.05), 0.7f)
+                .TriggerOn(T(0.10), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(0.50), RecEquivalenceSpec.ShockExpressionId)
+                .ValueProvider(T(0.80), true, null, new[] { 0.2f, 0.9f })
+                .TriggerOff(T(1.10), RecEquivalenceSpec.ShockExpressionId)
+                .TriggerOn(T(1.40), RecEquivalenceSpec.ShockExpressionId)
+                .Analog(T(1.55), 0.3f)
+                .TriggerOff(T(1.70), RecEquivalenceSpec.ShockExpressionId)
+                .TriggerOff(T(1.90), RecEquivalenceSpec.SmileExpressionId)
                 .Build();
         }
 
