@@ -526,6 +526,35 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
+        public void UpdateWeights_LateBoundTriggerActiveExpressionHasOverrideMask_SuppressesTargetLayer()
+        {
+            var (luc, euc, trigger, ov) = BuildStateSourceOverrideScenario();
+            euc.Activate(ov);
+            // 構築後に後付けで接続したトリガー型入力源も、宣言経路と同じく抑制の計算に入る。
+            luc.BindLateInputSource(0, trigger);
+            trigger.TriggerOn("smile");
+
+            luc.UpdateWeights(1f);
+
+            Assert.AreEqual(0f, luc.GetBlendedOutput()[1], 1e-5f, "後付けのトリガー型入力源の表情でも overlay が抑制される");
+        }
+
+        [Test]
+        public void UpdateWeights_LateBoundTriggerUnbound_StopsSuppressing()
+        {
+            var (luc, euc, trigger, ov) = BuildStateSourceOverrideScenario();
+            euc.Activate(ov);
+            luc.BindLateInputSource(0, trigger);
+            trigger.TriggerOn("smile");
+            luc.UpdateWeights(1f);
+
+            luc.UnbindLateInputSource(0, trigger.Id);
+            luc.UpdateWeights(1f);
+
+            Assert.AreEqual(1f, luc.GetBlendedOutput()[1], 1e-5f, "接続を外せば抑制も外れる");
+        }
+
+        [Test]
         public void RegisterSuppressionStateSource_SameSourceTwice_UnregisterOnceRemovesIt()
         {
             var (luc, euc, stateSource, ov) = BuildStateSourceOverrideScenario();

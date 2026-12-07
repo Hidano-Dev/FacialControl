@@ -175,8 +175,10 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 Value = value;
                 TransitionDuration = transitionDuration;
                 Curve = curve;
-                OverrideLayers = overrideLayers ?? Array.Empty<string>();
+                _overrideLayers = overrideLayers;
             }
+
+            private readonly string[] _overrideLayers;
 
             public string Id { get; }
 
@@ -192,7 +194,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             public TransitionCurveType Curve { get; }
 
             /// <summary>OverrideMask で抑制するレイヤー名（無ければ空）。</summary>
-            public string[] OverrideLayers { get; }
+            public string[] OverrideLayers => _overrideLayers ?? Array.Empty<string>();
         }
     }
 }

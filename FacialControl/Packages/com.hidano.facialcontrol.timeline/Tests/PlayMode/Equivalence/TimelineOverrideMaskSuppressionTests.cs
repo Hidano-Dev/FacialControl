@@ -69,7 +69,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// （往復検証の一致が、抑制の無い出力どうしの一致にならないこと）。
         /// </summary>
         [UnityTest]
-        public IEnumerator RecPlayback_ShockOnStack_SuppressesOverlayAndFaceLayers()
+        public IEnumerator CaptureRecPlayback_ShockOnStack_SuppressesOverlayAndFaceLayers()
         {
             _fixture = RecTimelineEquivalenceFixture.Create(RecEquivalenceScenarios.Get(Scenario));
             var trace = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
@@ -91,7 +91,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
         /// <summary>Edit プレビュー（Compositor）でも、shock の Clip の間は overlay と face が抑制され、Clip の外では戻る。</summary>
         [UnityTest]
-        public IEnumerator EditPreview_ShockClipActive_SuppressesOverlayAndFaceLayers()
+        public IEnumerator Evaluate_ShockClipActive_SuppressesOverlayAndFaceLayers()
         {
             _fixture = RecTimelineEquivalenceFixture.Create(RecEquivalenceScenarios.Get(Scenario));
             _character = EquivalenceCharacter.Create(_fixture.ProfileAsset, _fixture.Timeline, withRecBinding: false, withTimelineReceiver: false);

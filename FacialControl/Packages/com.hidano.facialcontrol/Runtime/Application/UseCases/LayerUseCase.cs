@@ -185,7 +185,7 @@ namespace Hidano.FacialControl.Application.UseCases
             {
                 Array.Clear(_layerSuppressed, 0, _layerSuppressed.Length);
                 // 抑制は実機の active 表情（系2 = ExpressionTriggerInputSource 群）から計算する。
-                // 系1(GetActiveExpressions)は InputSystem 経路で空のため、additionalSources の系2 を集約する。
+                // 系1(GetActiveExpressions)は InputSystem 経路で空のため、レイヤーに接続された系2 と状態入力源を集約する。
                 CollectActiveExpressionsFromAdditionalSources(_layer2ActiveBuffer);
                 for (int e = 0; e < _layer2ActiveBuffer.Count; e++)
                 {
@@ -783,6 +783,7 @@ namespace Hidano.FacialControl.Application.UseCases
 
             ReleaseLayerSlotSources();
             DisposePipeline();
+            _suppressionStateSources.Clear();
             _disposed = true;
             GC.SuppressFinalize(this);
         }
@@ -987,7 +988,8 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
-        /// 追加入力源（系2 = <see cref="ExpressionTriggerInputSourceBase"/> 群）の
+        /// レイヤーに接続された系2（<see cref="ExpressionTriggerInputSourceBase"/>。構築時の宣言経路と後付け）と、
+        /// <see cref="RegisterSuppressionStateSource"/> で登録した状態入力源の
         /// <see cref="ExpressionTriggerInputSourceBase.ActiveExpressionIds"/> を走査し、
         /// 実機で active な表情を <paramref name="buffer"/> に集約する（layerOverrideMask 抑制計算用）。
         /// 同一 id が複数 sink に積まれていても OverrideMask 適用は冪等なので重複は許容する。
@@ -995,13 +997,19 @@ namespace Hidano.FacialControl.Application.UseCases
         private void CollectActiveExpressionsFromAdditionalSources(List<Expression> buffer)
         {
             buffer.Clear();
-            if (_additionalInputSources != null)
+            // レイヤーに接続されたトリガー型入力源（構築時の宣言経路と BindLateInputSource の後付けの両方）。
+            // スロットに入っているのはレイヤー別の子スタック（HID-418）で、全レイヤー分を合わせると親のスタックと同じ集合になる。
+            if (_registry != null)
             {
-                for (int i = 0; i < _additionalInputSources.Count; i++)
+                for (int l = 0; l < _registry.LayerCount; l++)
                 {
-                    if (_additionalInputSources[i].source is ExpressionTriggerInputSourceBase trigger)
+                    int sourceCount = _registry.GetSourceCountForLayer(l);
+                    for (int s = 0; s < sourceCount; s++)
                     {
-                        AddActiveExpressions(trigger, buffer);
+                        if (_registry.GetSource(l, s) is ExpressionTriggerInputSourceBase trigger)
+                        {
+                            AddActiveExpressions(trigger, buffer);
+                        }
                     }
                 }
             }
