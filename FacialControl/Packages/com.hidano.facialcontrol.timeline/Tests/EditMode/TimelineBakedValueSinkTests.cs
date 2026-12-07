@@ -1,3 +1,4 @@
+using System.Collections;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Timeline.Adapters.InputSources;
@@ -49,6 +50,41 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
             Assert.That(wrote, Is.False);
             Assert.That(output, Is.EqualTo(new[] { 1f, 2f, 3f, 4f }));
+        }
+
+        [Test]
+        public void SetValues_WithContributeMask_ContributesOnlyMaskedBlendShapes()
+        {
+            var sink = CreateSink();
+
+            // mask は値バッファの並び（Smile, Blink）。Blink だけ寄与させる（HID-295）。
+            Assert.That(sink.SetValues(new[] { 0f, 0.5f }, new BitArray(new[] { false, true })), Is.True);
+
+            Assert.That(sink.ContributeMask[0], Is.False, "Smile は寄与しない（下位レイヤーを 0 で上書きしない）");
+            Assert.That(sink.ContributeMask[2], Is.True, "Blink");
+            Assert.That(sink.ContributeMask[1], Is.False);
+            Assert.That(sink.ContributeMask[3], Is.False);
+        }
+
+        [Test]
+        public void SetValues_WithoutMaskAfterMaskedWrite_RestoresFullBakedMask()
+        {
+            var sink = CreateSink();
+            sink.SetValues(new[] { 0f, 0.5f }, new BitArray(new[] { false, true }));
+
+            sink.SetValues(new[] { 0.25f, 0.75f });
+
+            Assert.That(sink.ContributeMask[0], Is.True);
+            Assert.That(sink.ContributeMask[2], Is.True);
+        }
+
+        [Test]
+        public void SetValues_MaskLengthMismatch_ReturnsFalse()
+        {
+            var sink = CreateSink();
+
+            Assert.That(sink.SetValues(new[] { 0f, 0.5f }, new BitArray(3)), Is.False);
+            Assert.That(sink.IsValid, Is.False);
         }
 
         [Test]

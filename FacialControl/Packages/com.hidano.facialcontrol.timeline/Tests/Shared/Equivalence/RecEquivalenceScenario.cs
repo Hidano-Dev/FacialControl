@@ -15,6 +15,9 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public const string ValueProvider = "value-provider";
         public const string LayerWeight = "layer-weight";
         public const string Baseline = "baseline";
+
+        /// <summary>表情のレイヤーが下位レイヤーの BlendShape をどこまで上書きするか（寄与 mask。HID-295）。</summary>
+        public const string ContributeMask = "contribute-mask";
     }
 
     /// <summary>REC の記録 1 本分のシナリオ（合成した <see cref="RecTimeline"/> と、レポート用のイベント一覧）。</summary>
@@ -26,7 +29,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             IReadOnlyList<string> tags,
             double durationSeconds,
             RecTimeline timeline,
-            IReadOnlyList<RecEquivalenceEventInfo> events)
+            IReadOnlyList<RecEquivalenceEventInfo> events,
+            int emotionLayerPriority = 0)
         {
             Name = name;
             Seed = seed;
@@ -34,7 +38,14 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             DurationSeconds = durationSeconds;
             Timeline = timeline;
             Events = events;
+            EmotionLayerPriority = emotionLayerPriority;
         }
+
+        /// <summary>
+        /// emotion レイヤーの優先度（既定 0 = 最下位）。overlay（1）/ face（2）より大きくすると、emotion が他のレイヤーの上に来る
+        /// （表情の無い区間・表情に含まれない BlendShape で、下位レイヤーの値が見えるかを確かめるため。HID-295）。
+        /// </summary>
+        public int EmotionLayerPriority { get; }
 
         public string Name { get; }
 
@@ -105,6 +116,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         private readonly List<LayerWeightEntry> _baselineLayerWeights = new List<LayerWeightEntry>();
         private readonly List<RecEquivalenceEventInfo> _baselineInfos = new List<RecEquivalenceEventInfo>();
         private bool _hasAnalogExpressionBaseline;
+        private int _emotionLayerPriority;
 
         public RecEquivalenceScenarioBuilder(string name, int seed, double durationSeconds)
         {
@@ -125,6 +137,14 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 _tags.Add(tag);
             }
 
+            return this;
+        }
+
+        /// <summary>emotion レイヤーの優先度を変える（<see cref="RecEquivalenceScenario.EmotionLayerPriority"/>）。</summary>
+        public RecEquivalenceScenarioBuilder EmotionLayerPriority(int priority)
+        {
+            Tag(RecEquivalenceTags.ContributeMask);
+            _emotionLayerPriority = priority;
             return this;
         }
 
@@ -309,7 +329,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 _durationSeconds,
                 axes,
                 masks);
-            return new RecEquivalenceScenario(_name, _seed, _tags.ToArray(), _durationSeconds, timeline, infos);
+            return new RecEquivalenceScenario(_name, _seed, _tags.ToArray(), _durationSeconds, timeline, infos, _emotionLayerPriority);
         }
 
         /// <summary>

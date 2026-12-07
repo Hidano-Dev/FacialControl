@@ -769,7 +769,8 @@ namespace Hidano.FacialControl.Timeline.Adapters
                 return;
             }
 
-            sink.SetValues(playback.Scratch);
+            // 録画時の trigger 入力源と同じく、アクティブな表情の BlendShape にだけ寄与させる（下位レイヤーを 0 で上書きしない。HID-295）。
+            sink.SetValues(playback.Scratch, player.ContributeMask);
         }
 
         private static ExclusionMode ResolveExclusionMode(FacialProfile profile, string layerName)

@@ -92,7 +92,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             var profileAsset = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
             profileAsset.name = "RecEquivalenceProfile_" + guid;
-            ConfigureProfile(profileAsset);
+            ConfigureProfile(profileAsset, scenario.EmotionLayerPriority);
             AssetDatabase.CreateAsset(profileAsset, folderPath + "/" + profileAsset.name + ".asset");
 
             string recordingPath = Path.GetFullPath(folderPath + "/recording.fcrec");
@@ -321,12 +321,12 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             }
         }
 
-        private static void ConfigureProfile(FacialCharacterProfileSO profileAsset)
+        private static void ConfigureProfile(FacialCharacterProfileSO profileAsset, int emotionLayerPriority)
         {
             profileAsset.Layers.Add(new LayerDefinitionSerializable
             {
                 name = RecEquivalenceSpec.EmotionLayer,
-                priority = 0,
+                priority = emotionLayerPriority,
                 exclusionMode = ExclusionMode.LastWins,
                 inputSources = new List<InputSourceDeclarationSerializable>
                 {

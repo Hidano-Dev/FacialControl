@@ -134,7 +134,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 AdvanceAndCapture(aggregator, observer, layerScratch, curveKeys, _blendShapeNames, _sampleInterval, ref currentTime);
             }
 
-            return CreateBake(track.name, curveKeys);
+            return CreateBake(track.name, curveKeys, observer.ContributeKeys);
         }
 
         /// <summary>
@@ -224,6 +224,8 @@ namespace Hidano.FacialControl.Timeline.Editor
             {
                 AddKey(curveKeys[i], keyTime, observer.Values[i]);
             }
+
+            observer.RecordContributeKeys(keyTime);
         }
 
         private static void AddKey(List<Keyframe> keys, float time, float value)
@@ -254,7 +256,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
         }
 
-        private ExpressionSourceBake CreateBake(string layerName, List<Keyframe>[] curveKeys)
+        private ExpressionSourceBake CreateBake(string layerName, List<Keyframe>[] curveKeys, List<Keyframe>[] contributeKeys = null)
         {
             var curves = new BlendShapeCurve[curveKeys.Length];
             for (int i = 0; i < curveKeys.Length; i++)
@@ -263,6 +265,10 @@ namespace Hidano.FacialControl.Timeline.Editor
                 {
                     BlendShapeName = _blendShapeNames[i],
                     Curve = new AnimationCurve(curveKeys[i].ToArray()),
+                    // イベントの無いトラックも「寄与しない」を明示する（キーが無いと旧 Bake として常に寄与扱いになるため）。
+                    Contributes = contributeKeys != null && contributeKeys[i].Count > 0
+                        ? new AnimationCurve(contributeKeys[i].ToArray())
+                        : new AnimationCurve(StepKey(0f, 0f)),
                 };
             }
 
@@ -331,18 +337,68 @@ namespace Hidano.FacialControl.Timeline.Editor
             return names.ToArray();
         }
 
+        /// <summary>寄与 mask の階段カーブのキー（値を次のキーまで保持する）。</summary>
+        private static Keyframe StepKey(float time, float value)
+        {
+            return new Keyframe(time, value, float.PositiveInfinity, float.PositiveInfinity);
+        }
+
         private sealed class RecordingObserver : ILayerSourceValueObserver
         {
             private readonly float[] _values;
+            private readonly bool[] _contributes;
 
             public RecordingObserver(int blendShapeCount)
             {
                 _values = blendShapeCount == 0 ? Array.Empty<float>() : new float[blendShapeCount];
+                _contributes = new bool[blendShapeCount];
+                ContributeKeys = new List<Keyframe>[blendShapeCount];
+                for (int i = 0; i < blendShapeCount; i++)
+                {
+                    ContributeKeys[i] = new List<Keyframe>();
+                }
             }
 
             public bool HasObservation { get; private set; }
 
             public ReadOnlySpan<float> Values => _values;
+
+            /// <summary>BlendShape ごとの寄与 mask の階段カーブのキー（HID-295）。</summary>
+            public List<Keyframe>[] ContributeKeys { get; }
+
+            /// <summary>
+            /// 直前の観測の寄与（入力源が有効で、ランタイムの trigger 入力源と同じ mask が立っている BlendShape）を、変わったときだけ
+            /// キーにする。同じ時刻のキーは置き換える（イベントの発火前後で同じ時刻を 2 回記録するため）。
+            /// </summary>
+            public void RecordContributeKeys(float time)
+            {
+                for (int i = 0; i < _contributes.Length; i++)
+                {
+                    float value = _contributes[i] ? 1f : 0f;
+                    List<Keyframe> keys = ContributeKeys[i];
+                    if (keys.Count > 0)
+                    {
+                        Keyframe last = keys[keys.Count - 1];
+                        if (Mathf.Abs(last.time - time) <= TimeEpsilon)
+                        {
+                            keys[keys.Count - 1] = StepKey(last.time, value);
+                            if (keys.Count > 1 && Mathf.Approximately(keys[keys.Count - 2].value, value))
+                            {
+                                keys.RemoveAt(keys.Count - 1);
+                            }
+
+                            continue;
+                        }
+
+                        if (Mathf.Approximately(last.value, value))
+                        {
+                            continue;
+                        }
+                    }
+
+                    keys.Add(StepKey(time, value));
+                }
+            }
 
             public void OnSourceValuesObserved(
                 int layerIdx,
@@ -366,6 +422,12 @@ namespace Hidano.FacialControl.Timeline.Editor
                 if (!isValid)
                 {
                     Array.Clear(_values, 0, _values.Length);
+                }
+
+                BitArray mask = source is OfflineExpressionSource expressionSource ? expressionSource.ActiveContributeMask : null;
+                for (int i = 0; i < _contributes.Length; i++)
+                {
+                    _contributes[i] = isValid && (mask == null || (i < mask.Length && mask[i]));
                 }
 
                 HasObservation = true;
@@ -394,6 +456,9 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             public override BitArray ContributeMask => _contributeMask;
+
+            /// <summary>基底（ランタイムの trigger 入力源）が計算する、アクティブな表情の寄与 mask（HID-295）。</summary>
+            public BitArray ActiveContributeMask => base.ContributeMask;
         }
     }
 }
