@@ -30,7 +30,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             double durationSeconds,
             RecTimeline timeline,
             IReadOnlyList<RecEquivalenceEventInfo> events,
-            int emotionLayerPriority = 0)
+            RecEquivalenceSpec.ProfileVariant profile = null)
         {
             Name = name;
             Seed = seed;
@@ -38,14 +38,11 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             DurationSeconds = durationSeconds;
             Timeline = timeline;
             Events = events;
-            EmotionLayerPriority = emotionLayerPriority;
+            Profile = profile ?? RecEquivalenceSpec.ProfileVariant.Standard;
         }
 
-        /// <summary>
-        /// emotion レイヤーの優先度（既定 0 = 最下位）。overlay（1）/ face（2）より大きくすると、emotion が他のレイヤーの上に来る
-        /// （表情の無い区間・表情に含まれない BlendShape で、下位レイヤーの値が見えるかを確かめるため。HID-295）。
-        /// </summary>
-        public int EmotionLayerPriority { get; }
+        /// <summary>この記録を再生するキャラクターの Profile の構成（既定は <see cref="RecEquivalenceSpec.ProfileVariant.Standard"/>）。</summary>
+        public RecEquivalenceSpec.ProfileVariant Profile { get; }
 
         public string Name { get; }
 
@@ -116,7 +113,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         private readonly List<LayerWeightEntry> _baselineLayerWeights = new List<LayerWeightEntry>();
         private readonly List<RecEquivalenceEventInfo> _baselineInfos = new List<RecEquivalenceEventInfo>();
         private bool _hasAnalogExpressionBaseline;
-        private int _emotionLayerPriority;
+        private RecEquivalenceSpec.ProfileVariant _profile = RecEquivalenceSpec.ProfileVariant.Standard;
 
         public RecEquivalenceScenarioBuilder(string name, int seed, double durationSeconds)
         {
@@ -140,11 +137,10 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             return this;
         }
 
-        /// <summary>emotion レイヤーの優先度を変える（<see cref="RecEquivalenceScenario.EmotionLayerPriority"/>）。</summary>
-        public RecEquivalenceScenarioBuilder EmotionLayerPriority(int priority)
+        /// <summary>キャラクターの Profile の構成を差し替える（既定は <see cref="RecEquivalenceSpec.ProfileVariant.Standard"/>）。</summary>
+        public RecEquivalenceScenarioBuilder WithProfile(RecEquivalenceSpec.ProfileVariant profile)
         {
-            Tag(RecEquivalenceTags.ContributeMask);
-            _emotionLayerPriority = priority;
+            _profile = profile ?? throw new ArgumentNullException(nameof(profile));
             return this;
         }
 
@@ -329,7 +325,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 _durationSeconds,
                 axes,
                 masks);
-            return new RecEquivalenceScenario(_name, _seed, _tags.ToArray(), _durationSeconds, timeline, infos, _emotionLayerPriority);
+            return new RecEquivalenceScenario(_name, _seed, _tags.ToArray(), _durationSeconds, timeline, infos, _profile);
         }
 
         /// <summary>

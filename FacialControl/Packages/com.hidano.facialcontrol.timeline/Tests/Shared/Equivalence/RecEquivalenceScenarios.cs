@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Models;
 
 namespace Hidano.FacialControl.Timeline.Tests.Shared
 {
@@ -28,6 +29,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-1",
             "random-mix-2",
             "random-mix-3",
+            // HID-299: emotion の子スタックだけを比べる（overlay の出力は Medium で比べる）。
+            "shared-trigger-two-layers",
         };
 
         /// <summary>Medium（REC 再生 ⇔ Timeline 再生の全経路）の必須テストで回すシナリオ。</summary>
@@ -48,6 +51,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "random-mix-1",
             "random-mix-2",
             "random-mix-3",
+            // HID-299: 同じ trigger 入力源を 2 レイヤーが宣言しても、録画時の遷移は 1 倍速（Timeline と一致する）。
+            "shared-trigger-two-layers",
             // HID-295: 表情のレイヤーは、アクティブな表情の BlendShape にだけ寄与する（下位レイヤーを 0 で上書きしない）。
             "lower-layer-through",
         };
@@ -68,6 +73,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             () => RandomMix(1),
             () => RandomMix(2),
             () => RandomMix(3),
+            // HID-299
+            SharedTriggerTwoLayers,
             // HID-295
             LowerLayerThrough,
         };
@@ -295,15 +302,51 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         }
 
         /// <summary>
+        /// HID-299: trigger 入力源を emotion と overlay の 2 レイヤーが宣言した Profile で、それぞれのレイヤーの表情を遷移の途中で切り替える。
+        /// 録画時に入力源がレイヤーの数だけ Tick されると遷移が N 倍速になり、1 倍速で進む Timeline と一致しなくなる。
+        /// </summary>
+        /// <remarks>
+        /// 2 レイヤーの表情を同時に出す区間は作らない。Timeline の上位レイヤーの値 sink が、表情の無い BlendShape まで 0 で上書きする
+        /// 別の差（HID-295）に左右されないようにするため。
+        /// </remarks>
+        private static RecEquivalenceScenario SharedTriggerTwoLayers()
+        {
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer, RecEquivalenceSpec.OverlayLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<RecEquivalenceSpec.ExpressionSpec>());
+            return new RecEquivalenceScenarioBuilder("shared-trigger-two-layers", 0, 2.0d)
+                .WithProfile(profile)
+                .TriggerOn(T(0.20), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(0.45), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOff(T(0.70), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOff(T(0.90), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(1.25), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOff(T(1.30), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOn(T(1.33), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOff(T(1.60), RecEquivalenceSpec.SquintExpressionId)
+                .TriggerOn(T(1.75), RecEquivalenceSpec.SurpriseExpressionId)
+                .TriggerOff(T(1.90), RecEquivalenceSpec.SurpriseExpressionId)
+                .Build();
+        }
+
+        /// <summary>
         /// emotion レイヤーを最上位にして、下位レイヤー（overlay の Squint、face の値提供型）を出し続ける（HID-295）。
         /// 表情の無い区間と、表情に含まれない BlendShape（Squint など）では、下位レイヤーの値が見えたままでなければならない。
         /// </summary>
         private static RecEquivalenceScenario LowerLayerThrough()
         {
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<RecEquivalenceSpec.ExpressionSpec>(),
+                emotionLayerPriority: 3);
+
             // メッシュの index 5 / 6（Blink / JawOpen）。values は mask の立った順。
             const byte blinkJaw = 0b0110_0000;
             return new RecEquivalenceScenarioBuilder("lower-layer-through", 0, 2.8d)
-                .EmotionLayerPriority(3)
+                .WithProfile(profile)
+                .Tag(RecEquivalenceTags.ContributeMask)
                 .ValueProviderBaseline(true, new[] { blinkJaw }, new[] { 0.3f, 0.6f })
                 .Analog(T(0.05), 0.6f)
                 .TriggerOn(T(0.30), RecEquivalenceSpec.SmileExpressionId)

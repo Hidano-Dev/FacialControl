@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Timeline.Adapters.Session;
 using Hidano.FacialControl.Timeline.Clips;
@@ -23,6 +25,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
     /// <para>実際: 同じ記録を REC Export した emotion トラックを、Timeline の Play と同じ手順（<see cref="TimelineExpressionTransitionPlayer"/>。
     /// 最初のフレームは JumpTo、以降は前回の時刻から Advance）で同じフレーム時刻に回した値。</para>
     /// <para>Medium（実ランタイムでの REC 再生 ⇔ Timeline 再生）の近似。両者が食い違うときは Medium が正しい。</para>
+    /// <para>比べるのは emotion レイヤーの BlendShape だけ。trigger を emotion 以外にも宣言するシナリオ（<see cref="RecEquivalenceSpec.ProfileVariant"/>）の
+    /// ほかのレイヤーの出力は Medium でだけ比べる。</para>
     /// </remarks>
     internal static class ExpressionTransitionEquivalence
     {
@@ -30,9 +34,9 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
         public static EquivalenceReport Run(RecEquivalenceScenario scenario, RecEquivalenceFrameStepMode stepMode)
         {
-            FacialProfile profile = RecEquivalenceSpec.CreateDomainProfile();
-            string[] blendShapeNames = CollectBlendShapeNames();
-            string[] emotionBlendShapes = CollectEmotionBlendShapes();
+            FacialProfile profile = RecEquivalenceSpec.CreateDomainProfile(scenario.Profile);
+            string[] blendShapeNames = CollectBlendShapeNames(scenario.Profile);
+            string[] emotionBlendShapes = CollectEmotionBlendShapes(scenario.Profile);
 
             var channels = new EquivalenceChannel[emotionBlendShapes.Length];
             for (int i = 0; i < channels.Length; i++)
@@ -59,6 +63,29 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 InputSourceId.Parse(RecEquivalenceSpec.TriggerSourceId),
                 blendShapeNames,
                 profile);
+
+            // ランタイムと同じく、trigger を宣言するレイヤーごとの子スタック（HID-418）を取り、emotion の子スタックの値を読む。
+            // 子スタックは Expression.Layer で振り分けられ、そのレイヤーの排他モードで合成される。
+            IInputSource emotionStack = null;
+            IReadOnlyList<string> triggerLayers = scenario.Profile.TriggerLayers;
+            for (int i = 0; i < triggerLayers.Count; i++)
+            {
+                LayerDefinition? layer = profile.FindLayerByName(triggerLayers[i]);
+                IInputSource stack = ExpressionTriggerInputSourceBase.AcquireLayerStack(
+                    source,
+                    triggerLayers[i],
+                    layer.HasValue ? layer.Value.ExclusionMode : ExclusionMode.LastWins);
+                if (string.Equals(triggerLayers[i], RecEquivalenceSpec.EmotionLayer, StringComparison.Ordinal))
+                {
+                    emotionStack = stack;
+                }
+            }
+
+            if (emotionStack == null)
+            {
+                throw new ArgumentException("Small 層は trigger を emotion で宣言するシナリオだけを扱う: " + scenario.Name, nameof(scenario));
+            }
+
             RecTimeline timeline = scenario.Timeline;
             // REC 再生の開始（RecTriggerInjector.TryBeginInjection）と同じく、基準のスタックを遷移なしで即座に反映する。
             if (timeline.Baseline.TryGetTriggerStack(RecEquivalenceSpec.TriggerSourceId, out IReadOnlyList<string> baselineStack))
@@ -88,9 +115,9 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     eventIndex++;
                 }
 
-                source.Tick(delta);
+                emotionStack.Tick(delta);
                 Array.Clear(values, 0, values.Length);
-                source.TryWriteValues(values);
+                emotionStack.TryWriteValues(values);
                 for (int i = 0; i < emotionBlendShapes.Length; i++)
                 {
                     frame[i] = values[Array.IndexOf(blendShapeNames, emotionBlendShapes[i])] * 100f;
@@ -218,12 +245,12 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         /// <summary>Bake と同じ並び（Profile の Expression 順、重複なし）の BlendShape 名。</summary>
-        private static string[] CollectBlendShapeNames()
+        private static string[] CollectBlendShapeNames(RecEquivalenceSpec.ProfileVariant variant)
         {
             var names = new List<string>();
-            for (int i = 0; i < RecEquivalenceSpec.Expressions.Count; i++)
+            for (int i = 0; i < variant.AllExpressions.Count; i++)
             {
-                string name = RecEquivalenceSpec.Expressions[i].BlendShape;
+                string name = variant.AllExpressions[i].BlendShape;
                 if (!names.Contains(name))
                 {
                     names.Add(name);
@@ -233,12 +260,12 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             return names.ToArray();
         }
 
-        private static string[] CollectEmotionBlendShapes()
+        private static string[] CollectEmotionBlendShapes(RecEquivalenceSpec.ProfileVariant variant)
         {
             var names = new List<string>();
-            for (int i = 0; i < RecEquivalenceSpec.Expressions.Count; i++)
+            for (int i = 0; i < variant.AllExpressions.Count; i++)
             {
-                RecEquivalenceSpec.ExpressionSpec spec = RecEquivalenceSpec.Expressions[i];
+                RecEquivalenceSpec.ExpressionSpec spec = variant.AllExpressions[i];
                 if (spec.Layer == RecEquivalenceSpec.EmotionLayer && !names.Contains(spec.BlendShape))
                 {
                     names.Add(spec.BlendShape);
