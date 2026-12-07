@@ -129,7 +129,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 schemaVersion: "1.0.0",
                 layers: new[]
                 {
-                    new LayerDefinition(EmotionLayer, 0, variant.EmotionExclusionMode),
+                    new LayerDefinition(EmotionLayer, variant.EmotionLayerPriority, variant.EmotionExclusionMode),
                     new LayerDefinition(OverlayLayer, 1, ExclusionMode.LastWins),
                     new LayerDefinition(FaceLayer, 2, ExclusionMode.LastWins),
                 },
@@ -165,7 +165,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             public ProfileVariant(
                 IReadOnlyList<string> triggerLayers,
                 ExclusionMode emotionExclusionMode,
-                IReadOnlyList<ExpressionSpec> extraExpressions)
+                IReadOnlyList<ExpressionSpec> extraExpressions,
+                int emotionLayerPriority = 0)
             {
                 if (triggerLayers == null)
                 {
@@ -205,6 +206,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
                 TriggerLayers = layers.AsReadOnly();
                 EmotionExclusionMode = emotionExclusionMode;
+                EmotionLayerPriority = emotionLayerPriority;
                 ExtraExpressions = extras.AsReadOnly();
                 AllExpressions = all.AsReadOnly();
             }
@@ -213,6 +215,12 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             public IReadOnlyList<string> TriggerLayers { get; }
 
             public ExclusionMode EmotionExclusionMode { get; }
+
+            /// <summary>
+            /// emotion レイヤーの優先度（既定 0 = 最下位）。overlay（1）/ face（2）より大きくすると、emotion が他のレイヤーの上に来る
+            /// （表情の無い区間・表情に含まれない BlendShape で、下位レイヤーの値が見えるかを確かめるため。HID-295）。
+            /// </summary>
+            public int EmotionLayerPriority { get; }
 
             /// <summary><see cref="Expressions"/> に足す Expression。</summary>
             public IReadOnlyList<ExpressionSpec> ExtraExpressions { get; }

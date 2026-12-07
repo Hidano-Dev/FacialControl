@@ -55,6 +55,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "override-mask",
             // HID-299: 同じ trigger 入力源を 2 レイヤーが宣言しても、録画時の遷移は 1 倍速（Timeline と一致する）。
             "shared-trigger-two-layers",
+            // HID-295: 表情のレイヤーは、アクティブな表情の BlendShape にだけ寄与する（下位レイヤーを 0 で上書きしない）。
+            "lower-layer-through",
         };
 
         private static readonly Func<RecEquivalenceScenario>[] Factories =
@@ -77,6 +79,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             OverrideMaskSuppression,
             // HID-299
             SharedTriggerTwoLayers,
+            // HID-295
+            LowerLayerThrough,
         };
 
         /// <summary>全シナリオを生成する（呼ぶたびに新しいインスタンス）。</summary>
@@ -350,6 +354,38 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 .TriggerOff(T(1.60), RecEquivalenceSpec.SquintExpressionId)
                 .TriggerOn(T(1.75), RecEquivalenceSpec.SurpriseExpressionId)
                 .TriggerOff(T(1.90), RecEquivalenceSpec.SurpriseExpressionId)
+                .Build();
+        }
+
+        /// <summary>
+        /// emotion レイヤーを最上位にして、下位レイヤー（overlay の Squint、face の値提供型）を出し続ける（HID-295）。
+        /// 表情の無い区間と、表情に含まれない BlendShape（Squint など）では、下位レイヤーの値が見えたままでなければならない。
+        /// </summary>
+        private static RecEquivalenceScenario LowerLayerThrough()
+        {
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<RecEquivalenceSpec.ExpressionSpec>(),
+                emotionLayerPriority: 3);
+
+            // メッシュの index 5 / 6（Blink / JawOpen）。values は mask の立った順。
+            const byte blinkJaw = 0b0110_0000;
+            return new RecEquivalenceScenarioBuilder("lower-layer-through", 0, 2.8d)
+                .WithProfile(profile)
+                .Tag(RecEquivalenceTags.ContributeMask)
+                .ValueProviderBaseline(true, new[] { blinkJaw }, new[] { 0.3f, 0.6f })
+                .Analog(T(0.05), 0.6f)
+                .TriggerOn(T(0.30), RecEquivalenceSpec.SmileExpressionId)
+                .Analog(T(0.70), 0.9f)
+                .TriggerOff(T(0.90), RecEquivalenceSpec.SmileExpressionId)
+                .ValueProvider(T(1.10), true, null, new[] { 0.8f, 0.2f })
+                .TriggerOn(T(1.40), RecEquivalenceSpec.AngryExpressionId)
+                .Analog(T(1.50), 0.4f)
+                .TriggerOn(T(1.70), RecEquivalenceSpec.CalmExpressionId)
+                .TriggerOff(T(1.90), RecEquivalenceSpec.CalmExpressionId)
+                .Analog(T(2.10), 0.8f)
+                .TriggerOff(T(2.20), RecEquivalenceSpec.AngryExpressionId)
                 .Build();
         }
 

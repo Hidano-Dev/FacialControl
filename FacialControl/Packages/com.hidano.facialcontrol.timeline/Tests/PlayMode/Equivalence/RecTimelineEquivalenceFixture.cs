@@ -324,7 +324,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         private static void ConfigureProfile(FacialCharacterProfileSO profileAsset, RecEquivalenceSpec.ProfileVariant variant)
         {
             profileAsset.Layers.Add(CreateLayer(
-                RecEquivalenceSpec.EmotionLayer, 0, variant.EmotionExclusionMode, null, variant));
+                RecEquivalenceSpec.EmotionLayer, variant.EmotionLayerPriority, variant.EmotionExclusionMode, null, variant));
             profileAsset.Layers.Add(CreateLayer(
                 RecEquivalenceSpec.OverlayLayer, 1, ExclusionMode.LastWins, RecEquivalenceSpec.AnalogExpressionSourceId, variant));
             profileAsset.Layers.Add(CreateLayer(
