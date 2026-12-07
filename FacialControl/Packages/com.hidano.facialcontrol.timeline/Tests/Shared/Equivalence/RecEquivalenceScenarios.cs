@@ -336,10 +336,11 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         private const int BlendOverflowExpressionCount = 18;
 
         /// <summary>
-        /// HID-293: emotion を Blend にし、遷移・BlendShape の違う小さな値の表情 18 個を順に押したまま重ねる（17・18 個目で最古から落ちる）。
-        /// 落ちた表情の Off（何もしない）、途中の表情の Off、深度いっぱいのスタックへの smile の追加までを、録画時（Profile のレイヤーの
-        /// 排他モード・深度 16）と Timeline（Play の遷移計算。Profile の排他モード・深度 16）で比べる。
+        /// HID-293: emotion を Blend にし、遷移・BlendShape の違う小さな値の表情 18 個を順に押したまま重ねる（17・18 個目で blend-01・02 が落ちる）。
+        /// 深度いっぱいのスタックへの smile の追加（blend-03 が落ちる）、落ちた表情の Off（blend-01・02。何もしない）、途中の表情の Off までを、
+        /// 録画時（Profile のレイヤーの排他モード・深度 16）と Timeline（Play の遷移計算。Profile の排他モード・深度 16）で比べる。
         /// </summary>
+        /// <remarks>先頭からの再生だけを比べる。REC のシーク（<c>RecTimelineSeek</c>）は畳み込みで深度を使わない（HID-547）。</remarks>
         private static RecEquivalenceScenario BlendStackOverflow()
         {
             string[] blendShapes = { "Smile", "Angry", "Surprise", "Calm" };
@@ -368,10 +369,10 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
             return builder
                 .TriggerOff(T(1.10), BlendOverflowExpressionId(0))
-                .TriggerOff(T(1.20), BlendOverflowExpressionId(5))
-                .TriggerOn(T(1.35), RecEquivalenceSpec.SmileExpressionId)
-                .TriggerOff(T(1.50), BlendOverflowExpressionId(17))
-                .TriggerOff(T(1.65), BlendOverflowExpressionId(2))
+                .TriggerOn(T(1.20), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOff(T(1.35), BlendOverflowExpressionId(5))
+                .TriggerOff(T(1.50), BlendOverflowExpressionId(1))
+                .TriggerOff(T(1.65), BlendOverflowExpressionId(17))
                 .TriggerOff(T(1.80), RecEquivalenceSpec.SmileExpressionId)
                 .Build();
         }

@@ -166,8 +166,14 @@ namespace Hidano.FacialControl.Domain.Services
 
         /// <summary>
         /// Expression スタックの最大深度の既定値。録画時の trigger 入力源（InputSystem 等）と、Timeline の Play / Bake / Edit
-        /// プレビューの遷移計算が同じ値を使う（HID-293。Profile に深度の設定は無く、この定数 1 つに揃える）。
+        /// プレビューの遷移計算が同じ値を使う（HID-293。Profile に深度の設定は無く、同梱の trigger 入力源と Timeline はこの定数 1 つに揃える）。
         /// </summary>
+        /// <remarks>
+        /// <para>Timeline は録画時の深度を記録から読まず、この値を仮定する。独自の trigger 入力源を別の深度で作ると、深度を超えたときに
+        /// 落ちる表情が Timeline と食い違う。</para>
+        /// <para>Bake の source hash はこの値を含まない。値を変えるときは <c>FacialTimelineHashCalculator</c> の hash のバージョンを上げ、
+        /// 既存の Bake を再 Bake 対象にすること。</para>
+        /// </remarks>
         public const int DefaultMaxStackDepth = 16;
 
         /// <summary>
