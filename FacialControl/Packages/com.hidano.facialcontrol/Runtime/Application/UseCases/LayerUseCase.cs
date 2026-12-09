@@ -26,6 +26,9 @@ namespace Hidano.FacialControl.Application.UseCases
         private IReadOnlyList<(int layerIdx, IInputSource source)> _additionalInputSources;
         private IReadOnlyList<string> _additionalInputSourceIds;
         private readonly List<Expression> _activeBuffer = new List<Expression>();
+        // 抑止で外す前の系1 のアクティブ表情（HID-550）。抑止係数は抑止を差し引かない適用度で決めるので、
+        // Tick 後の再計算でも、抑止で外した系1 の表情を適用度 1 として読む。
+        private readonly List<Expression> _activatedBeforeSuppression = new List<Expression>();
         private readonly Dictionary<string, List<Expression>> _groupedByLayer = new Dictionary<string, List<Expression>>();
         private readonly List<string> _activeGroupedLayerKeys = new List<string>();
         // layerOverrideMask 抑制計算用: 系2(ExpressionTriggerInputSource)から集約した active 表情の再利用バッファ（GC 回避）。
@@ -613,9 +616,9 @@ namespace Hidano.FacialControl.Application.UseCases
             TryGetRawExpressionWeight(expressionId, out float weight);
             if (weight < 1f)
             {
-                for (int i = 0; i < _activeBuffer.Count; i++)
+                for (int i = 0; i < _activatedBeforeSuppression.Count; i++)
                 {
-                    if (string.Equals(_activeBuffer[i].Id, expressionId, StringComparison.Ordinal))
+                    if (string.Equals(_activatedBeforeSuppression[i].Id, expressionId, StringComparison.Ordinal))
                     {
                         return 1f;
                     }
@@ -637,6 +640,12 @@ namespace Hidano.FacialControl.Application.UseCases
             if (_expressionSuppression == null || _registry == null)
             {
                 return;
+            }
+
+            _activatedBeforeSuppression.Clear();
+            for (int i = 0; i < _activeBuffer.Count; i++)
+            {
+                _activatedBeforeSuppression.Add(_activeBuffer[i]);
             }
 
             _expressionSuppression.Recompute(this);

@@ -485,6 +485,44 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
+        public void UpdateWeights_SuppressedActivatedExpressionSuppressesOther_KeepsChainedSuppression()
+        {
+            // HID-550 レビュー: 系1 の b が a に止められていても、b が止める c は止まったまま
+            // （抑止係数は抑止を差し引かない適用度で決める。Tick 後の再計算でも系1 の b を適用度 1 と読む）。
+            var layers = new[]
+            {
+                new LayerDefinition(Emotion, 0, ExclusionMode.LastWins),
+                new LayerDefinition(Eye, 1, ExclusionMode.LastWins),
+                new LayerDefinition("mouth", 2, ExclusionMode.LastWins),
+            };
+            var expressions = new[]
+            {
+                new Expression("b", "b", Emotion, 0f, TransitionCurve.Linear,
+                    new[] { new BlendShapeMapping("mouth_smile", 1f) },
+                    suppressedExpressionIds: new[] { "c" }),
+                new Expression("a", "a", Eye, 0f, TransitionCurve.Linear,
+                    new[] { new BlendShapeMapping("eye_close", 1f) },
+                    suppressedExpressionIds: new[] { "b" }),
+                new Expression("c", "c", "mouth", 0f, TransitionCurve.Linear,
+                    new[] { new BlendShapeMapping("mouth_open", 1f) }),
+            };
+            var profile = new FacialProfile("1.0", layers, expressions);
+            var expressionUseCase = new ExpressionUseCase(profile);
+            var source = new TriggerSource(profile);
+            using var useCase = new LayerUseCase(profile, expressionUseCase, BlendShapeNames,
+                new List<(int layerIdx, IInputSource source)> { (1, source), (2, source) });
+
+            expressionUseCase.Activate(profile.FindExpressionById("b").Value);
+            source.TriggerOn("c");
+            source.TriggerOn("a");
+            for (int frame = 0; frame < 5; frame++)
+            {
+                useCase.UpdateWeights(0.016f);
+                Assert.AreEqual(0f, useCase.GetBlendedOutput()[MouthOpen], 1e-4f, $"frame {frame}: c は b に止められたまま");
+            }
+        }
+
+        [Test]
         public void UpdateWeights_SuppressorFromTrigger_StopsActivatedExpression()
         {
             // 系1（FacialController.Activate）で出している表情も、どの入力の抑止元でも止まる。
