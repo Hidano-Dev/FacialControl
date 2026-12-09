@@ -375,7 +375,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         // 抑止リスト (HID-531): eyeclose が smile を止める
         // ================================================================
 
-        private static FacialProfile BuildSuppressingProfile()
+        private static FacialProfile BuildSuppressingProfile(float eyeCloseDuration = 0f)
         {
             var layers = new[]
             {
@@ -386,7 +386,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             {
                 new Expression("smile", "smile", Emotion, 0f, TransitionCurve.Linear,
                     new[] { new BlendShapeMapping("mouth_smile", 1f) }),
-                new Expression("eyeclose", "eyeclose", Eye, 0f, TransitionCurve.Linear,
+                new Expression("eyeclose", "eyeclose", Eye, eyeCloseDuration, TransitionCurve.Linear,
                     new[] { new BlendShapeMapping("eye_close", 1f) },
                     suppressedExpressionIds: new[] { "smile" }),
             };
@@ -403,7 +403,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             source.TriggerOn("smile");
             source.TriggerOn("eyeclose");
             useCase.UpdateWeights(0.016f);
-            useCase.UpdateWeights(0.016f); // 抑止元の適用度は 1 フレーム遅れで読む
 
             float[] output = useCase.GetBlendedOutput();
             Assert.AreEqual(0f, output[MouthSmile], 1e-4f, "別レイヤーの eyeclose が smile を止める");
@@ -434,6 +433,55 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
 
             Assert.That(midway, Is.GreaterThan(0f).And.LessThan(1f), "eyeclose のフェードアウトに合わせて smile が戻ってくる");
             Assert.AreEqual(1f, useCase.GetBlendedOutput()[MouthSmile], 1e-4f);
+        }
+
+        [Test]
+        public void UpdateWeights_SuppressorFadingIn_StopsSuppressedByCurrentFrameWeight()
+        {
+            // HID-550: 抑止元が遷移で入っていくフレームごとに、止められる側は同じフレームの抑止元の適用度ぶん止まる。
+            // 1 フレーム前の適用度で止めると、押した直後のフレームで両方が出て合計が 1 を超える。
+            var profile = BuildSuppressingProfile(eyeCloseDuration: 0.1f);
+            var source = new TriggerSource(profile);
+            using var useCase = CreateUseCase(profile, source, source);
+            source.TriggerOn("smile");
+            useCase.UpdateWeights(0.016f);
+
+            source.TriggerOn("eyeclose");
+            for (int frame = 0; frame < 6; frame++)
+            {
+                useCase.UpdateWeights(0.02f);
+                useCase.TryGetExpressionWeight("eyeclose", out float eyeClose);
+                float[] output = useCase.GetBlendedOutput();
+                Assert.AreEqual(eyeClose, output[EyeClose], 1e-4f, $"frame {frame}: Sanity");
+                Assert.AreEqual(1f - eyeClose, output[MouthSmile], 1e-4f, $"frame {frame}: smile = 1 - eyeclose");
+            }
+        }
+
+        [Test]
+        public void UpdateWeights_SuppressorFadingOut_ReleasesSuppressedByCurrentFrameWeight()
+        {
+            var profile = BuildSuppressingProfile(eyeCloseDuration: 0.1f);
+            var source = new TriggerSource(profile);
+            using var useCase = CreateUseCase(profile, source, source);
+            source.TriggerOn("smile");
+            source.TriggerOn("eyeclose");
+            for (int frame = 0; frame < 10; frame++)
+            {
+                useCase.UpdateWeights(0.02f);
+            }
+            Assert.AreEqual(0f, useCase.GetBlendedOutput()[MouthSmile], 1e-4f, "Sanity: eyeclose が smile を止め切っている");
+
+            source.TriggerOff("eyeclose");
+            float previousEyeClose = 1f;
+            for (int frame = 0; frame < 20; frame++)
+            {
+                useCase.UpdateWeights(0.02f);
+                useCase.TryGetExpressionWeight("eyeclose", out float eyeClose);
+                float[] output = useCase.GetBlendedOutput();
+                Assert.AreEqual(1f - eyeClose, output[MouthSmile], 1e-4f, $"frame {frame}: smile = 1 - eyeclose");
+                Assert.That(eyeClose, Is.LessThanOrEqualTo(previousEyeClose), $"frame {frame}: Sanity: eyeclose は抜けていく");
+                previousEyeClose = eyeClose;
+            }
         }
 
         [Test]
