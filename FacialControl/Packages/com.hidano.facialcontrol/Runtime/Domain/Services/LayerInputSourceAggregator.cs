@@ -13,7 +13,7 @@ namespace Hidano.FacialControl.Domain.Services
     /// <remarks>
     /// <para>
     /// 毎フレーム 1 回 <see cref="Aggregate(float, Span{LayerBlender.LayerInput})"/> が呼ばれ、
-    /// 各 (layer, source) について <c>source.Tick(deltaTime)</c> +
+    /// 全 (layer, source) の <c>source.Tick(deltaTime)</c> の後に各 (layer, source) の
     /// <c>source.TryWriteValues(scratch)</c> を呼び出し、
     /// <c>output[k] = clamp01(Σ values_i[k])</c> を per-layer float バッファに書込む。
     /// 入力源ごとの weight は持たない（入力源は常に 1 で足し合わせる。HID-535）。
@@ -58,6 +58,7 @@ namespace Hidano.FacialControl.Domain.Services
         private readonly InputSourceId[] _cachedSourceIds;
         private readonly int _cachedMaxSourcesPerLayer;
         private ILayerSourceValueObserver _sourceValueObserver;
+        private Action _sourcesTicked;
 
         public int LayerCount => _registry.LayerCount;
 
@@ -120,7 +121,8 @@ namespace Hidano.FacialControl.Domain.Services
         /// 主ループ:
         /// <list type="number">
         ///   <item>各 layer について per-layer 累積バッファをゼロクリア。</item>
-        ///   <item>各 (layer, source) について <c>Tick</c> → scratch ゼロクリア → <c>TryWriteValues</c> を実行。</item>
+        ///   <item>全 (layer, source) の <c>Tick</c> を先に済ませ、<see cref="SetSourcesTickedCallback"/> の通知を呼ぶ。</item>
+        ///   <item>各 (layer, source) について scratch ゼロクリア → <c>TryWriteValues</c> を実行。</item>
         ///   <item>true を返した source の scratch を累積バッファに加算。</item>
         ///   <item>累積バッファを <c>[0, 1]</c> にクランプし、<c>outputPerLayer[l]</c> に <see cref="LayerBlender.LayerInput"/> として代入。</item>
         /// </list>
@@ -194,6 +196,16 @@ namespace Hidano.FacialControl.Domain.Services
             _sourceValueObserver = observer;
         }
 
+        /// <summary>
+        /// 全入力源の <c>Tick</c> を終え、<c>TryWriteValues</c> を始める前に呼ぶ通知を登録する（HID-550）。
+        /// このフレームの適用度から決まる値（抑止係数など）を、書込みの前に計算し直すために使う。
+        /// <c>null</c> で解除する。
+        /// </summary>
+        public void SetSourcesTickedCallback(Action callback)
+        {
+            _sourcesTicked = callback;
+        }
+
         private void AggregateInternal(
             float deltaTime,
             ReadOnlySpan<int> priorities,
@@ -204,6 +216,19 @@ namespace Hidano.FacialControl.Domain.Services
             bool useCustomPriorities = priorities.Length >= layerCount;
             bool useCustomWeights = layerWeights.Length >= layerCount;
             ILayerSourceValueObserver sourceValueObserver = _sourceValueObserver;
+
+            // 全入力源の時間を先に進める。書込みは全員の Tick の後に行うので、
+            // TryWriteValues は他の入力源のこのフレームの状態（抑止元の適用度など）を前提にできる（HID-550）。
+            for (int l = 0; l < layerCount; l++)
+            {
+                int tickSourceCount = _registry.GetSourceCountForLayer(l);
+                for (int s = 0; s < tickSourceCount; s++)
+                {
+                    _registry.GetSource(l, s)?.Tick(deltaTime);
+                }
+            }
+
+            _sourcesTicked?.Invoke();
 
             for (int l = 0; l < layerCount; l++)
             {
@@ -228,8 +253,6 @@ namespace Hidano.FacialControl.Domain.Services
                     {
                         continue;
                     }
-
-                    source.Tick(deltaTime);
 
                     var scratchSpan = _registry.GetScratchBuffer(l, s).Span;
                     scratchSpan.Clear();

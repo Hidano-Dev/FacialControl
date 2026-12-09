@@ -26,6 +26,9 @@ namespace Hidano.FacialControl.Application.UseCases
         private IReadOnlyList<(int layerIdx, IInputSource source)> _additionalInputSources;
         private IReadOnlyList<string> _additionalInputSourceIds;
         private readonly List<Expression> _activeBuffer = new List<Expression>();
+        // 抑止で外す前の系1 のアクティブ表情（HID-550）。抑止係数は抑止を差し引かない適用度で決めるので、
+        // Tick 後の再計算でも、抑止で外した系1 の表情を適用度 1 として読む。
+        private readonly List<Expression> _activatedBeforeSuppression = new List<Expression>();
         private readonly Dictionary<string, List<Expression>> _groupedByLayer = new Dictionary<string, List<Expression>>();
         private readonly List<string> _activeGroupedLayerKeys = new List<string>();
         // layerOverrideMask 抑制計算用: 系2(ExpressionTriggerInputSource)から集約した active 表情の再利用バッファ（GC 回避）。
@@ -53,6 +56,8 @@ namespace Hidano.FacialControl.Application.UseCases
         private bool[] _layerSuppressed;
         // 抑止リスト (HID-531) の抑止係数。抑止リストを持つ Expression が無いプロファイルでは null。
         private ExpressionSuppressionState _expressionSuppression;
+        // 入力源の Tick 後に抑止係数を計算し直す通知（HID-550）。毎フレームの確保を避けるため 1 度だけ作る。
+        private Action _recomputeExpressionSuppression;
 
         // OverrideMask 抑制の計算に加える、レイヤー入力源ではない状態入力源（HID-297。Timeline の state sink 等）。
         // Profile の切り替え（パイプラインの作り直し）をまたいで保つ。
@@ -611,9 +616,9 @@ namespace Hidano.FacialControl.Application.UseCases
             TryGetRawExpressionWeight(expressionId, out float weight);
             if (weight < 1f)
             {
-                for (int i = 0; i < _activeBuffer.Count; i++)
+                for (int i = 0; i < _activatedBeforeSuppression.Count; i++)
                 {
-                    if (string.Equals(_activeBuffer[i].Id, expressionId, StringComparison.Ordinal))
+                    if (string.Equals(_activatedBeforeSuppression[i].Id, expressionId, StringComparison.Ordinal))
                     {
                         return 1f;
                     }
@@ -626,13 +631,21 @@ namespace Hidano.FacialControl.Application.UseCases
         /// 抑止リスト (HID-531) の抑止係数を計算し直し、Expression を扱う入力源へ渡す。
         /// 系1（<c>FacialController.Activate</c>）の表情は、抑止係数が 0 より大きい間アクティブ集合から外す
         /// （外す・戻すときはその表情の遷移時間でフェードする）。
-        /// 抑止元の適用度は、このフレームの入力源の Tick より前の値（1 フレーム前の値）を使う。
+        /// 系1 から外すかどうかは、このフレームの入力源の Tick より前の値（1 フレーム前の値）で決める。
+        /// 入力源の出力に掛ける抑止係数は、Tick の後に <see cref="RecomputeExpressionSuppressionAfterTick"/> で
+        /// このフレームの値に計算し直す（HID-550）。
         /// </summary>
         private void UpdateExpressionSuppression()
         {
             if (_expressionSuppression == null || _registry == null)
             {
                 return;
+            }
+
+            _activatedBeforeSuppression.Clear();
+            for (int i = 0; i < _activeBuffer.Count; i++)
+            {
+                _activatedBeforeSuppression.Add(_activeBuffer[i]);
             }
 
             _expressionSuppression.Recompute(this);
@@ -661,6 +674,17 @@ namespace Hidano.FacialControl.Application.UseCases
                     _activeBuffer.RemoveAt(i);
                 }
             }
+        }
+
+        /// <summary>
+        /// 全入力源の Tick の後、書込みの前に Aggregator から呼ばれる（HID-550）。
+        /// 抑止元のこのフレームの適用度で抑止係数を計算し直す。入力源は同じ状態オブジェクトを参照しているので、
+        /// 書込み（TryWriteValues）はこのフレームの係数で止める。抑止元が遷移で入る・抜けるフレームでも、
+        /// 止められる側との合計がずれない。
+        /// </summary>
+        private void RecomputeExpressionSuppressionAfterTick()
+        {
+            _expressionSuppression?.Recompute(this);
         }
 
         private bool TryGetRawExpressionWeight(string expressionId, out float weight)
@@ -931,6 +955,11 @@ namespace Hidano.FacialControl.Application.UseCases
             _registry = new LayerInputSourceRegistry(_profile, bsCount, bindings, bindingSlotIds);
             _aggregator = new LayerInputSourceAggregator(_registry, bsCount);
             _aggregator.SetSourceValueObserver(_sourceValueObserver);
+            if (_expressionSuppression != null)
+            {
+                _recomputeExpressionSuppression ??= RecomputeExpressionSuppressionAfterTick;
+                _aggregator.SetSourcesTickedCallback(_recomputeExpressionSuppression);
+            }
             ReleaseLayerSlotSources(previousSlotSources);
 
             _lastNotifiedLayerWeights = layerCount == 0 ? Array.Empty<float>() : new float[layerCount];
