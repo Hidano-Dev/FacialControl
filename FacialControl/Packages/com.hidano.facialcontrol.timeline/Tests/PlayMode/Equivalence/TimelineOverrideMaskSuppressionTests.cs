@@ -11,7 +11,7 @@ using UnityEngine.TestTools;
 namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 {
     /// <summary>
-    /// Timeline が再生する表情の OverrideMask（他レイヤーの抑制）が、REC 再生（正解）と Edit プレビューで効くことを確かめる（HID-297）。
+    /// 録画した表情の OverrideMask（他レイヤーの抑制）が、REC 再生（正解）と、Export した Timeline の Edit プレビューで効くことを確かめる（HID-297）。
     /// Play（Director 再生）の一致は往復検証の <c>override-mask</c> シナリオ（<see cref="RecTimelineEquivalenceTests"/>）で見る。
     /// </summary>
     /// <remarks>
@@ -93,12 +93,19 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(after[BlinkIndex], Is.EqualTo(20f).Within(Tolerance), "shock が外れると face が戻る（抑制中に更新した値）");
         }
 
-        /// <summary>Edit プレビュー（Compositor）でも、shock の Clip の間は overlay と face が抑制され、Clip の外では戻る。</summary>
+        /// <summary>
+        /// Edit プレビュー（Compositor）でも、録画で shock がスタックにあった区間は overlay と face が抑制され、その外では戻る
+        /// （ライブ録画を v2 で Export した Timeline。HID-583）。
+        /// </summary>
         [UnityTest]
-        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
-        public IEnumerator Evaluate_ShockClipActive_SuppressesOverlayAndFaceLayers()
+        public IEnumerator Evaluate_ShockActiveInRecording_SuppressesOverlayAndFaceLayers()
         {
-            _fixture = RecTimelineEquivalenceFixture.Create(RecEquivalenceScenarios.Get(Scenario));
+            _fixture = RecTimelineEquivalenceFixture.CreateForLiveRecording(RecEquivalenceScenarios.Get(Scenario));
+            var live = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
+            string recordingPath = null;
+            yield return _fixture.CaptureLiveRecording(RecEquivalenceFrameStepMode.Fixed60, live, p => recordingPath = p);
+            _fixture.ExportRecording(recordingPath);
+
             _character = EquivalenceCharacter.Create(_fixture.ProfileAsset, _fixture.Timeline, withRecBinding: false, withTimelineReceiver: false);
             yield return null;
 
@@ -117,12 +124,12 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             float[] during = EvaluatePreview(DuringShockSeconds);
             Assert.That(during[SurpriseIndex], Is.GreaterThan(1f), "shock の Surprise が出る");
-            Assert.That(during[SquintIndex], Is.EqualTo(0f).Within(Tolerance), "shock の Clip の間は overlay が抑制される");
-            Assert.That(during[BlinkIndex], Is.EqualTo(0f).Within(Tolerance), "shock の Clip の間は face が抑制される");
-            Assert.That(during[JawOpenIndex], Is.EqualTo(0f).Within(Tolerance), "shock の Clip の間は face が抑制される");
+            Assert.That(during[SquintIndex], Is.EqualTo(0f).Within(Tolerance), "shock の間は overlay が抑制される");
+            Assert.That(during[BlinkIndex], Is.EqualTo(0f).Within(Tolerance), "shock の間は face が抑制される");
+            Assert.That(during[JawOpenIndex], Is.EqualTo(0f).Within(Tolerance), "shock の間は face が抑制される");
 
             float[] after = EvaluatePreview(AfterShockSeconds);
-            Assert.That(after[BlinkIndex], Is.EqualTo(20f).Within(Tolerance), "shock の Clip の外では face が戻る");
+            Assert.That(after[BlinkIndex], Is.EqualTo(20f).Within(Tolerance), "shock が外れると face が戻る");
         }
 
         private float[] EvaluatePreview(double time)

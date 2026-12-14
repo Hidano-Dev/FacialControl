@@ -45,14 +45,12 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             _fixtures.Clear();
         }
 
-        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
-
         [UnityTest]
         public IEnumerator Survey_AllScenarios_WritesReports()
         {
             string directory = EquivalenceReportWriter.ResolveDirectory(UnityEngine.Application.dataPath);
             var summary = new StringBuilder();
-            summary.Append("# REC ⇔ Timeline 往復検証 現状調査（Medium: REC 再生 ⇔ Timeline 再生）\n\n");
+            summary.Append("# REC ⇔ Timeline 往復検証 現状調査（録画中のライブ出力 ⇔ Export した Timeline の Play）\n\n");
             summary.Append("| scenario | step | tags | 必須 | 結果 | 最初の不一致 | 差の大きいチャンネル |\n|---|---|---|---|---|---|---|\n");
 
             int mismatches = 0;
@@ -109,7 +107,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             EquivalenceMismatch first = result.FirstMismatch.Value;
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "t={0:0.0000} {1} REC={2} Timeline={3} diff={4:0.####}",
+                "t={0:0.0000} {1} Live={2} Timeline={3} diff={4:0.####}",
                 first.TimeSeconds,
                 first.ChannelName,
                 first.Expected,

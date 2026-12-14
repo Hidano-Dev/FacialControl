@@ -26,14 +26,13 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
     /// <para>REC は入力源ごとの出力を記録し、再生は同じ合成点へ流して下流を計算し直す（HID-576 の案 A-2。HID-580〜582）。
     /// 同じフレームの刻みで再生したとき、ライブと REC 再生は float のビット単位で一致しなければならない（許容誤差ゼロ）。</para>
     /// <para>不一致のときは差分レポートを <c>test-results/rec-timeline-equivalence/</c> に書く（Tier は <c>Live-REC</c>）。</para>
-    /// <para>Live ⇔ Timeline（許容誤差つき）は、REC Export の v2 対応（HID-583）の後に作り直す。</para>
+    /// <para>Live ⇔ Export した Timeline の Play（許容誤差つき）は <see cref="RecTimelineEquivalenceTests"/> で比べる。</para>
     /// </remarks>
     [TestFixture]
     [MediumTest]
     public sealed class RecLiveEquivalenceTests : SizedTestFixture
     {
         public const string LiveRecTier = "Live-REC";
-        public const string LiveTimelineTier = "Live-Timeline";
         public const string RecRecTier = "REC-REC";
 
         private static readonly int SmileIndex = Array.IndexOf(RecEquivalenceSpec.MeshBlendShapes, "Smile");
@@ -343,46 +342,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             AssertBitExact(run.Report);
         }
 
-        /// <summary>
-        /// Live ⇔ Timeline（許容誤差つき）。REC Export の v2 対応（HID-583）が入った後に、ライブ録画を Export した Timeline で作り直す。
-        /// </summary>
-        [Ignore("HID-585 第 2 段階: HID-583（v2 からの Export）の後で、ライブ録画を Export した Timeline と比べる形に作り直す")]
-        [UnityTest]
-        public IEnumerator EnabledScenarios_TimelineMatchesLiveWithinTolerance()
-        {
-            var failures = new List<string>();
-            int compared = 0;
-            IReadOnlyList<string> names = RecEquivalenceScenarios.AllNames();
-            for (int i = 0; i < names.Count; i++)
-            {
-                if (!RecEquivalenceScenarios.EnabledInLive.Contains(names[i]))
-                {
-                    continue;
-                }
-
-                foreach (RecEquivalenceFrameStepMode mode in StepModes())
-                {
-                    var run = new RecLiveRecordAndReplay(RecEquivalenceScenarios.Get(names[i]), mode, null);
-                    yield return run.Execute(AddFixture);
-                    run.Fixture.ExportRecording(run.RecordingPath);
-                    var times = new double[run.Live.FrameCount];
-                    for (int f = 0; f < times.Length; f++)
-                    {
-                        times[f] = run.Live.GetTime(f);
-                    }
-
-                    var timeline = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
-                    yield return run.Fixture.CaptureTimeline(times, timeline);
-                    compared++;
-                    CollectFailure(failures, new EquivalenceReport(
-                        LiveTimelineTier, run.Scenario, mode, EquivalenceComparer.Compare(run.Live, timeline), run.Fixture.DescribeTimeline(), "Live", "Timeline"));
-                    DisposeFixtures();
-                }
-            }
-
-            AssertNoFailures(failures, compared);
-        }
-
         internal static IEnumerable<RecEquivalenceFrameStepMode> StepModes()
         {
             yield return RecEquivalenceFrameStepMode.Fixed60;
@@ -464,7 +423,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         /// <summary>録画の後で Profile の下流の設定と上流の設定を変える。StreamingAssets の profile.json があれば消して SO を読ませる。</summary>
-        private static void MutateProfile(FacialCharacterProfileSO profile)
+        internal static void MutateProfile(FacialCharacterProfileSO profile)
         {
             for (int i = 0; i < profile.Layers.Count; i++)
             {

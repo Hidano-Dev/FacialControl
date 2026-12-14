@@ -25,8 +25,8 @@ using UnityEngine.Timeline;
 namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 {
     /// <summary>
-    /// 往復検証（Medium）の fixture。シナリオの .fcrec を書き、Profile SO をアセット化して REC Export まで行い、
-    /// REC 再生のキャラクターと Timeline 再生のキャラクターで毎フレームの出力を記録する。
+    /// 往復検証（Medium）の fixture。Profile SO をアセット化し、シナリオの入力を実際の入力源へ流して録画（.fcrec v2）し、
+    /// ライブ・REC 再生・Export した Timeline の Play のそれぞれのキャラクターで毎フレームの出力を記録する。
     /// </summary>
     /// <remarks>
     /// <para>生成物は <c>Assets/RecEquivalence_{guid}/</c> と、REC 再生が読む StreamingAssets のサイドカー
@@ -36,8 +36,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
     /// </remarks>
     internal sealed class RecTimelineEquivalenceFixture : IDisposable
     {
-        public const string RecordingName = "equivalence";
-
         /// <summary>1 フレームの dt の下限（フレーム数の上限の見積もりに使う）。</summary>
         private const double MinimumFrameSeconds = 1d / 144d;
 
@@ -79,54 +77,10 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             return channels;
         }
 
-        public static RecTimelineEquivalenceFixture Create(RecEquivalenceScenario scenario)
-        {
-            if (scenario == null)
-            {
-                throw new ArgumentNullException(nameof(scenario));
-            }
-
-            string guid = Guid.NewGuid().ToString("N");
-            string folderName = "RecEquivalence_" + guid;
-            AssetDatabase.CreateFolder("Assets", folderName);
-            string folderPath = "Assets/" + folderName;
-
-            var profileAsset = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
-            profileAsset.name = "RecEquivalenceProfile_" + guid;
-            ConfigureProfile(profileAsset, scenario.Profile);
-            AssetDatabase.CreateAsset(profileAsset, folderPath + "/" + profileAsset.name + ".asset");
-
-            string recordingPath = Path.GetFullPath(folderPath + "/recording.fcrec");
-            RecFixtureWriter.Write(recordingPath, scenario.Timeline);
-
-            if (!RecSidecarPath.TryBuildRecordingFilePath(profileAsset.CharacterAssetName, RecordingName, out string sidecarPath, out string error))
-            {
-                AssetDatabase.DeleteAsset(folderPath);
-                throw new InvalidOperationException("fixture: REC のサイドカーのパスを作れません: " + error);
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(sidecarPath));
-            File.Copy(recordingPath, sidecarPath, true);
-            string sidecarCharacterFolder = Path.GetDirectoryName(Path.GetDirectoryName(sidecarPath));
-            AssetDatabase.Refresh();
-
-            if (!RecToTimelineExporter.TryExportTimelineAsset(
-                    recordingPath,
-                    profileAsset,
-                    folderPath + "/Exported.playable",
-                    out RecToTimelineExporter.ExportResult result))
-            {
-                DeleteSidecar(sidecarCharacterFolder);
-                AssetDatabase.DeleteAsset(folderPath);
-                throw new InvalidOperationException("fixture: REC Export に失敗しました。");
-            }
-
-            return new RecTimelineEquivalenceFixture(folderPath, sidecarCharacterFolder, scenario, profileAsset, result.Timeline);
-        }
-
         /// <summary>
-        /// ライブ録画（HID-549）用の fixture を作る。Profile SO だけをアセット化し、.fcrec と TimelineAsset は作らない
-        /// （<see cref="CaptureLiveRecording"/> で録画し、<see cref="ExportRecording"/> で Export する）。
+        /// 往復検証の fixture を作る。Profile SO だけをアセット化し、.fcrec と TimelineAsset は作らない
+        /// （<see cref="CaptureLiveRecording(RecEquivalenceFrameStepMode, EquivalenceFrameTrace, Action{string})"/> で実際の入力源から録画し、
+        /// <see cref="ExportRecording"/> で Export する）。
         /// </summary>
         public static RecTimelineEquivalenceFixture CreateForLiveRecording(RecEquivalenceScenario scenario)
         {
@@ -298,8 +252,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// <summary>
         /// REC 再生のキャラクターで毎フレームの出力を記録する。
         /// </summary>
-        /// <param name="recordingName">読み込むテイク名（既定はシナリオの .fcrec の <see cref="RecordingName"/>）。</param>
-        public IEnumerator CaptureRecPlayback(RecEquivalenceFrameStepMode stepMode, EquivalenceFrameTrace trace, string recordingName = RecordingName)
+        /// <param name="recordingName">読み込むテイク名（既定はライブ録画の <see cref="LiveRecordingName"/>）。</param>
+        public IEnumerator CaptureRecPlayback(RecEquivalenceFrameStepMode stepMode, EquivalenceFrameTrace trace, string recordingName = LiveRecordingName)
         {
             return CaptureRecPlayback(stepMode, trace, recordingName, null);
         }
@@ -336,7 +290,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 yield return null;
 
                 RecCharacterBinding binding = character.RecBinding;
-                if (!binding.LoadRecording(recordingName ?? RecordingName))
+                if (!binding.LoadRecording(recordingName ?? LiveRecordingName))
                 {
                     throw new InvalidOperationException("fixture: REC の読み込みに失敗しました（" + recordingName + "）。");
                 }

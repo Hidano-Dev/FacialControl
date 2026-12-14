@@ -246,14 +246,14 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         public void Scenarios_EnabledNames_ExistInCatalog()
         {
             IReadOnlyList<string> names = RecEquivalenceScenarios.AllNames();
-            foreach (string name in RecEquivalenceScenarios.EnabledInSmall)
-            {
-                Assert.That(names, Does.Contain(name), "EnabledInSmall");
-            }
-
             foreach (string name in RecEquivalenceScenarios.EnabledInMedium)
             {
                 Assert.That(names, Does.Contain(name), "EnabledInMedium");
+            }
+
+            foreach (string name in RecEquivalenceScenarios.EnabledInLive)
+            {
+                Assert.That(names, Does.Contain(name), "EnabledInLive");
             }
         }
 
