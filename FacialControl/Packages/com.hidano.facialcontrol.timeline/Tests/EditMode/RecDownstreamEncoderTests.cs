@@ -7,6 +7,7 @@ using Hidano.FacialControl.Rec.Domain.Services;
 using Hidano.FacialControl.Testing;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Adapters.Session;
+using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Editor;
 using Hidano.FacialControl.Timeline.Tests.Shared;
 using Hidano.FacialControl.Timeline.Tracks;
@@ -115,6 +116,37 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             Assert.That(after.IsGazeValid(0), Is.True);
             Assert.That(after.GetGazeX(0), Is.EqualTo(0.5f));
             Assert.That(after.GetGazeY(1), Is.EqualTo(0.25f));
+        }
+
+        [Test]
+        public void CreateTimelineAsset_SourceExcludedByRemap_DropsItsSideInfoFromRecordedDownstream()
+        {
+            // 対応表で除外した入力源（空文字に対応付け）は、値トラックだけでなく、下流の計算に残す付随情報
+            // （Expression の適用度・active 集合）からも外す。外さないと、除外した入力源の active 表情の OverrideMask が Timeline で効き続ける。
+            var remap = new RecSourceRemap(
+                new[] { new KeyValuePair<string, string>(RecFixtureWriter.AnalogSlotId, string.Empty) },
+                null);
+            FacialCharacterTrack character = ExportCharacterTrack(CreateRecordingWithSideInfo(), remap);
+
+            FacialRecordedDownstream data = character.RecordedDownstream;
+            for (int i = 0; i < data.Slots.Count; i++)
+            {
+                Assert.That(data.Slots[i].recordedId, Is.Not.EqualTo(RecFixtureWriter.AnalogSlotId), "除外した入力源のスロットを残さない");
+            }
+
+            SourceOutputFrame after = new TimelineRecordedFrameBuilder(character).Build(0.75d, Dt);
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+            for (int s = 0; s < after.SlotsPerLayer; s++)
+            {
+                if (!after.IsSlotPresent(layer, s))
+                {
+                    continue;
+                }
+
+                Assert.That(after.GetSlotId(layer, s), Is.Not.EqualTo(RecFixtureWriter.AnalogSlotId), "除外した入力源を present にしない");
+                Assert.That(after.GetSlotActiveExpressionCount(layer, s), Is.EqualTo(0), "除外した入力源の active 集合を適用しない");
+                Assert.That(after.SlotHasExpressionWeights(layer, s), Is.False, "除外した入力源の適用度を適用しない");
+            }
         }
 
         [Test]
@@ -236,14 +268,14 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             };
         }
 
-        private FacialCharacterTrack ExportCharacterTrack(RecFixtureWriter.Recording recording)
+        private FacialCharacterTrack ExportCharacterTrack(RecFixtureWriter.Recording recording, RecSourceRemap remap = null)
         {
             var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
             RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
             _created.Add(profile);
 
             RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
-            TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(recorded, profile, null, null);
+            TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(recorded, profile, remap, null);
             _created.Add(timeline);
             return FacialCharacterTrackBinding.CollectCharacterTracks(timeline)[0];
         }

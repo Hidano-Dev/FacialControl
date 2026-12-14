@@ -75,8 +75,10 @@ namespace Hidano.FacialControl.Timeline.Editor
                             continue;
                         }
 
+                        // 対応表で除外した入力源は、値トラックと同じく付随情報（適用度・active 集合）も残さない。
+                        // 残すと、除外した入力源の active 表情の OverrideMask が Timeline の再生で効き続ける。
                         string id = frame.GetSlotId(l, s);
-                        if (string.IsNullOrEmpty(id) || FindSlot(layerSlots[l], id) >= 0)
+                        if (string.IsNullOrEmpty(id) || FindSlot(layerSlots[l], id) >= 0 || !remap.TryMapSource(id, out _))
                         {
                             continue;
                         }
