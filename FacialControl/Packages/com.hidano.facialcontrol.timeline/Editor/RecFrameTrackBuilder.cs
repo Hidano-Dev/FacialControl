@@ -92,6 +92,9 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             public long FrameCount { get; set; }
 
+            /// <summary>フレームの間を補間して書き出したか（付随情報の適用度も補間する）。</summary>
+            public bool Interpolate { get; set; }
+
             public List<ValueTrack> ValueTracks { get; } = new List<ValueTrack>();
 
             public List<GazeTrack> GazeTracks { get; } = new List<GazeTrack>();
@@ -254,7 +257,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                     }
 
                     bool present = frame.IsGazePresent(g) && frame.IsGazeValid(g);
-                    gaze.Add(t, present ? frame.GetGazeX(g) : 0f, present ? frame.GetGazeY(g) : 0f);
+                    gaze.Add(t, frame.GetGazeX(g), frame.GetGazeY(g), present);
                 }
 
                 // このフレームの目線のレイアウトに無い目（録画中に目線の入力源が外れた等）は、REC 再生では入力なし（rest 回転）になる。
@@ -271,6 +274,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             {
                 DurationSeconds = duration,
                 FrameCount = frameCount,
+                Interpolate = interpolate,
                 LayerWeightTracks = LayerWeightTrackBuilder.Build(layerWeightSamples, interpolate),
             };
 
@@ -690,6 +694,8 @@ namespace Hidano.FacialControl.Timeline.Editor
         private sealed class GazeAccumulator
         {
             private bool _addedThisFrame;
+            private bool _hasPrevious;
+            private bool _previousValid;
 
             public GazeAccumulator(string channelId, bool isLeftEye, bool interpolate, float startTime, bool appearedAfterFirstFrame)
             {
@@ -699,8 +705,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                 Y = new RecCurveAccumulator(interpolate);
                 if (appearedAfterFirstFrame && startTime > 0f)
                 {
-                    X.Add(0f, 0f);
-                    Y.Add(0f, 0f);
+                    // 現れる前は入力なし（無効と同じ）。
+                    Append(0f, 0f, 0f, false);
                 }
             }
 
@@ -712,10 +718,10 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             public RecCurveAccumulator Y { get; }
 
-            public void Add(float time, float x, float y)
+            /// <summary>このフレームの目線（<paramref name="valid"/> が false なら入力なしとして 0 を書く）。</summary>
+            public void Add(float time, float x, float y, bool valid)
             {
-                X.Add(time, x);
-                Y.Add(time, y);
+                Append(time, valid ? x : 0f, valid ? y : 0f, valid);
                 _addedThisFrame = true;
             }
 
@@ -724,11 +730,21 @@ namespace Hidano.FacialControl.Timeline.Editor
             {
                 if (!_addedThisFrame)
                 {
-                    X.Add(time, 0f);
-                    Y.Add(time, 0f);
+                    Append(time, 0f, 0f, false);
                 }
 
                 _addedThisFrame = false;
+            }
+
+            // REC 再生は、前後のフレームの目線がどちらも有効なときだけ補間する。それ以外は前のフレームの値を保ってから切り替える
+            // （補間モードのカーブの段差）。
+            private void Append(float time, float x, float y, bool valid)
+            {
+                bool step = _hasPrevious && !(valid && _previousValid);
+                X.Add(time, x, step);
+                Y.Add(time, y, step);
+                _hasPrevious = true;
+                _previousValid = valid;
             }
 
             public bool HasSameOutput(GazeAccumulator other)

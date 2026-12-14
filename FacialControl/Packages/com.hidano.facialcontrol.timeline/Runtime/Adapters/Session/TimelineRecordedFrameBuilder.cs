@@ -182,7 +182,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
                 _frame.RestoreSlotActiveExpressions(i / slotsPerLayer, i % slotsPerLayer, default);
             }
 
-            _data.ApplyRecord(_data.FindRecord(timeSeconds), _frame, _scratch, _slotSideInfoEnabled);
+            _data.ApplyAt(timeSeconds, _frame, _scratch, _slotSideInfoEnabled);
 
             for (int i = 0; i < _gazeClips.Length; i++)
             {

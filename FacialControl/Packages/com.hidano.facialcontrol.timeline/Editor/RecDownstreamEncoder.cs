@@ -152,13 +152,21 @@ namespace Hidano.FacialControl.Timeline.Editor
             cursor = recording.CreateCursor();
             // フレーム n の始まりの時刻は、値トラック・REC 再生と同じ規則（RecFrameTiming: 開始オフセット + フレーム 1..n の dt の和）。
             var timing = new RecFrameTiming(RecFrameTiming.ResolveStartOffset(recording));
+            // 各レコードの 1 つ前のフレームの始まり（補間で、その時刻から レコードの時刻までを前のレコードから補間する）。
+            var previousFrameTimes = new List<double>();
+            double previousFrameTime = 0d;
             bool firstFrame = true;
             while (cursor.MoveNext())
             {
                 SourceOutputFrame frame = cursor.Frame;
 
                 // ただしフレーム 0 のレコードは 0 秒に置く（REC 再生はオフセットより前もフレーム 0 を出すため）。
+                double frameStart = timing.CurrentStartSeconds;
                 double time = timing.Advance(frame.DeltaTime);
+                if (!firstFrame)
+                {
+                    previousFrameTime = frameStart;
+                }
                 bool isFirstFrame = firstFrame;
                 firstFrame = false;
                 if (handleMap.Length != frame.ExpressionCount || cursor.FrameLayoutChanged)
@@ -273,6 +281,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 if (!hasPrevious || !SequenceEqual(currentInts, previousInts) || !SequenceEqual(currentFloats, previousFloats))
                 {
                     times.Add(isFirstFrame ? 0d : time);
+                    previousFrameTimes.Add(isFirstFrame ? 0d : previousFrameTime);
                     intOffsets.Add(ints.Count);
                     floatOffsets.Add(floats.Count);
                     ints.AddRange(currentInts);
@@ -296,7 +305,9 @@ namespace Hidano.FacialControl.Timeline.Editor
                 intOffsets,
                 floatOffsets,
                 ints,
-                floats);
+                floats,
+                built.Interpolate,
+                previousFrameTimes);
 
             for (int l = 0; l < layerCount; l++)
             {

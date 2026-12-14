@@ -51,6 +51,10 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
         [SerializeField] private int[] recordInts = Array.Empty<int>();
         [SerializeField] private float[] recordFloats = Array.Empty<float>();
 
+        // ---- 補間（Export の「フレームの間を補間」）。各レコードの 1 つ前のフレームの始まりの時刻 ----
+        [SerializeField] private bool interpolate;
+        [SerializeField] private double[] recordPreviousFrameTimes = Array.Empty<double>();
+
         [NonSerialized] private DownstreamConfigSnapshot _snapshot;
 
         /// <summary>録画由来の情報を持つか。</summary>
@@ -227,11 +231,127 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
             frame.SetStateSourceCount(stateCount);
         }
 
+        /// <summary>
+        /// 時刻 <paramref name="timeSeconds"/> の付随情報をフレームへ書く（<see cref="ApplyRecord"/> にその時刻のレコードを渡すのと同じ。ヒープ確保をしない）。
+        /// フレームの間を補間して書き出した記録では、REC 再生（<c>SourceOutputFrame.LerpFrom</c>）と同じく、次のレコードのフレームの
+        /// 直前のフレームの区間で、適用度（スロットの適用度・抑止後の適用度と状態入力源の適用度）を次のレコードへ向けて補間する。
+        /// 離散の情報（扱うかどうか・active な集合・系1・参加）は今のレコードのまま。
+        /// </summary>
+        public void ApplyAt(double timeSeconds, SourceOutputFrame frame, Scratch scratch, ReadOnlySpan<bool> slotEnabled = default)
+        {
+            int record = FindRecord(timeSeconds);
+            ApplyRecord(record, frame, scratch, slotEnabled);
+            if (!interpolate || record < 0 || record + 1 >= recordTimes.Length || record + 1 >= recordPreviousFrameTimes.Length)
+            {
+                return;
+            }
+
+            // 次のレコードは時刻 recordTimes[r+1] のフレームで、その 1 つ前のフレームは recordPreviousFrameTimes[r+1] から始まる
+            // （レコードは付随情報が変わったフレームにだけあるので、それより前のフレームは今のレコードと同じで補間しても変わらない）。
+            double from = recordPreviousFrameTimes[record + 1];
+            double to = recordTimes[record + 1];
+            if (!(to > from) || timeSeconds < from || timeSeconds >= to)
+            {
+                return;
+            }
+
+            LerpTowardRecord(record + 1, (float)((timeSeconds - from) / (to - from)), frame, scratch, slotEnabled);
+        }
+
+        // フレームに書いた今のレコードの適用度を、レコード next の適用度へ向けて u（0..1）だけ補間する。
+        // REC 再生と同じく、スロットは両方に適用度の記録があるとき、状態入力源は両方にある数だけ、Expression ごとに（扱わないものは 0 として）補間する。
+        private void LerpTowardRecord(int next, float u, SourceOutputFrame frame, Scratch scratch, ReadOnlySpan<bool> slotEnabled)
+        {
+            int ip = recordIntOffsets[next];
+            int fp = recordFloatOffsets[next];
+            int e = layoutExpressionIds.Length;
+            ip += (layers.Length + 31) >> 5;
+
+            int slotCount = recordInts[ip++];
+            for (int i = 0; i < slotCount; i++)
+            {
+                int flat = recordInts[ip++];
+                int layer = flat / slotsPerLayer;
+                int slot = flat % slotsPerLayer;
+                bool hasWeights = recordInts[ip++] != 0;
+                ReadWeights(ref ip, ref fp, e, scratch.NextHandled, scratch.NextWeights, scratch.NextSuppressedWeights, withSuppressed: true);
+                SkipHandles(ref ip);
+                bool enabled = slotEnabled.IsEmpty || ((uint)flat < (uint)slotEnabled.Length && slotEnabled[flat]);
+                if (!hasWeights || !enabled || !frame.SlotHasExpressionWeights(layer, slot))
+                {
+                    continue;
+                }
+
+                for (int h = 0; h < e; h++)
+                {
+                    bool handled = frame.TryGetSlotExpressionWeight(layer, slot, h, out float weight);
+                    frame.TryGetSlotSuppressedExpressionWeight(layer, slot, h, out float suppressed);
+                    scratch.Handled[h] = handled;
+                    scratch.Weights[h] = Lerp(handled ? weight : 0f, scratch.NextWeights[h], u);
+                    scratch.SuppressedWeights[h] = Lerp(handled ? suppressed : 0f, scratch.NextSuppressedWeights[h], u);
+                }
+
+                frame.RestoreSlotExpressionWeights(
+                    layer,
+                    slot,
+                    true,
+                    new ReadOnlySpan<bool>(scratch.Handled, 0, e),
+                    new ReadOnlySpan<float>(scratch.Weights, 0, e),
+                    new ReadOnlySpan<float>(scratch.SuppressedWeights, 0, e));
+            }
+
+            SkipHandles(ref ip); // 系1
+
+            int stateCount = recordInts[ip++];
+            int lerpStates = Math.Min(stateCount, frame.StateSourceCount);
+            for (int i = 0; i < stateCount; i++)
+            {
+                ReadWeights(ref ip, ref fp, e, scratch.NextHandled, scratch.NextWeights, scratch.NextSuppressedWeights, withSuppressed: false);
+                SkipHandles(ref ip);
+                if (i >= lerpStates)
+                {
+                    continue;
+                }
+
+                for (int h = 0; h < e; h++)
+                {
+                    bool handled = frame.TryGetStateSourceExpressionWeight(i, h, out float weight);
+                    scratch.Handled[h] = handled;
+                    scratch.Weights[h] = Lerp(handled ? weight : 0f, scratch.NextWeights[h], u);
+                }
+
+                int activeCount = Math.Min(frame.GetStateSourceActiveExpressionCount(i), scratch.Handles.Length);
+                for (int a = 0; a < activeCount; a++)
+                {
+                    scratch.Handles[a] = frame.GetStateSourceActiveExpressionHandle(i, a);
+                }
+
+                frame.RestoreStateSource(
+                    i,
+                    new ReadOnlySpan<bool>(scratch.Handled, 0, e),
+                    new ReadOnlySpan<float>(scratch.Weights, 0, e),
+                    new ReadOnlySpan<int>(scratch.Handles, 0, activeCount));
+            }
+        }
+
+        private static float Lerp(float a, float b, float u) => a + ((b - a) * u);
+
+        private void SkipHandles(ref int ip)
+        {
+            int count = recordInts[ip++];
+            ip += count;
+        }
+
         private void ReadWeights(ref int ip, ref int fp, int e, Scratch scratch, bool withSuppressed)
         {
-            Array.Clear(scratch.Handled, 0, e);
-            Array.Clear(scratch.Weights, 0, e);
-            Array.Clear(scratch.SuppressedWeights, 0, e);
+            ReadWeights(ref ip, ref fp, e, scratch.Handled, scratch.Weights, scratch.SuppressedWeights, withSuppressed);
+        }
+
+        private void ReadWeights(ref int ip, ref int fp, int e, bool[] handledOut, float[] weightsOut, float[] suppressedOut, bool withSuppressed)
+        {
+            Array.Clear(handledOut, 0, e);
+            Array.Clear(weightsOut, 0, e);
+            Array.Clear(suppressedOut, 0, e);
             int count = recordInts[ip++];
             for (int i = 0; i < count; i++)
             {
@@ -240,9 +360,9 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
                 float suppressed = withSuppressed ? recordFloats[fp++] : 0f;
                 if ((uint)handle < (uint)e)
                 {
-                    scratch.Handled[handle] = true;
-                    scratch.Weights[handle] = weight;
-                    scratch.SuppressedWeights[handle] = suppressed;
+                    handledOut[handle] = true;
+                    weightsOut[handle] = weight;
+                    suppressedOut[handle] = suppressed;
                 }
             }
         }
@@ -275,7 +395,9 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
             IReadOnlyList<int> recordIntOffsets,
             IReadOnlyList<int> recordFloatOffsets,
             IReadOnlyList<int> recordInts,
-            IReadOnlyList<float> recordFloats)
+            IReadOnlyList<float> recordFloats,
+            bool interpolate = false,
+            IReadOnlyList<double> recordPreviousFrameTimes = null)
         {
             if (snapshot == null)
             {
@@ -297,6 +419,8 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
                 recordFloatOffsets = ToArray(recordFloatOffsets),
                 recordInts = ToArray(recordInts),
                 recordFloats = ToArray(recordFloats),
+                interpolate = interpolate && recordPreviousFrameTimes != null && recordPreviousFrameTimes.Count == recordTimes.Count,
+                recordPreviousFrameTimes = ToArray(recordPreviousFrameTimes),
             };
 
             result.layers = new LayerEntry[snapshot.Layers.Count];
@@ -374,9 +498,19 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
                 Weights = new float[n];
                 SuppressedWeights = new float[n];
                 Handles = new int[n];
+                NextHandled = new bool[n];
+                NextWeights = new float[n];
+                NextSuppressedWeights = new float[n];
             }
 
             public bool[] Handled { get; }
+
+            /// <summary>補間で読む次のレコードの適用度。</summary>
+            public bool[] NextHandled { get; }
+
+            public float[] NextWeights { get; }
+
+            public float[] NextSuppressedWeights { get; }
 
             public float[] Weights { get; }
 

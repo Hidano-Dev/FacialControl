@@ -23,6 +23,8 @@ namespace Hidano.FacialControl.Timeline.Editor
         private const float StepTangent = float.PositiveInfinity;
 
         private readonly List<Keyframe> _keys = new List<Keyframe>();
+        // _keys と同じ並び。true のキーは、直前のキーからそのキーまでを補間せず直前の値で保つ（補間モードの段差）。
+        private readonly List<bool> _stepIn = new List<bool>();
         private bool _hasSample;
         private bool _lastStored;
         private float _lastTime;
@@ -40,11 +42,16 @@ namespace Hidano.FacialControl.Timeline.Editor
         public bool IsEmpty => !_hasSample;
 
         /// <summary>時刻 <paramref name="time"/>（秒。非減少）のフレームの値を足す。</summary>
-        public void Add(float time, float value)
+        /// <param name="stepFromPrevious">
+        /// 補間モードで、直前のフレームからこのフレームまでを補間せず、直前のフレームの値を保ってからこのフレームで切り替えるか
+        /// （REC 再生が補間しない区間。例: 目線の片方が無効）。値の保持モードでは意味を持たない。
+        /// </param>
+        public void Add(float time, float value, bool stepFromPrevious = false)
         {
             if (!_hasSample)
             {
                 _keys.Add(new Keyframe(time, value));
+                _stepIn.Add(false);
                 _hasSample = true;
                 _lastStored = true;
             }
@@ -54,15 +61,18 @@ namespace Hidano.FacialControl.Timeline.Editor
                 {
                     // 補間では、一定だった区間の終わり（変化の直前のフレーム）にもキーが要る。
                     _keys.Add(new Keyframe(_lastTime, _lastValue));
+                    _stepIn.Add(false);
                 }
 
                 if (_keys.Count > 0 && _keys[_keys.Count - 1].time == time)
                 {
                     // 同じ時刻（dt 0 のフレーム）は後勝ち。
                     _keys.RemoveAt(_keys.Count - 1);
+                    _stepIn.RemoveAt(_stepIn.Count - 1);
                 }
 
                 _keys.Add(new Keyframe(time, value));
+                _stepIn.Add(stepFromPrevious);
                 _lastStored = true;
             }
             else
@@ -100,7 +110,8 @@ namespace Hidano.FacialControl.Timeline.Editor
             for (int i = 0; i < _keys.Count; i++)
             {
                 if (_keys[i].time != other._keys[i].time
-                    || BitConverter.SingleToInt32Bits(_keys[i].value) != BitConverter.SingleToInt32Bits(other._keys[i].value))
+                    || BitConverter.SingleToInt32Bits(_keys[i].value) != BitConverter.SingleToInt32Bits(other._keys[i].value)
+                    || _stepIn[i] != other._stepIn[i])
                 {
                     return false;
                 }
@@ -124,8 +135,11 @@ namespace Hidano.FacialControl.Timeline.Editor
                 Keyframe key = keys[i];
                 if (Interpolate)
                 {
-                    key.inTangent = i > 0 ? Slope(keys[i - 1], key) : 0f;
-                    key.outTangent = i + 1 < keys.Count ? Slope(key, keys[i + 1]) : 0f;
+                    // 段差の区間（次のキーの stepIn）は、左のキーの値で保ってから右のキーで切り替える（接線を無限大にする）。
+                    bool stepIn = i < _stepIn.Count && _stepIn[i];
+                    bool stepOut = i + 1 < _stepIn.Count && _stepIn[i + 1];
+                    key.inTangent = stepIn ? StepTangent : (i > 0 ? Slope(keys[i - 1], key) : 0f);
+                    key.outTangent = stepOut ? StepTangent : (i + 1 < keys.Count ? Slope(key, keys[i + 1]) : 0f);
                 }
                 else
                 {

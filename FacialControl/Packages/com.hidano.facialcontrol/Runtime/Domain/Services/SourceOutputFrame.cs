@@ -672,6 +672,7 @@ namespace Hidano.FacialControl.Domain.Services
         /// <paramref name="from"/> と <paramref name="to"/> の間を <paramref name="t"/>（0..1）で補間したフレームにする。
         /// 離散の情報（validity・ContributeMask・active な集合・系1・参加など）は <paramref name="to"/> のものを使い、
         /// 連続の値（BlendShape 値・補間率・適用度・レイヤー weight・目線の xy）だけを、両方に記録があるところで線形補間する。
+        /// スロットは番号ではなく入力源 id で対応づけ（同じレイヤーの中）、<paramref name="from"/> に同じ id が無ければ <paramref name="to"/> の値のまま。
         /// 2 つのレイアウトが違えば <paramref name="to"/> をそのまま写す。<paramref name="t"/> が 1 以上なら <paramref name="to"/> と同じ。
         /// </summary>
         public void LerpFrom(SourceOutputFrame from, SourceOutputFrame to, float t)
@@ -695,21 +696,29 @@ namespace Hidano.FacialControl.Domain.Services
             int slots = _slotPresent.Length;
             for (int slot = 0; slot < slots; slot++)
             {
-                if (!_slotPresent[slot] || !from._slotPresent[slot])
+                if (!_slotPresent[slot])
                 {
                     continue;
                 }
 
-                LerpRange(from._slotValues, _slotValues, slot * bs, bs, t);
-                if (_slotProvidesCoverage[slot] && from._slotProvidesCoverage[slot])
+                // スロットは番号ではなく入力源 id で対応づける（録画中に前の入力源が外れて後ろが詰まると、同じ番号に別の入力源が入る）。
+                // 相手に同じ id が無ければ補間しない。Timeline の値トラックも (レイヤー, id) ごとなので同じ規則になる。
+                int fromSlot = from.FindPresentSlotWithSameId(slot, _slotIds[slot]);
+                if (fromSlot < 0)
                 {
-                    LerpRange(from._slotCoverage, _slotCoverage, slot * bs, bs, t);
+                    continue;
                 }
 
-                if (_slotHasWeights[slot] && from._slotHasWeights[slot])
+                LerpRange(from._slotValues, fromSlot * bs, _slotValues, slot * bs, bs, t);
+                if (_slotProvidesCoverage[slot] && from._slotProvidesCoverage[fromSlot])
                 {
-                    LerpRange(from._slotWeights, _slotWeights, slot * e, e, t);
-                    LerpRange(from._slotSuppressedWeights, _slotSuppressedWeights, slot * e, e, t);
+                    LerpRange(from._slotCoverage, fromSlot * bs, _slotCoverage, slot * bs, bs, t);
+                }
+
+                if (_slotHasWeights[slot] && from._slotHasWeights[fromSlot])
+                {
+                    LerpRange(from._slotWeights, fromSlot * e, _slotWeights, slot * e, e, t);
+                    LerpRange(from._slotSuppressedWeights, fromSlot * e, _slotSuppressedWeights, slot * e, e, t);
                 }
             }
 
@@ -731,11 +740,48 @@ namespace Hidano.FacialControl.Domain.Services
         // to[i] = from[i] + (to[i] - from[i]) * t（to はこのフレームの配列で、既に to の値が入っている）。
         private static void LerpRange(float[] from, float[] to, int start, int length, float t)
         {
-            int end = start + length;
-            for (int i = start; i < end; i++)
+            LerpRange(from, start, to, start, length, t);
+        }
+
+        private static void LerpRange(float[] from, int fromStart, float[] to, int toStart, int length, float t)
+        {
+            for (int i = 0; i < length; i++)
             {
-                to[i] = from[i] + ((to[i] - from[i]) * t);
+                float a = from[fromStart + i];
+                to[toStart + i] = a + ((to[toStart + i] - a) * t);
             }
+        }
+
+        // 平坦なスロット番号 slot と同じレイヤーで、id が id の記録されたスロット（無ければ -1）。同じ番号を先に見る。確保はしない。
+        private int FindPresentSlotWithSameId(int slot, string id)
+        {
+            if (_slotPresent[slot] && SameId(_slotIds[slot], id))
+            {
+                return slot;
+            }
+
+            int perLayer = SlotsPerLayer;
+            if (perLayer <= 0)
+            {
+                return -1;
+            }
+
+            int layerStart = slot - (slot % perLayer);
+            for (int s = layerStart; s < layerStart + perLayer; s++)
+            {
+                if (s != slot && _slotPresent[s] && SameId(_slotIds[s], id))
+                {
+                    return s;
+                }
+            }
+
+            return -1;
+        }
+
+        // id は記録の文字列（RecStringTable で共有）なので、参照が同じなら比較を省ける。
+        private static bool SameId(string a, string b)
+        {
+            return ReferenceEquals(a, b) || string.Equals(a, b, StringComparison.Ordinal);
         }
 
         private bool HasSameLayout(SourceOutputFrame other)

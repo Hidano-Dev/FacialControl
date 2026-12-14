@@ -517,7 +517,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         /// <summary>
         /// dt が不均一で開始オフセット付きの録画で、REC 再生（<see cref="RecFramePlayer"/> の再生位置 t）と、書き出した Timeline の
         /// 時刻 t の評価が、フレーム境界の直前・直後・区間の中ほど・オフセットより前・終わりの後で一致する（保持・補間の両方）。
-        /// 値・レイヤー weight・目線は両モード、付随情報（適用度）は保持モードで比べる。
+        /// 値・レイヤー weight・目線・付随情報（スロットと状態入力源の適用度）を両モードで比べる。
         /// </summary>
         [TestCase(false)]
         [TestCase(true)]
@@ -551,6 +551,9 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                             RecFixtureWriter.EmotionLayerIndex, 0, RecFixtureWriter.AnalogSlotId, InputSourceType.ValueProvider, true, values, mask, false, default);
                         frame.RestoreSlotExpressionWeights(
                             RecFixtureWriter.EmotionLayerIndex, 0, true, new[] { true }, new[] { FrameValue(n) }, new[] { FrameValue(n) });
+                        frame.EnsureStateSourceCapacity(1);
+                        frame.RestoreStateSource(0, new[] { true }, new[] { 1f - FrameValue(n) }, default);
+                        frame.SetStateSourceCount(1);
                         frame.CaptureGaze(0, true, FrameValue(n), -FrameValue(n));
                         frame.CaptureGaze(1, true, FrameValue(n), -FrameValue(n));
                         visit(frame);
@@ -602,13 +605,141 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 (float X, float Y) actualGaze = EffectiveGaze(actual, true);
                 Assert.That(actualGaze.X, Is.EqualTo(expectedGaze.X).Within(1e-4f), at + " の目線 x");
                 Assert.That(actualGaze.Y, Is.EqualTo(expectedGaze.Y).Within(1e-4f), at + " の目線 y");
-                if (!interpolate)
+                Assert.That(expected.TryGetSlotExpressionWeight(layer, 0, 0, out float expectedWeight), Is.True, at);
+                Assert.That(actual.TryGetSlotExpressionWeight(layer, 0, 0, out float actualWeight), Is.True, at);
+                Assert.That(actualWeight, Is.EqualTo(expectedWeight).Within(1e-4f), at + " の付随情報（適用度）");
+                Assert.That(expected.TryGetSlotSuppressedExpressionWeight(layer, 0, 0, out float expectedSuppressed), Is.True, at);
+                Assert.That(actual.TryGetSlotSuppressedExpressionWeight(layer, 0, 0, out float actualSuppressed), Is.True, at);
+                Assert.That(actualSuppressed, Is.EqualTo(expectedSuppressed).Within(1e-4f), at + " の付随情報（抑止後の適用度）");
+                Assert.That(expected.TryGetStateSourceExpressionWeight(0, 0, out float expectedState), Is.True, at);
+                Assert.That(actual.TryGetStateSourceExpressionWeight(0, 0, out float actualState), Is.True, at);
+                Assert.That(actualState, Is.EqualTo(expectedState).Within(1e-4f), at + " の付随情報（状態入力源の適用度）");
+            }
+        }
+
+        /// <summary>
+        /// 補間モードで、入力源 A（スロット 0、値 0.1）を外して後ろの B（スロット 1、値 0.3 → 0.5）がスロット 0 へ詰まっても、
+        /// REC 再生と Timeline のどちらも A と B を混ぜず、B どうしを補間する（スロットを id で対応づける）。外す直前の区間を含む複数の時刻で比べる。
+        /// </summary>
+        [Test]
+        public void Export_InterpolateSourceRemovedAndSlotsShift_MatchesRecPlaybackAtSameTimes()
+        {
+            const double removeAt = 0.5d;
+            var recording = new RecFixtureWriter.Recording
+            {
+                IncludeAnalogSlot = false,
+                IncludeGaze = false,
+                CustomizeFrame = (frame, time) =>
                 {
-                    Assert.That(expected.TryGetSlotExpressionWeight(layer, 0, 0, out float expectedWeight), Is.True, at);
-                    Assert.That(actual.TryGetSlotExpressionWeight(layer, 0, 0, out float actualWeight), Is.True, at);
-                    Assert.That(actualWeight, Is.EqualTo(expectedWeight), at + " の付随情報");
+                    int bs = frame.BlendShapeCount;
+                    var values = new float[bs];
+                    var mask = new bool[bs];
+                    mask[RecFixtureWriter.SquintIndex] = true;
+                    int slot = 0;
+                    if (time < removeAt)
+                    {
+                        values[RecFixtureWriter.SquintIndex] = 0.1f;
+                        frame.RestoreSlot(RecFixtureWriter.EmotionLayerIndex, slot++, RecFixtureWriter.AnalogSlotId,
+                            InputSourceType.ValueProvider, true, values, mask, false, default);
+                        frame.RestoreSlotExpressionWeights(RecFixtureWriter.EmotionLayerIndex, 0, true, new[] { true }, new[] { 0.1f }, new[] { 0.1f });
+                    }
+
+                    // B は A が外れたフレームで 0.3 → 0.5 に変わる（id で対応づければ B どうしで補間される）。
+                    float b = time < removeAt ? 0.3f : 0.5f;
+                    values[RecFixtureWriter.SquintIndex] = b;
+                    frame.RestoreSlot(RecFixtureWriter.EmotionLayerIndex, slot, RecFixtureWriter.ValueProviderSourceId,
+                        InputSourceType.ValueProvider, true, values, mask, false, default);
+                    frame.RestoreSlotExpressionWeights(RecFixtureWriter.EmotionLayerIndex, slot, true, new[] { true }, new[] { b }, new[] { b });
+                },
+            };
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            TimelineRecordedFrameBuilder builder = CreateInterpolatedBuilder(recorded);
+
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+            int compared = 0;
+            for (double t = removeAt - 0.05d; t < removeAt + 0.05d; t += 0.0013d)
+            {
+                SourceOutputFrame expected = new RecFramePlayer(recorded, t, interpolate: true).AdvanceFrame(0f);
+                SourceOutputFrame actual = builder.Build(t, 0f);
+                foreach (string id in new[] { RecFixtureWriter.AnalogSlotId, RecFixtureWriter.ValueProviderSourceId })
+                {
+                    int e = FindValidSlot(expected, layer, id);
+                    int a = FindValidSlot(actual, layer, id);
+                    string at = $"t={t:F4} {id}";
+                    Assert.That(a >= 0, Is.EqualTo(e >= 0), at + " の有効");
+                    if (e < 0)
+                    {
+                        continue;
+                    }
+
+                    Assert.That(actual.GetSlotValues(layer, a)[RecFixtureWriter.SquintIndex],
+                        Is.EqualTo(expected.GetSlotValues(layer, e)[RecFixtureWriter.SquintIndex]).Within(1e-4f), at + " の値");
+                    Assert.That(expected.TryGetSlotExpressionWeight(layer, e, 0, out float expectedWeight), Is.True, at);
+                    Assert.That(actual.TryGetSlotExpressionWeight(layer, a, 0, out float actualWeight), Is.True, at);
+                    Assert.That(actualWeight, Is.EqualTo(expectedWeight).Within(1e-4f), at + " の適用度");
+                    compared++;
                 }
             }
+
+            Assert.That(compared, Is.GreaterThan(50));
+        }
+
+        /// <summary>
+        /// 補間モードで、目線が有効 → 無効 → 有効と変わっても、REC 再生と同じく両方が有効な区間だけ補間し、それ以外は
+        /// 直前のフレームの値を保ってから切り替える。境界の前後を含む複数の時刻で比べる。
+        /// </summary>
+        [Test]
+        public void Export_InterpolateGazeValidityChanges_MatchesRecPlaybackAtSameTimes()
+        {
+            var recording = new RecFixtureWriter.Recording
+            {
+                IncludeGaze = false,
+                CustomizeFrame = (frame, time) =>
+                {
+                    bool valid = time < 0.5d || time >= 1.0d;
+                    float x = time < 0.5d ? 0.5f + (float)time * 0.2f : 0.8f;
+                    frame.CaptureGaze(0, valid, x, -x);
+                    frame.CaptureGaze(1, valid, x, -x);
+                },
+            };
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            TimelineRecordedFrameBuilder builder = CreateInterpolatedBuilder(recorded);
+
+            for (double t = 0.4d; t < 1.1d; t += 0.0021d)
+            {
+                SourceOutputFrame expected = new RecFramePlayer(recorded, t, interpolate: true).AdvanceFrame(0f);
+                SourceOutputFrame actual = builder.Build(t, 0f);
+                (float X, float Y) rec = EffectiveGaze(expected, true);
+                (float X, float Y) timeline = EffectiveGaze(actual, true);
+                Assert.That(timeline.X, Is.EqualTo(rec.X).Within(1e-4f), $"t={t:F4} の目線 x");
+                Assert.That(timeline.Y, Is.EqualTo(rec.Y).Within(1e-4f), $"t={t:F4} の目線 y");
+            }
+        }
+
+        private TimelineRecordedFrameBuilder CreateInterpolatedBuilder(RecFrameRecording recorded)
+        {
+            var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
+            RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
+            _created.Add(profile);
+            TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(
+                recorded, profile, null, new RecTimelineExportOptions { InterpolateBetweenFrames = true });
+            _created.Add(timeline);
+            return new TimelineRecordedFrameBuilder(FacialCharacterTrackBinding.CollectCharacterTracks(timeline)[0]);
+        }
+
+        /// <summary>レイヤーの中で、id が <paramref name="id"/> の記録された有効なスロットの番号（無ければ -1）。</summary>
+        private static int FindValidSlot(SourceOutputFrame frame, int layer, string id)
+        {
+            for (int s = 0; s < frame.SlotsPerLayer; s++)
+            {
+                if (frame.IsSlotPresent(layer, s) && frame.IsSlotValid(layer, s)
+                    && string.Equals(frame.GetSlotId(layer, s), id, System.StringComparison.Ordinal))
+                {
+                    return s;
+                }
+            }
+
+            return -1;
         }
 
         [Test]
