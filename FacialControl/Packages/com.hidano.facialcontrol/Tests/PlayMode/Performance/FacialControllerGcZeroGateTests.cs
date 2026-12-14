@@ -3,19 +3,28 @@ using System.Reflection;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Tests.Shared;
 using NUnit.Framework;
-using Unity.Profiling;
 using UnityEngine;
 
 using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Tests.PlayMode.Performance
 {
+    /// <summary>
+    /// FacialController の LateUpdate と Activate / Deactivate の毎フレーム経路が GC 確保しないことを固定する。
+    /// </summary>
+    /// <remarks>
+    /// 計測は「GC Allocated In Frame」の <c>CurrentValue</c> 差分（<see cref="ManagedAllocationProbe"/>）。
+    /// 旧実装の <c>GC.Alloc</c> マーカーの <c>LastValue</c> は完了済みフレームの値しか返さず、
+    /// 同期 [Test] の窓内の確保を検出できなかった（HID-577）。
+    /// </remarks>
     [TestFixture]
     [MediumTest]
     public class FacialControllerGcZeroGateTests : SizedTestFixture
     {
         private const int WarmupFrames = 8;
         private const int MeasurementFrames = 120;
+        private static object s_allocationSink;
 
         private static readonly Action<FacialController> InvokeLateUpdate = CreateLateUpdateDelegate();
 
@@ -60,21 +69,100 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             Assert.That(renderer.GetBlendShapeWeight(0), Is.GreaterThan(0f),
                 "warmup 後に BlendShape 出力が実際に流れている必要がある");
 
-            using var recorder = ProfilerRecorder.StartNew(
-                ProfilerCategory.Memory,
-                "GC.Alloc",
-                1,
-                ProfilerRecorderOptions.SumAllSamplesInFrame
-                    | ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
+            long gcAllocBytes = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () => InvokeLateUpdate(controller), iterations: MeasurementFrames, warmupIterations: 1);
+            Assert.That(gcAllocBytes, Is.EqualTo(0L),
+                "warmup 後の steady-state weight-update call tree 全体で GC 確保は 0 であるべき");
+        }
 
-            for (int i = 0; i < MeasurementFrames; i++)
+        [Test]
+        public void ActivateDeactivate_EveryFrame_AfterWarmup_AllocatesZeroGC()
+        {
+            _controllerGameObject = CreateControllerHost();
+            var controller = _controllerGameObject.AddComponent<FacialController>();
+            FacialProfile profile = CreateProfileWithExpression();
+
+            controller.InitializeWithProfile(profile);
+            Assert.That(controller.IsInitialized, Is.True);
+            Expression expression = profile.Expressions.Span[0];
+
+            int frame = 0;
+            Action step = () =>
             {
+                // 偶数フレームで Activate、奇数フレームで Deactivate。毎フレーム遷移の途中から新遷移が始まる。
+                if ((frame++ & 1) == 0)
+                {
+                    controller.Activate(expression);
+                }
+                else
+                {
+                    controller.Deactivate(expression);
+                }
+
                 InvokeLateUpdate(controller);
+            };
+
+            for (int i = 0; i < WarmupFrames; i++)
+            {
+                step();
             }
 
-            long gcAllocBytes = recorder.LastValue;
+            long gcAllocBytes = ManagedAllocationProbe.MeasureAllocatedBytes(
+                step, iterations: MeasurementFrames, warmupIterations: 0);
             Assert.That(gcAllocBytes, Is.EqualTo(0L),
-                "warmup 後の steady-state weight-update call tree 全体で GC.Alloc は 0 であるべき");
+                "Activate / Deactivate を毎フレーム呼んでも GC 確保は 0 であるべき");
+        }
+
+        [Test]
+        public void ActivateDeactivate_WithInputObserverSubscribed_AfterWarmup_AllocatesZeroGC()
+        {
+            _controllerGameObject = CreateControllerHost();
+            var controller = _controllerGameObject.AddComponent<FacialController>();
+            FacialProfile profile = CreateProfileWithExpression();
+
+            controller.InitializeWithProfile(profile);
+            controller.InputObservationBus.Subscribe(new ExpressionObservationSpy());
+            Expression expression = profile.Expressions.Span[0];
+
+            int frame = 0;
+            Action step = () =>
+            {
+                if ((frame++ & 1) == 0)
+                {
+                    controller.Activate(expression);
+                }
+                else
+                {
+                    controller.Deactivate(expression);
+                }
+
+                controller.SetLayerWeight("emotion", (frame & 3) * 0.25f);
+                InvokeLateUpdate(controller);
+            };
+
+            for (int i = 0; i < WarmupFrames; i++)
+            {
+                step();
+            }
+
+            long gcAllocBytes = ManagedAllocationProbe.MeasureAllocatedBytes(
+                step, iterations: MeasurementFrames, warmupIterations: 0);
+            Assert.That(gcAllocBytes, Is.EqualTo(0L),
+                "observer 購読中（録画中相当）でも Activate / Deactivate / SetLayerWeight の経路は GC 確保 0 であるべき");
+        }
+
+        [Test]
+        public void AllocationProbe_DeliberateAllocationInWindow_IsDetected()
+        {
+            long large = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () => s_allocationSink = new byte[256], iterations: MeasurementFrames, warmupIterations: 0);
+            long small = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () => s_allocationSink = new object(), iterations: 1, warmupIterations: 0);
+            s_allocationSink = null;
+
+            Assert.That(large, Is.GreaterThanOrEqualTo(256L * MeasurementFrames),
+                "計測器が窓内の確保を検出できない（空振りの 0 ゲートになっている）。");
+            Assert.That(small, Is.GreaterThan(0L), "1 オブジェクトの小さな確保も検出できること");
         }
 
         [Test]
