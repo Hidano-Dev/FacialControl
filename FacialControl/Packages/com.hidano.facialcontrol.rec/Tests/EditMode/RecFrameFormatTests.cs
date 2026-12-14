@@ -118,6 +118,46 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void TryRead_FooterFrameCountBeyondLimit_ReturnsFalseWithReason()
+        {
+            // 1 フレームしか無いファイルに巨大なフレーム数を書いても、読み込みで拒否する（展開で事実上止まらないようにする）。
+            byte[] bytes = Record(1, _ => 0.02f, _ => 1, out _, footerFrameCount: long.MaxValue);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("Footer frame count"));
+        }
+
+        [Test]
+        public void TryRead_FooterFrameCountAtLimit_IsAccepted()
+        {
+            byte[] bytes = Record(1, _ => 0.02f, _ => 1, out _, footerFrameCount: RecFrameFormat.MaxFrameCount);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            Assert.That(recording.FrameCount, Is.EqualTo(RecFrameFormat.MaxFrameCount));
+        }
+
+        [Test]
+        public void TryRead_LayoutTooLargeToAllocate_ReturnsFalseWithReason()
+        {
+            // 各寸法は上限内でも、掛け合わせると数 GB を確保させる Layout は、確保の前に拒否する。
+            byte[] bytes = FileWithLayout(layerCount: 1, slotsPerLayer: 32768, blendShapeCount: 65535, expressionCount: 0);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("Layout"));
+        }
+
+        [Test]
+        public void TryRead_LargeButRealisticLayout_IsAccepted()
+        {
+            // 10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情は読める。
+            byte[] bytes = FileWithLayout(layerCount: 10, slotsPerLayer: 8, blendShapeCount: 2000, expressionCount: 512);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out _, out string error), Is.True, error);
+        }
+
+        [Test]
         public void TryRead_SessionRecord_RestoresSnapshotAndMetadata()
         {
             SourceOutputFrame frame = RecFrameTestData.CreateFrame();
@@ -206,7 +246,8 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             out List<string> expected,
             bool withFooter = true,
             Action<SourceOutputFrame, int> beforeFill = null,
-            List<int> recordCounts = null)
+            List<int> recordCounts = null,
+            long? footerFrameCount = null)
         {
             expected = new List<string>();
             var output = new List<byte>(Header());
@@ -229,7 +270,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             if (withFooter)
             {
                 var footer = new byte[RecFrameFormat.FooterRecordSize];
-                RecFrameFormat.WriteFooterRecord(footer, frameCount, duration, 9.5d, records);
+                RecFrameFormat.WriteFooterRecord(footer, footerFrameCount ?? frameCount, duration, 9.5d, records);
                 output.AddRange(footer);
             }
 
@@ -247,6 +288,29 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             }
 
             Assert.That(cursor.MoveNext(), Is.False);
+        }
+
+        /// <summary>Header・Session・Layout だけのファイル（Layout の寸法の検査用。Frame は続けない）。</summary>
+        private static byte[] FileWithLayout(int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount)
+        {
+            var output = new List<byte>(Header());
+            output.AddRange(Session());
+            var writer = new RecByteWriter();
+            int start = writer.BeginRecord(RecFrameFormat.LayoutRecordKind);
+            writer.WriteInt64(0);
+            writer.WriteInt32(layerCount);
+            writer.WriteInt32(slotsPerLayer);
+            writer.WriteInt32(blendShapeCount);
+            writer.WriteInt32(expressionCount);
+            for (int i = 0; i < expressionCount; i++)
+            {
+                writer.WriteString("e" + i);
+            }
+
+            writer.WriteInt32(0);
+            writer.EndRecord(start);
+            output.AddRange(writer.WrittenSpan.ToArray());
+            return output.ToArray();
         }
 
         private static byte[] Header()

@@ -63,6 +63,16 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         /// <summary>Footer のレコードの大きさ（枠を含む）。</summary>
         public const int FooterRecordSize = RecordHeaderSize + FooterPayloadSize;
 
+        /// <summary>
+        /// 1 本の録画のフレーム数の上限（24 時間を 120 fps で録った長さ = 10,368,000 フレーム）。
+        /// </summary>
+        /// <remarks>
+        /// 変化の無いフレームは書かないので、Footer のフレーム数やフレーム番号の飛びはファイルの大きさと比例しない。
+        /// 読む側（カーソル・Export・長さの集計）はフレームを 1 つずつ展開するため、上限が無いと数百 byte のファイルで
+        /// 事実上終わらない処理を起こせる。配信や収録の 1 テイクとして十分に長く、展開しても実用の時間で終わる値にする。
+        /// </remarks>
+        public const long MaxFrameCount = 24L * 60 * 60 * 120;
+
         private const byte MagicF = (byte)'F';
         private const byte MagicR = (byte)'R';
         private const byte MagicE = (byte)'E';
@@ -378,6 +388,11 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                                 throw new RecFormatException($"Frame index {frameIndex} does not advance (previous {lastFrameIndex}).");
                             }
 
+                            if (frameIndex >= MaxFrameCount)
+                            {
+                                throw new RecFormatException($"Frame index {frameIndex} exceeds the limit of {MaxFrameCount} frames.");
+                            }
+
                             if (lastFrameIndex < 0 && frameIndex != 0)
                             {
                                 throw new RecFormatException($"The first frame record is frame {frameIndex}, not 0.");
@@ -433,6 +448,12 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                             footerDurationSeconds = reader.ReadDouble();
                             wallClockSeconds = reader.ReadDouble();
                             uint footerRecordCount = reader.ReadUInt32();
+                            if (footerFrameCount > MaxFrameCount)
+                            {
+                                throw new RecFormatException(
+                                    $"Footer frame count {footerFrameCount} exceeds the limit of {MaxFrameCount} frames.");
+                            }
+
                             if (footerFrameCount < lastFrameIndex + 1)
                             {
                                 throw new RecFormatException(
@@ -609,7 +630,9 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 throw new RecFormatException($"Slot count {layerCount}x{slotsPerLayer} is too large.");
             }
 
-            var expressionIds = new string[reader.ReadCount(ushort.MaxValue)];
+            int expressionCount = reader.ReadCount(ushort.MaxValue);
+            ValidateLayoutSize(layerCount, slotsPerLayer, blendShapeCount, expressionCount);
+            var expressionIds = new string[expressionCount];
             for (int i = 0; i < expressionIds.Length; i++)
             {
                 expressionIds[i] = reader.ReadString(strings);
@@ -631,6 +654,59 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
             return new RecFrameLayout(frameIndex, layerCount, slotsPerLayer, blendShapeCount, expressionIds, gazeChannelIds, gazeIsLeftEye);
         }
+
+        /// <summary>
+        /// Layout の寸法から、読み込み側が確保する配列の大きさを確保の前に見積もり、上限を超えれば拒否する（細工したファイルで
+        /// 数 GB を確保させない）。各寸法の上限だけでは、掛け合わせた大きさ（例: 32768 スロット × 65535 BlendShape）を防げない。
+        /// </summary>
+        internal static void ValidateLayoutSize(int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount)
+        {
+            long slotValueElements;
+            long slotExpressionElements;
+            long estimatedBytes;
+            try
+            {
+                checked
+                {
+                    long slots = (long)layerCount * slotsPerLayer;
+                    slotValueElements = slots * blendShapeCount;
+                    slotExpressionElements = slots * expressionCount;
+                    estimatedBytes = LayoutAllocationCopies
+                        * ((slotValueElements * BytesPerSlotValueElement) + (slotExpressionElements * BytesPerSlotExpressionElement));
+                }
+            }
+            catch (OverflowException)
+            {
+                throw new RecFormatException(
+                    $"Layout {layerCount}x{slotsPerLayer} slots x {blendShapeCount} blend shapes x {expressionCount} expressions is too large.");
+            }
+
+            if (slotValueElements > MaxLayoutArrayElements
+                || slotExpressionElements > MaxLayoutArrayElements
+                || estimatedBytes > MaxLayoutEstimatedBytes)
+            {
+                throw new RecFormatException(
+                    $"Layout {layerCount}x{slotsPerLayer} slots x {blendShapeCount} blend shapes x {expressionCount} expressions "
+                    + $"would need about {estimatedBytes / (1024 * 1024)} MiB to read (limit {MaxLayoutEstimatedBytes / (1024 * 1024)} MiB, "
+                    + $"{MaxLayoutArrayElements} elements per array).");
+            }
+        }
+
+        // Layout の大きさの上限。実用の構成（10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情）は
+        // 配列 1 本あたり 16 万要素・見積もり 4 MiB 程度なので、桁違いの余裕を持たせつつ、細工したファイルで
+        // Editor / 実行プロセスを OOM にさせない値にする。
+        /// <summary>スロット × BlendShape、スロット × Expression の配列 1 本の要素数の上限。</summary>
+        public const long MaxLayoutArrayElements = 1L << 24;
+
+        /// <summary>1 つの Layout を読むのに確保する配列の推定バイト数の上限（256 MiB）。</summary>
+        public const long MaxLayoutEstimatedBytes = 256L * 1024 * 1024;
+
+        // 推定に使う、要素 1 つあたりのバイト数と、同じ大きさの配列を持つ箇所の数。
+        // スロット × BlendShape: 値 float・mask bool・coverage float。スロット × Expression: handled bool・適用度 float × 2・active int。
+        // 復元の状態（RecFrameState）と再生のフレーム（SourceOutputFrame）が同じ大きさを持つので 2 倍。
+        private const long BytesPerSlotValueElement = 4 + 1 + 4;
+        private const long BytesPerSlotExpressionElement = 1 + 4 + 4 + 4;
+        private const long LayoutAllocationCopies = 2;
 
         private static void WriteStrings(RecByteWriter writer, IReadOnlyList<string> values)
         {
