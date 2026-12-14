@@ -505,8 +505,137 @@ namespace Hidano.FacialControl.Domain.Services
         public float GetGazeY(int index) => _gazeY[index];
 
         // ================================================================
+        // 記録からの復元（HID-581 の読み出し / HID-582 の再生）
+        // ================================================================
+
+        /// <summary>
+        /// 記録から復元するフレームを始める。<see cref="BeginFrame"/> と同じく前のフレームの記録を「無し」に戻し、
+        /// フレーム番号と dt は記録の値にする。
+        /// </summary>
+        public void BeginRestoredFrame(long frameIndex, float deltaTime)
+        {
+            FrameIndex = frameIndex - 1;
+            BeginFrame(deltaTime);
+        }
+
+        /// <summary>
+        /// 記録したスロットの出力（値・validity・ContributeMask・補間率）を復元する。
+        /// 各 span は BlendShape 数より短ければ残りをゼロ（mask は false）にする。
+        /// </summary>
+        public void RestoreSlot(
+            int layerIdx,
+            int slotIdx,
+            string slotId,
+            InputSourceType type,
+            bool isValid,
+            ReadOnlySpan<float> values,
+            ReadOnlySpan<bool> contributeMask,
+            bool providesCoverage,
+            ReadOnlySpan<float> coverage)
+        {
+            int slot = CheckedSlot(layerIdx, slotIdx);
+            _slotPresent[slot] = true;
+            _slotIds[slot] = slotId;
+            _slotTypes[slot] = type;
+            _slotValid[slot] = isValid;
+            _slotProvidesCoverage[slot] = providesCoverage;
+
+            int bs = BlendShapeCount;
+            int baseIdx = slot * bs;
+            CopyClamped(values, new Span<float>(_slotValues, baseIdx, bs));
+            CopyClamped(contributeMask, new Span<bool>(_slotMasks, baseIdx, bs));
+            CopyClamped(coverage, new Span<float>(_slotCoverage, baseIdx, bs));
+        }
+
+        /// <summary>
+        /// 記録したスロットの Expression ごとの適用度を復元する。<paramref name="hasWeights"/> が false なら全て「扱わない」にする。
+        /// 各 span は Expression 数より短ければ残りを「扱わない」・ゼロにする。
+        /// </summary>
+        public void RestoreSlotExpressionWeights(
+            int layerIdx,
+            int slotIdx,
+            bool hasWeights,
+            ReadOnlySpan<bool> handled,
+            ReadOnlySpan<float> weights,
+            ReadOnlySpan<float> suppressedWeights)
+        {
+            int slot = CheckedSlot(layerIdx, slotIdx);
+            int e = ExpressionCount;
+            int baseIdx = slot * e;
+            _slotHasWeights[slot] = hasWeights;
+            if (!hasWeights)
+            {
+                Array.Clear(_slotWeightHandled, baseIdx, e);
+                Array.Clear(_slotWeights, baseIdx, e);
+                Array.Clear(_slotSuppressedWeights, baseIdx, e);
+                return;
+            }
+
+            CopyClamped(handled, new Span<bool>(_slotWeightHandled, baseIdx, e));
+            CopyClamped(weights, new Span<float>(_slotWeights, baseIdx, e));
+            CopyClamped(suppressedWeights, new Span<float>(_slotSuppressedWeights, baseIdx, e));
+        }
+
+        /// <summary>記録したスロットの active な Expression のハンドル列（末尾が最新）を復元する。範囲外のハンドルは捨てる。</summary>
+        public void RestoreSlotActiveExpressions(int layerIdx, int slotIdx, ReadOnlySpan<int> handles)
+        {
+            int slot = CheckedSlot(layerIdx, slotIdx);
+            _slotActiveCounts[slot] = CopyHandles(handles, _slotActiveHandles, slot * ExpressionCount);
+        }
+
+        /// <summary>記録した系1 の Activate 集合（ハンドル列）を復元する。範囲外のハンドルは捨てる。</summary>
+        public void RestoreSystem1Activated(ReadOnlySpan<int> handles)
+        {
+            _system1Count = CopyHandles(handles, _system1Handles, 0);
+        }
+
+        /// <summary>
+        /// 記録した状態入力源の <paramref name="index"/> 番目を復元する。容量は <see cref="EnsureStateSourceCapacity"/> で先に確保しておく。
+        /// 数は <see cref="SetStateSourceCount"/> で決める。
+        /// </summary>
+        public void RestoreStateSource(int index, ReadOnlySpan<bool> handled, ReadOnlySpan<float> weights, ReadOnlySpan<int> activeHandles)
+        {
+            if ((uint)index >= (uint)_stateSourceCapacity)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index));
+            }
+
+            int e = ExpressionCount;
+            int baseIdx = index * e;
+            CopyClamped(handled, new Span<bool>(_stateWeightHandled, baseIdx, e));
+            CopyClamped(weights, new Span<float>(_stateWeights, baseIdx, e));
+            _stateActiveCounts[index] = CopyHandles(activeHandles, _stateActiveHandles, baseIdx);
+        }
+
+        /// <summary>状態入力源の容量（<see cref="EnsureStateSourceCapacity"/> で確保した数）。</summary>
+        public int StateSourceCapacity => _stateSourceCapacity;
+
+        // ================================================================
         // 内部
         // ================================================================
+
+        private static void CopyClamped<T>(ReadOnlySpan<T> source, Span<T> destination)
+        {
+            destination.Clear();
+            int len = source.Length < destination.Length ? source.Length : destination.Length;
+            source.Slice(0, len).CopyTo(destination);
+        }
+
+        private int CopyHandles(ReadOnlySpan<int> handles, int[] destination, int baseIdx)
+        {
+            int capacity = ExpressionCount;
+            int count = 0;
+            for (int i = 0; i < handles.Length && count < capacity; i++)
+            {
+                int handle = handles[i];
+                if ((uint)handle < (uint)capacity)
+                {
+                    destination[baseIdx + count++] = handle;
+                }
+            }
+
+            return count;
+        }
 
         private void AllocateSlots(int slotsPerLayer)
         {
