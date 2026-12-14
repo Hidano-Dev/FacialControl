@@ -240,7 +240,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             return weight;
         }
 
-        /// <summary>記録のスナップショット（BlendShape 名・レイヤー・目線チャネル）。</summary>
+        /// <summary>記録のスナップショット（BlendShape 名・レイヤー・目線チャネル。目線の角度は Profile の既定と同じ）。</summary>
         public static DownstreamConfigSnapshot CreateSnapshot(Recording recording)
         {
             var layers = new LayerConfigSnapshot[Layers.Length];
@@ -254,7 +254,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 new float[recording.BlendShapeNames?.Length ?? 0],
                 layers,
                 new[] { new ExpressionConfigSnapshot(TriggerExpressionId, Layers[EmotionLayerIndex], LayerOverrideMask.None, null) },
-                new[] { new GazeChannelConfigSnapshot(GazeChannelId, 15f, 12f, 30f, 25f, null) });
+                new[] { new GazeChannelConfigSnapshot(GazeChannelId, 15f, 9f, 15f, 18f, null) });
         }
 
         /// <summary>記録の各フレームを組み立てて <paramref name="visit"/> に渡す（同じフレームを使い回す）。</summary>

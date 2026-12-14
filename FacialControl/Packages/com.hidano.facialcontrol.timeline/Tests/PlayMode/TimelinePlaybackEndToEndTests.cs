@@ -354,6 +354,52 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(diagnostics.Contains(TimelineDiagnosticCode.GazeTakeoverAttached), Is.True, DescribeDiagnostics(character));
         }
 
+        // ================================================================
+        // 録画時の下流の設定で計算し直す（HID-583）
+        // ================================================================
+
+        [UnityTest]
+        public IEnumerator Play_ExportedFromRecV2_ReplaysWithRecordingSnapshotUntilDirectorStops()
+        {
+            _fixture = TimelineE2EFixture.Create();
+            TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
+
+            yield return character.EvaluateAt(MidTriggerSeconds);
+
+            Assert.That(character.Receiver.IsReplayingRecordedDownstream, Is.True, "Export した Timeline の Play は録画時の設定で計算し直す");
+            Assert.That(character.Controller.IsReplayingSourceOutput, Is.True);
+            Assert.That(
+                character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape),
+                Is.EqualTo(_fixture.Recording.AnalogValue * 100f).Within(WeightTolerance),
+                "トラックの値が録画時の設定の合成を通って出る");
+
+            yield return character.StopDirector();
+
+            Assert.That(character.Receiver.IsReplayingRecordedDownstream, Is.False);
+            Assert.That(character.Controller.IsReplayingSourceOutput, Is.False, "Director の停止で記録再生を止める");
+        }
+
+        [UnityTest]
+        public IEnumerator Play_CharacterTrackWithoutRecordedDownstream_ComposesWithCurrentProfile()
+        {
+            _fixture = TimelineE2EFixture.Create();
+            foreach (FacialCharacterTrack track in FacialCharacterTrackBinding.CollectCharacterTracks(_fixture.Timeline))
+            {
+                track.RecordedDownstream = new FacialRecordedDownstream();
+            }
+
+            TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
+
+            yield return character.EvaluateAt(MidTriggerSeconds);
+
+            Assert.That(character.Receiver.SessionState, Is.EqualTo(TimelineSessionState.Active));
+            Assert.That(character.Receiver.IsReplayingRecordedDownstream, Is.False, "録画由来の情報が無ければ今の Profile で合成する");
+            Assert.That(character.Controller.IsReplayingSourceOutput, Is.False);
+            Assert.That(
+                character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape),
+                Is.EqualTo(_fixture.Recording.AnalogValue * 100f).Within(WeightTolerance));
+        }
+
         private static void AssertProfileHasNoTimelineSettings(TimelineE2EFixture fixture)
         {
             foreach (var layer in fixture.ProfileAsset.Layers)

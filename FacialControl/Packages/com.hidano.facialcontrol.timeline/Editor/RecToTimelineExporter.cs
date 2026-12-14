@@ -111,6 +111,9 @@ namespace Hidano.FacialControl.Timeline.Editor
             CreateValueTracks(character, built.ValueTracks, duration);
             CreateGazeTracks(character, built.GazeTracks, duration, recording);
             CreateLayerWeightTracks(character, built.LayerWeightTracks, built.DurationSeconds);
+
+            // Play で下流（合成・OverrideMask・抑止・目線のボーン）を録画時の設定で計算し直すための情報を親トラックに持たせる（HID-583）。
+            character.RecordedDownstream = RecDownstreamEncoder.Encode(recording, built, sourceRemap);
             return CollectDetections(built);
         }
 
