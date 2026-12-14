@@ -4,7 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Text;
 using Hidano.FacialControl.Domain.Interfaces;
-using Hidano.FacialControl.Rec.Adapters.Playback;
+
 using Hidano.FacialControl.Testing;
 using Hidano.FacialControl.Timeline.Adapters;
 using Hidano.FacialControl.Timeline.Adapters.Scanning;
@@ -20,8 +20,8 @@ using UnityEngine.Timeline;
 namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 {
     /// <summary>
-    /// 値提供型（REC の kind 7 / 8）を含む REC を Export し、Receiver で Play したときに、各フレームの BlendShape 値が
-    /// REC 再生の注入ソース（<see cref="RecPlaybackValueProviderSource"/>）に同じレコードを適用した結果と一致することを固定する。
+    /// 値提供型の出力を含む REC v2 を Export し、Receiver で Play したときに、各フレームの BlendShape 値が
+    /// その時刻以前で最後の録画フレームの出力（次の録画フレームまで保持。HID-583）と一致することを固定する。
     /// </summary>
     [TestFixture]
     [MediumTest]
@@ -76,7 +76,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     Assert.That(character.Receiver.SessionState, Is.EqualTo(TimelineSessionState.Active), Describe(character));
                 }
 
-                ComputeRecPlaybackWeights(time, blendShapes.Length, expected);
+                ComputeRecordedWeights(time, _fixture.Recording.FrameDeltaSeconds, expected);
                 for (int i = 0; i < blendShapes.Length; i++)
                 {
                     if (i == 0 || i == 1)
@@ -93,7 +93,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 }
             }
 
-            Assert.That(mismatches.Length, Is.EqualTo(0), "値提供型の BlendShape が REC 再生と食い違うフレーム:\n" + mismatches);
+            Assert.That(mismatches.Length, Is.EqualTo(0), "値提供型の BlendShape が録画フレームの出力と食い違うフレーム:\n" + mismatches);
             Assert.That(
                 character.Receiver.Diagnostics.Contains(TimelineDiagnosticCode.ValueProviderTakeoverAttached, RecFixtureWriter.ValueProviderSourceId),
                 Is.True,
@@ -121,30 +121,18 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         /// <summary>
-        /// REC 再生の注入ソースに、基準と時刻 <paramref name="timeSeconds"/> までのレコードを記録順に適用し、
-        /// レイヤー weight 1 で renderer に出る weight（0..100）を求める（無効 / 非寄与は 0）。
+        /// 時刻 <paramref name="timeSeconds"/> 以前で最後の録画フレーム（時刻 = 前のフレームの dt の合計）の値提供型の出力を、
+        /// レイヤー weight 1 で renderer に出る weight（0..100）にする（無効 / 非寄与は 0）。
         /// </summary>
-        private static void ComputeRecPlaybackWeights(double timeSeconds, int blendShapeCount, float[] weights)
+        private static void ComputeRecordedWeights(double timeSeconds, float frameDeltaSeconds, float[] weights)
         {
-            var source = new RecPlaybackValueProviderSource(RecFixtureWriter.ValueProviderSourceId, blendShapeCount, null);
-            RecFixtureWriter.ValueProviderRecord baseline = RecFixtureWriter.ValueProviderBaseline;
-            source.ApplyState(baseline.IsValid, baseline.MaskBytes, baseline.Values);
-            IReadOnlyList<RecFixtureWriter.ValueProviderRecord> records = RecFixtureWriter.ValueProviderSamples;
-            for (int i = 0; i < records.Count && records[i].TimeSeconds <= timeSeconds; i++)
-            {
-                source.ApplyState(records[i].IsValid, records[i].MaskBytes, records[i].Values);
-            }
-
-            Array.Clear(weights, 0, weights.Length);
-            if (!source.TryWriteValues(weights))
-            {
-                Array.Clear(weights, 0, weights.Length);
-                return;
-            }
-
+            long frame = (long)Math.Floor(timeSeconds / frameDeltaSeconds + 1e-9);
+            double frameTime = frame * (double)frameDeltaSeconds;
+            var mask = new bool[weights.Length];
+            RecFixtureWriter.EvaluateValueProvider(frameTime, out bool isValid, weights, mask);
             for (int i = 0; i < weights.Length; i++)
             {
-                weights[i] = source.ContributeMask[i] ? Mathf.Clamp01(weights[i]) * 100f : 0f;
+                weights[i] = isValid && mask[i] ? Mathf.Clamp01(weights[i]) * 100f : 0f;
             }
         }
 

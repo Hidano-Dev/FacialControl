@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Hidano.FacialControl.Timeline.Editor
+{
+    /// <summary>
+    /// REC のフレームごとの値を 1 本の AnimationCurve にまとめる（HID-583）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 既定（<see cref="Interpolate"/> が false）は値の保持: キーの接線を無限大（階段）にし、値が変わったフレームだけにキーを置く。
+    /// 次に値が変わるフレームまで、録画した値そのものを返す（HID-582 の「録画と違うフレームレートで再生したとき」の既定と同じ）。
+    /// </para>
+    /// <para>
+    /// <see cref="Interpolate"/> が true のときは、隣り合うフレームの間を線形に補間する。値が変わる直前のフレームにもキーを置くので、
+    /// 値が一定の区間は平らなまま、変化したフレームの間だけを結ぶ（録画の値そのものではなくなる）。
+    /// </para>
+    /// <para>値の比較はビット単位（-0 と 0 も区別する）。</para>
+    /// </remarks>
+    internal sealed class RecCurveAccumulator
+    {
+        private const float StepTangent = float.PositiveInfinity;
+
+        private readonly List<Keyframe> _keys = new List<Keyframe>();
+        private bool _hasSample;
+        private bool _lastStored;
+        private float _lastTime;
+        private float _lastValue;
+
+        public RecCurveAccumulator(bool interpolate)
+        {
+            Interpolate = interpolate;
+        }
+
+        /// <summary>フレームの間を線形に補間するか（false なら値の保持）。</summary>
+        public bool Interpolate { get; }
+
+        /// <summary>まだ 1 つも値を受けていないか。</summary>
+        public bool IsEmpty => !_hasSample;
+
+        /// <summary>時刻 <paramref name="time"/>（秒。非減少）のフレームの値を足す。</summary>
+        public void Add(float time, float value)
+        {
+            if (!_hasSample)
+            {
+                _keys.Add(new Keyframe(time, value));
+                _hasSample = true;
+                _lastStored = true;
+            }
+            else if (BitConverter.SingleToInt32Bits(value) != BitConverter.SingleToInt32Bits(_lastValue))
+            {
+                if (Interpolate && !_lastStored)
+                {
+                    // 補間では、一定だった区間の終わり（変化の直前のフレーム）にもキーが要る。
+                    _keys.Add(new Keyframe(_lastTime, _lastValue));
+                }
+
+                if (_keys.Count > 0 && _keys[_keys.Count - 1].time == time)
+                {
+                    // 同じ時刻（dt 0 のフレーム）は後勝ち。
+                    _keys.RemoveAt(_keys.Count - 1);
+                }
+
+                _keys.Add(new Keyframe(time, value));
+                _lastStored = true;
+            }
+            else
+            {
+                _lastStored = false;
+            }
+
+            _lastTime = time;
+            _lastValue = value;
+        }
+
+        /// <summary>キー列が同じか（時刻と値のビット）。トラックをまとめられるかの判定に使う。</summary>
+        public bool HasSameKeys(RecCurveAccumulator other)
+        {
+            if (other == null || other.Interpolate != Interpolate || other._keys.Count != _keys.Count
+                || other._lastStored != _lastStored
+                || (_hasSample && (other._lastTime != _lastTime
+                    || BitConverter.SingleToInt32Bits(other._lastValue) != BitConverter.SingleToInt32Bits(_lastValue))))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _keys.Count; i++)
+            {
+                if (_keys[i].time != other._keys[i].time
+                    || BitConverter.SingleToInt32Bits(_keys[i].value) != BitConverter.SingleToInt32Bits(other._keys[i].value))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>AnimationCurve を作る。</summary>
+        public AnimationCurve Build()
+        {
+            var keys = new List<Keyframe>(_keys.Count + 1);
+            keys.AddRange(_keys);
+            if (Interpolate && _hasSample && !_lastStored)
+            {
+                keys.Add(new Keyframe(_lastTime, _lastValue));
+            }
+
+            for (int i = 0; i < keys.Count; i++)
+            {
+                Keyframe key = keys[i];
+                if (Interpolate)
+                {
+                    key.inTangent = i > 0 ? Slope(keys[i - 1], key) : 0f;
+                    key.outTangent = i + 1 < keys.Count ? Slope(key, keys[i + 1]) : 0f;
+                }
+                else
+                {
+                    key.inTangent = StepTangent;
+                    key.outTangent = StepTangent;
+                }
+
+                keys[i] = key;
+            }
+
+            return new AnimationCurve(keys.ToArray());
+        }
+
+        private static float Slope(Keyframe from, Keyframe to)
+        {
+            float dt = to.time - from.time;
+            return dt > 0f ? (to.value - from.value) / dt : 0f;
+        }
+    }
+}

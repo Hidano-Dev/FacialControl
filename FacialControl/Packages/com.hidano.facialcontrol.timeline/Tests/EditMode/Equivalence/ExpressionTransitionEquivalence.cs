@@ -159,7 +159,9 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             TimelineAsset timeline = null;
             try
             {
-                timeline = RecToTimelineExporter.CreateTimelineAsset(new RecEventSequenceAdapter(scenario.Timeline), profile);
+                // REC v1（操作のイベント列）から表情 Clip を作る Export は HID-583 で廃止した。v2 の再生（HID-582）と
+                // Export（HID-583）を比べる形に HID-585 で作り直すまで、この比較は動かさない（呼び出し側のテストは Ignore）。
+                throw new NotSupportedException("HID-585: v1 REC から Timeline への Export は廃止した（v2 で作り直す）。");
                 DescribeTimeline(timeline, context);
 
                 FacialExpressionTrack track = FindExpressionTrack(timeline, RecEquivalenceSpec.EmotionLayer);

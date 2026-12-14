@@ -53,7 +53,8 @@ namespace Hidano.FacialControl.Timeline.Editor
         }
 
         /// <summary>サンプルは時刻の非減少順であること。戻り値はレイヤー名の昇順。</summary>
-        public static List<LayerTrack> Build(IReadOnlyList<RecordedLayerWeightSample> samples)
+        /// <param name="interpolate">サンプルの間を線形に補間するか（既定 false = 値の保持。HID-583）。</param>
+        public static List<LayerTrack> Build(IReadOnlyList<RecordedLayerWeightSample> samples, bool interpolate = false)
         {
             var tracks = new List<LayerTrack>();
             if (samples == null || samples.Count == 0)
@@ -87,6 +88,18 @@ namespace Hidano.FacialControl.Timeline.Editor
                 }
 
                 double clipStart = pair.Value[0].TimeSeconds;
+                if (interpolate)
+                {
+                    var accumulator = new RecCurveAccumulator(interpolate: true);
+                    for (int i = 0; i < pair.Value.Count; i++)
+                    {
+                        accumulator.Add((float)(pair.Value[i].TimeSeconds - clipStart), Mathf.Clamp01(pair.Value[i].Weight));
+                    }
+
+                    tracks.Add(new LayerTrack(pair.Key, clipStart, accumulator.Build()));
+                    continue;
+                }
+
                 var keys = new List<Keyframe>(pair.Value.Count);
                 for (int i = 0; i < pair.Value.Count; i++)
                 {

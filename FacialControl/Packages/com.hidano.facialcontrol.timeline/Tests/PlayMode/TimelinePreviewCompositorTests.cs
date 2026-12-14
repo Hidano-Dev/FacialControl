@@ -9,6 +9,7 @@ using Hidano.FacialControl.Editor.AutoExport;
 using Hidano.FacialControl.Testing;
 using Hidano.FacialControl.Timeline.Adapters;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
+using Hidano.FacialControl.Timeline.Clips;
 using Hidano.FacialControl.Timeline.Domain.Diagnostics;
 using Hidano.FacialControl.Timeline.Editor;
 using Hidano.FacialControl.Timeline.Tests.Shared;
@@ -246,6 +247,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         public IEnumerator Evaluate_ProfileJsonDiffersFromBake_EditRendersBakePlayUsesProfileThenRebakeMatches()
         {
             _fixture = TimelineE2EFixture.Create(new RecFixtureWriter.Recording { AnalogValue = 0f });
+            ReplaceTriggerOutputWithExpressionTrack(_fixture);
             PrepareSameSnapshot(_fixture);
             RewriteProfileJsonSmileValue(_fixture, ChangedSmileValue);
             TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
@@ -294,6 +296,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         public IEnumerator ApplyPreview_ProfileMismatch_RendersBakeWritesWarningDiagnosticAndMarksDirty()
         {
             _fixture = TimelineE2EFixture.Create(new RecFixtureWriter.Recording { AnalogValue = 0f });
+            ReplaceTriggerOutputWithExpressionTrack(_fixture);
             PrepareSameSnapshot(_fixture);
             RewriteProfileJsonSmileValue(_fixture, ChangedSmileValue);
             TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
@@ -487,6 +490,35 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// <summary>
         /// 同一スナップショット: SO 保存 → profile.json 書き出し（AutoExporter の冪等入口）→ Profile 読込キャッシュ無効化 → 再ベイク。
         /// </summary>
+        /// <summary>
+        /// REC v2 の Export は表情トリガーの出力を値として書き出す（Profile の表情の値に依存しない。HID-583）。
+        /// Profile の表情の値と Bake の食い違いを確かめるテスト用に、表情トリガーの値トラックをミュートし、同じ区間の
+        /// smile の表情 Clip を表情トラックで置く。
+        /// </summary>
+        private static void ReplaceTriggerOutputWithExpressionTrack(TimelineE2EFixture fixture)
+        {
+            FacialCharacterTrack characterTrack = null;
+            foreach (TrackAsset track in fixture.Timeline.GetRootTracks())
+            {
+                characterTrack ??= track as FacialCharacterTrack;
+            }
+
+            foreach (TrackAsset track in fixture.Timeline.GetOutputTracks())
+            {
+                if (track is FacialValueTrack valueTrack && valueTrack.ChannelSubId == RecFixtureWriter.TriggerSourceId)
+                {
+                    valueTrack.muted = true;
+                }
+            }
+
+            FacialExpressionTrack expressionTrack = characterTrack.CreateChildTrack<FacialExpressionTrack>(TimelineE2EFixture.EmotionLayer);
+            TimelineClip clip = expressionTrack.CreateClip<FacialExpressionClip>();
+            clip.start = fixture.Recording.TriggerOnSeconds;
+            clip.duration = fixture.Recording.TriggerOffSeconds - fixture.Recording.TriggerOnSeconds;
+            ((FacialExpressionClip)clip.asset).ExpressionId = TimelineE2EFixture.SmileExpressionId;
+            expressionTrack.Bake = fixture.Bake;
+        }
+
         private static void PrepareSameSnapshot(TimelineE2EFixture fixture)
         {
             fixture.MarkProfileChanged();
@@ -502,6 +534,12 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             double duration = timeline.duration;
             var times = new SortedSet<double> { 0d, duration };
+
+            // REC v2 の値 Clip は録画全体を覆うので、Clip の境目だけでは表情トリガー等の変化を見られない。0.1 秒刻みも足す。
+            for (int step = 0; step * 0.1d <= duration; step++)
+            {
+                times.Add(step * 0.1d);
+            }
             foreach (TrackAsset track in timeline.GetOutputTracks())
             {
                 if (!(track is FacialExpressionTrack) && !(track is FacialValueTrack))

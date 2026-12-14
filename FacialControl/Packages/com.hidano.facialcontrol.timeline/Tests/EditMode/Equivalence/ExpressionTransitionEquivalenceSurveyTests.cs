@@ -15,6 +15,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
     /// 合否は必須テスト（<see cref="ExpressionTransitionEquivalenceTests"/>）が決める。このテストは現状を記録するためのもので、
     /// 不一致があっても失敗しない（検証の仕組み自体が例外で止まった場合だけ失敗する）。
     /// </remarks>
+    [Ignore("HID-585: REC v1 から作った Timeline との往復比較。v2 の再生（HID-582）と Export（HID-583）で作り直す")]
     [LargeTest]
     public sealed class ExpressionTransitionEquivalenceSurveyTests : SizedTestFixture
     {
