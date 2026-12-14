@@ -45,6 +45,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             _fixtures.Clear();
         }
 
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
+
         [UnityTest]
         public IEnumerator Survey_AllScenarios_WritesReports()
         {

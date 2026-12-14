@@ -108,9 +108,9 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         {
             Assert.That(typeof(IRecClock).GetProperty(nameof(IRecClock.ElapsedSeconds)), Is.Not.Null);
             Assert.That(typeof(IRecClock).GetMethod(nameof(IRecClock.Reset)), Is.Not.Null);
-            Assert.That(typeof(IRecEventSink).GetMethod(nameof(IRecEventSink.Open)), Is.Not.Null);
-            Assert.That(typeof(IRecEventSink).GetMethod(nameof(IRecEventSink.AppendEvent)), Is.Not.Null);
-            Assert.That(typeof(IRecEventSink).GetMethod(nameof(IRecEventSink.Complete)), Is.Not.Null);
+            Assert.That(typeof(IRecRecordSink).GetMethod(nameof(IRecRecordSink.Open)), Is.Not.Null);
+            Assert.That(typeof(IRecRecordSink).GetMethod(nameof(IRecRecordSink.AppendRecords)), Is.Not.Null);
+            Assert.That(typeof(IRecRecordSink).GetMethod(nameof(IRecRecordSink.Complete)), Is.Not.Null);
             Assert.That(typeof(IInjectionPort).GetMethod(nameof(IInjectionPort.CanBeginInjection)), Is.Not.Null);
             Assert.That(typeof(IInjectionPort).GetMethod(nameof(IInjectionPort.TryBeginInjection)), Is.Not.Null);
             Assert.That(typeof(ITriggerInjectionPort).GetMethod(nameof(ITriggerInjectionPort.InjectTriggerOn)), Is.Not.Null);

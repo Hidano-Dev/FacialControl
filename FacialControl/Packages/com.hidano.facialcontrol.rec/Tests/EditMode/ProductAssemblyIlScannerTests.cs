@@ -12,14 +12,16 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
     public sealed class ProductAssemblyIlScannerTests : SizedTestFixture
     {
         [Test]
-        public void Scan_RecAdaptersAssembly_DetectsRecCharacterBindingToRecAnalogInjector()
+        public void Scan_RecAdaptersAssembly_DetectsRecCharacterBindingToRecStreamWriter()
         {
-            var assembly = typeof(RecAnalogInjector).Assembly;
+            // 録画を v2 にした（HID-581）ので、RecCharacterBinding は旧再生の注入体を参照しなくなった。
+            // 同じアセンブリ内で確実に残る参照（録画の書き出し）で走査器を確かめる。
+            var assembly = typeof(RecCharacterBinding).Assembly;
             var references = ProductAssemblyIlScanner.Scan(new[] { assembly });
 
             Assert.That(references.Any(reference =>
                 reference.ReferrerType == typeof(RecCharacterBinding) &&
-                reference.ReferencedType == typeof(RecAnalogInjector)), Is.True);
+                reference.ReferencedType == typeof(Hidano.FacialControl.Rec.Adapters.Recording.RecStreamWriter)), Is.True);
         }
 
         [Test]

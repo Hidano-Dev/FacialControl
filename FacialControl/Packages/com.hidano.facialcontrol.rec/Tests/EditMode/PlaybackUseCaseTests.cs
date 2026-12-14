@@ -436,18 +436,15 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
 
         private static RecTimeline RecordTriggerTimeline(string triggerSourceId)
         {
-            var bus = new FakeObservationBus();
-            var clock = new FakeClock();
-            var sink = new TimelineBuildingRecEventSink();
-            using var recordingUseCase = new RecordingUseCase(bus, clock, sink);
-
-            recordingUseCase.StartRecording(RecBaselineState.Empty);
-            bus.PublishTriggerOn(triggerSourceId, "smile");
-            clock.ElapsedSeconds = 0.25d;
-            recordingUseCase.StopRecording();
-
-            Assert.That(sink.CompletedTimeline, Is.Not.Null);
-            return sink.CompletedTimeline;
+            // 旧形式（v1）の記録はもう作らない（HID-581）ので、旧 RecordingUseCase が作っていたのと同じ
+            // タイムライン（t=0 で smile をトリガー、長さ 0.25 秒）を直接組み立てる。旧再生ごと HID-584 で消す。
+            return new RecTimeline(
+                RecBaselineState.Empty,
+                new[] { RecEvent.CreateTriggerOn(0d, 0, 0) },
+                new[] { triggerSourceId, "@expression" },
+                new[] { "smile" },
+                0.25d,
+                new IReadOnlyList<float>[] { Array.Empty<float>() });
         }
 
         private static float[] ComputeBlendAfterTrigger(FacialProfile profile, TestTriggerSource triggerSource, float deltaTime)
@@ -653,75 +650,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             public void Reset()
             {
                 ElapsedSeconds = 0d;
-            }
-        }
-
-        private sealed class TimelineBuildingRecEventSink : IRecEventSink
-        {
-            private readonly List<RecEvent> _timedEvents = new List<RecEvent>();
-            private readonly List<IReadOnlyList<float>> _analogAxesByEvent = new List<IReadOnlyList<float>>();
-            private readonly List<string> _sourceIds = new List<string>();
-            private readonly List<string> _expressionIds = new List<string>();
-
-            private RecBaselineState _baseline = RecBaselineState.Empty;
-
-            public RecTimeline CompletedTimeline { get; private set; }
-
-            public void Open(RecBaselineState baseline)
-            {
-                _baseline = baseline ?? RecBaselineState.Empty;
-                _timedEvents.Clear();
-                _analogAxesByEvent.Clear();
-                _sourceIds.Clear();
-                _expressionIds.Clear();
-                CompletedTimeline = null;
-
-                // 実際の RecStreamWriter と同じく、baseline 由来の ID（系1の予約 source を含む）はシンクが定義する。
-                // RecordingUseCase はこれらを既定義として IdDefine を出さない。
-                RecIdTable seeded = RecIdTable.CreateSeeded(_baseline);
-                _sourceIds.AddRange(seeded.SourceIds);
-                _expressionIds.AddRange(seeded.ExpressionIds);
-            }
-
-            public void AppendEvent(in RecEvent evt, ReadOnlySpan<float> payload, ReadOnlySpan<byte> maskBytes = default, string idValue = null)
-            {
-                if (evt.Kind == RecEventKind.IdDefine)
-                {
-                    if (evt.DefinedIdKind == RecEvent.IdDefinitionKind.Source)
-                    {
-                        EnsureIdSlot(_sourceIds, evt.IdIndex, idValue);
-                    }
-                    else if (evt.DefinedIdKind == RecEvent.IdDefinitionKind.Expression)
-                    {
-                        EnsureIdSlot(_expressionIds, evt.IdIndex, idValue);
-                    }
-
-                    return;
-                }
-
-                _timedEvents.Add(evt);
-                _analogAxesByEvent.Add(evt.Kind == RecEventKind.AnalogSample ? payload.ToArray() : Array.Empty<float>());
-            }
-
-            public void Complete(double durationSeconds, int eventCount)
-            {
-                CompletedTimeline = new RecTimeline(
-                    _baseline,
-                    _timedEvents,
-                    _sourceIds,
-                    _expressionIds,
-                    durationSeconds,
-                    _analogAxesByEvent);
-            }
-
-            private static void EnsureIdSlot(List<string> ids, int index, string value)
-            {
-                while (ids.Count <= index)
-                {
-                    ids.Add(null);
-                }
-
-                ids[index] = value;
             }
         }
 

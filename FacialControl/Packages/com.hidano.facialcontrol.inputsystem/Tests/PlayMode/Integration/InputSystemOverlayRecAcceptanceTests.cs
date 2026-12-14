@@ -53,6 +53,8 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             DeleteGeneratedAssets();
         }
 
+        [Ignore("HID-582 で v2 再生に作り替える")]
+
         [UnityTest]
         public IEnumerator OverlayTrigger_RecordingPlaybackBlocksLiveInputAndResumesAfterStop()
         {

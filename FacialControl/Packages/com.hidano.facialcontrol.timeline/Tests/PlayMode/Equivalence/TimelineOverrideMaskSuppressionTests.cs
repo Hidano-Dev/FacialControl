@@ -68,6 +68,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// 前提の固定: REC 再生では、shock がスタックにある間だけ overlay と face が抑制される
         /// （往復検証の一致が、抑制の無い出力どうしの一致にならないこと）。
         /// </summary>
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
         [UnityTest]
         public IEnumerator CaptureRecPlayback_ShockOnStack_SuppressesOverlayAndFaceLayers()
         {

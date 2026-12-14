@@ -4,13 +4,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
-using Hidano.FacialControl.Domain.Adapters;
-using Hidano.FacialControl.Domain.Models;
-using Hidano.FacialControl.Domain.Interfaces;
+using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
 using Hidano.FacialControl.Rec.Adapters.Recording;
 using Hidano.FacialControl.Rec.Application.UseCases;
-using Hidano.FacialControl.Rec.Domain.Interfaces;
 using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Rec.Domain.Services;
 using NUnit.Framework;
@@ -43,154 +40,95 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
-        public void Complete_WritesReadableFileWithBaselineAndRuntimeEvents()
+        public void Complete_AfterRecording_WritesV2FileThatRestoresEveryFrame()
         {
             string filePath = Path.Combine(_tempDirectory, "recording.fcrec");
-            var baseline = new RecBaselineState(
-                new[] { new RecBaselineState.TriggerEntry("input:trigger", new[] { "smile" }) },
-                new[] { new RecBaselineState.AnalogEntry("input:gaze", new[] { 0.25f, -0.5f }) });
+            List<string> expected;
+            using (var writer = new RecStreamWriter(filePath, CreateFileStream, null))
+            {
+                expected = RecordFrames(writer, 60);
+                Assert.That(writer.OutputFilePath, Is.EqualTo(filePath));
+                Assert.That(writer.HasOutputFailed, Is.False);
+            }
 
-            using var writer = new RecStreamWriter(filePath, segmentCapacity: 2, initialSegments: 2, axisFloatCapacityPerSegment: 8);
-            writer.Open(baseline);
-            writer.AppendEvent(RecEvent.CreateTriggerOn(0.1d, 0, 0), ReadOnlySpan<float>.Empty);
-            writer.AppendEvent(RecEvent.CreateAnalogSample(0.2d, 1, 2), new float[] { 0.4f, -0.75f });
-
-            writer.Complete(0.2d, 2);
-
-            bool success = RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result);
-
-            Assert.That(success, Is.True);
-            Assert.That(result, Is.Not.Null);
-            // 系1の予約 source は baseline に無くても必ず IdDefine される（RecordingUseCase のシードと一致させる）。
-            Assert.That(result.Timeline.SourceIds, Is.EqualTo(new[] { "input:trigger", "input:gaze", "@expression" }));
-            Assert.That(result.Timeline.ExpressionIds, Is.EqualTo(new[] { "smile" }));
-            Assert.That(result.Timeline.Baseline.TryGetTriggerStack("input:trigger", out IReadOnlyList<string> triggerStack), Is.True);
-            Assert.That(triggerStack, Is.EqualTo(new[] { "smile" }));
-            Assert.That(result.Timeline.Baseline.TryGetAnalogAxes("input:gaze", out IReadOnlyList<float> analogAxes), Is.True);
-            Assert.That(analogAxes, Is.EqualTo(new[] { 0.25f, -0.5f }));
-            Assert.That(result.Timeline.Events.Count, Is.EqualTo(2));
-            Assert.That(result.Timeline.Events[0], Is.EqualTo(RecEvent.CreateTriggerOn(0.1d, 0, 0)));
-            Assert.That(result.Timeline.Events[1], Is.EqualTo(RecEvent.CreateAnalogSample(0.2d, 1, 2)));
-            Assert.That(result.Timeline.GetAnalogAxes(1), Is.EqualTo(new[] { 0.4f, -0.75f }));
+            Assert.That(RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording), Is.True);
+            Assert.That(recording.FormatVersion, Is.EqualTo(RecFrameFormat.CurrentFormatVersion));
+            Assert.That(recording.HasFooter, Is.True);
+            Assert.That(recording.FrameCount, Is.EqualTo(60));
+            AssertRestores(recording, expected);
         }
 
         [Test]
-        public void Complete_WritesValueProviderAndExpressionBaselinesBeforeRuntimeEvents()
+        public void AppendRecords_ManyLargeFrames_GrowsQueueWithoutDroppingRecords()
         {
-            string filePath = Path.Combine(_tempDirectory, "full-baseline.fcrec");
-            var baseline = new RecBaselineState(
-                Array.Empty<RecBaselineState.TriggerEntry>(),
-                Array.Empty<RecBaselineState.AnalogEntry>(),
-                new[] { new RecBaselineState.ValueProviderEntry("input:face", true, new byte[] { 0x05 }, new[] { 0.25f, -0.5f }) },
-                new[] { "smile" });
+            // 1 フレームの見込みより大きいレコードが続いても、捨てずにキューを足して全部書く。
+            string filePath = Path.Combine(_tempDirectory, "large.fcrec");
+            using var writer = new RecStreamWriter(filePath, CreateFileStream, null);
+            var useCase = new RecordingUseCase(writer);
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame(4, 8, 300, 2);
+            var expected = new List<string>();
+            useCase.OnCaptureStarted(RecFrameTestData.CreateSnapshot(), frame);
+            for (int i = 0; i < 200; i++)
+            {
+                RecFrameTestData.Fill(frame, i, 0.01f, i);
+                useCase.OnFrameCaptured(frame);
+                expected.Add(RecFrameTestData.Dump(frame));
+            }
 
-            using var writer = new RecStreamWriter(filePath, segmentCapacity: 2, initialSegments: 2,
-                axisFloatCapacityPerSegment: 8, byteCapacityPerSegment: 1);
-            writer.Open(baseline);
-            writer.AppendEvent(RecEvent.CreateTriggerOn(0.1d, 0, 0), ReadOnlySpan<float>.Empty);
-            writer.Complete(0.1d, 1);
-
-            Assert.That(RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result), Is.True);
-            Assert.That(result.Timeline.Baseline.TryGetValueProviderEntry("input:face",
-                out RecBaselineState.ValueProviderEntry valueProvider), Is.True);
-            Assert.That(valueProvider.IsValid, Is.True);
-            Assert.That(valueProvider.MaskBytes, Is.EqualTo(new byte[] { 0x05 }));
-            Assert.That(valueProvider.Values, Is.EqualTo(new[] { 0.25f, -0.5f }));
-            Assert.That(result.Timeline.Baseline.ExpressionEntries, Is.EqualTo(new[] { "smile" }));
-            Assert.That(result.Timeline.Events, Is.EqualTo(new[] { RecEvent.CreateTriggerOn(0.1d, 0, 0) }));
-        }
-
-        [Test]
-        public void Complete_BaselineWithBlendShapeNames_ReadsBackNamesInIndexOrder()
-        {
-            string filePath = Path.Combine(_tempDirectory, "blendshape-names.fcrec");
-            RecBaselineState baseline = new RecBaselineState(
-                    Array.Empty<RecBaselineState.TriggerEntry>(),
-                    Array.Empty<RecBaselineState.AnalogEntry>(),
-                    new[] { new RecBaselineState.ValueProviderEntry("ifm", true, new byte[] { 0x04 }, new[] { 0.5f }) },
-                    null)
-                .WithBlendShapeNames(new[] { "ex_agosage", "browInnerUp", "jawOpen" });
-
-            using var writer = new RecStreamWriter(filePath, segmentCapacity: 2, initialSegments: 2,
-                axisFloatCapacityPerSegment: 8, byteCapacityPerSegment: 1);
-            writer.Open(baseline);
-            writer.Complete(0.1d, 0);
-
-            Assert.That(RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result), Is.True);
-            Assert.That(result.Timeline.Baseline.BlendShapeNames, Is.EqualTo(new[] { "ex_agosage", "browInnerUp", "jawOpen" }));
-            Assert.That(result.Timeline.Baseline.TryGetValueProviderEntry("ifm", out _), Is.True);
-        }
-
-        [Test]
-        public void Complete_BaselineWithGazeEyeBonePaths_ReadsBackPathsAndFooterCountMatches()
-        {
-            string filePath = Path.Combine(_tempDirectory, "gaze-eye-bone-paths.fcrec");
-            RecBaselineState baseline = RecBaselineState.Empty
-                .WithBlendShapeNames(new[] { "jawOpen" })
-                .WithGazeEyeBonePaths("Armature/Head/LeftEye", "Armature/Head/RightEye");
-
-            using var writer = new RecStreamWriter(filePath, segmentCapacity: 2, initialSegments: 2,
-                axisFloatCapacityPerSegment: 8, byteCapacityPerSegment: 1);
-            writer.Open(baseline);
-            writer.Complete(0.1d, 0);
-
-            Assert.That(RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result), Is.True);
-            Assert.That(result.HasFooter, Is.True, "フッタのレコード数が目線パスの IdDefine を含めて一致する");
-            Assert.That(result.Timeline.Baseline.LeftEyeBonePath, Is.EqualTo("Armature/Head/LeftEye"));
-            Assert.That(result.Timeline.Baseline.RightEyeBonePath, Is.EqualTo("Armature/Head/RightEye"));
-            Assert.That(result.Timeline.Baseline.BlendShapeNames, Is.EqualTo(new[] { "jawOpen" }));
-        }
-
-        [Test]
-        public void Complete_ExpressionActivationThenNewSource_ReadsBackWithRecordingUseCaseIdOrder()
-        {
-            // RecordingUseCase は系1の予約 source "@expression" をシード済みとして IdDefine を出さない。
-            // ライター側の IdDefine も同じシードを書かないと、後から初登場した入力源の index が 1 つずれて
-            // 読み戻しが "Id values must be non-empty" で失敗する（PR #46 の赤 17 件の経路）。
-            string filePath = Path.Combine(_tempDirectory, "expression-then-source.fcrec");
-            using var writer = new RecStreamWriter(filePath, segmentCapacity: 2, initialSegments: 2, axisFloatCapacityPerSegment: 8);
-            var clock = new StubClock();
-            using var useCase = new RecordingUseCase(new NoopObservationBus(), clock, writer);
-
-            useCase.StartRecording(RecBaselineState.Empty);
-            useCase.OnExpressionActivated("@expression", "smile");
-            clock.ElapsedSeconds = 0.1d;
-            useCase.OnTriggerOn("input:trigger", "angry");
-            clock.ElapsedSeconds = 0.2d;
             useCase.StopRecording();
 
-            Assert.That(RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result), Is.True);
-            Assert.That(result.Timeline.SourceIds, Is.EqualTo(new[] { "@expression", "input:trigger" }));
-            Assert.That(result.Timeline.ExpressionIds, Is.EqualTo(new[] { "smile", "angry" }));
-            Assert.That(result.Timeline.Events.Count, Is.EqualTo(2));
-            Assert.That(result.Timeline.Events[0], Is.EqualTo(RecEvent.CreateExpressionActivate(0d, 0, 0)));
-            Assert.That(result.Timeline.Events[1], Is.EqualTo(RecEvent.CreateTriggerOn(0.1d, 1, 1)));
+            Assert.That(RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording), Is.True);
+            Assert.That(recording.FrameCount, Is.EqualTo(200));
+            AssertRestores(recording, expected);
+        }
+
+        [Test]
+        public void TryReadRecording_Version1File_LogsClearError()
+        {
+            string filePath = Path.Combine(_tempDirectory, "legacy.fcrec");
+            var legacy = new byte[RecFrameFormat.HeaderSize];
+            RecFrameFormat.WriteHeader(legacy, 0L);
+            legacy[4] = 1;
+            File.WriteAllBytes(filePath, legacy);
+
+            LogAssert.Expect(LogType.Error, new Regex("format version 1"));
+            Assert.That(RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording), Is.False);
+            Assert.That(recording, Is.Null);
+        }
+
+        [Test]
+        public void TryReadRecording_TruncatedFile_RecoversAndWarns()
+        {
+            string filePath = Path.Combine(_tempDirectory, "truncated.fcrec");
+            List<string> expected;
+            using (var writer = new RecStreamWriter(filePath, CreateFileStream, null))
+            {
+                expected = RecordFrames(writer, 10);
+            }
+
+            // Footer と最後のフレームの一部を落とす（書き出し中のクラッシュ相当）。
+            byte[] bytes = File.ReadAllBytes(filePath);
+            Array.Resize(ref bytes, bytes.Length - RecFrameFormat.FooterRecordSize - 2);
+            File.WriteAllBytes(filePath, bytes);
+
+            LogAssert.Expect(LogType.Warning, new Regex("truncated"));
+            Assert.That(RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording), Is.True);
+            Assert.That(recording.RecoveredFromTruncatedTail, Is.True);
+            Assert.That(recording.FrameCount, Is.LessThan(10));
+            AssertRestores(recording, expected.GetRange(0, (int)recording.FrameCount));
         }
 
         [Test]
         public void Complete_WhenCalledTwice_IsQuietNoOp()
         {
             string filePath = Path.Combine(_tempDirectory, "noop.fcrec");
-            using var writer = new RecStreamWriter(filePath);
-            writer.Open(RecBaselineState.Empty);
+            using var writer = new RecStreamWriter(filePath, CreateFileStream, null);
+            writer.Open(1024);
 
-            writer.Complete(0d, 0);
-            writer.Complete(0d, 0);
+            writer.Complete(0, 0d, 0d);
+            writer.Complete(0, 0d, 0d);
 
             Assert.That(File.Exists(filePath), Is.True);
-        }
-
-        [Test]
-        public void Complete_AfterSuccessfulOpen_ReportsTheOpenedPath()
-        {
-            string filePath = Path.Combine(_tempDirectory, "opened.fcrec");
-
-            using var writer = new RecStreamWriter(filePath);
-            writer.Open(RecBaselineState.Empty);
-            writer.Complete(0d, 0);
-
-            Assert.That(writer.OutputFilePath, Is.EqualTo(filePath));
-            Assert.That(writer.HasOutputFailed, Is.False);
         }
 
         [Test]
@@ -200,23 +138,13 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             byte[] original = { 1, 2, 3, 4 };
             File.WriteAllBytes(filePath, original);
 
-            // 読み戻して検証するため、イベントが参照する source / expression（index 0）を baseline で定義する。
-            // 空 baseline のままだと未定義 index を参照するファイルになり、リーダーが正しく拒否する。
-            var baseline = new RecBaselineState(
-                new[] { new RecBaselineState.TriggerEntry("input:trigger", new[] { "smile" }) },
-                Array.Empty<RecBaselineState.AnalogEntry>());
-
-            using (var writer = new RecStreamWriter(filePath))
+            using (var writer = new RecStreamWriter(filePath, CreateFileStream, null))
             {
-                writer.Open(baseline);
-                writer.AppendEvent(RecEvent.CreateTriggerOn(0.1d, 0, 0), ReadOnlySpan<float>.Empty);
-                writer.Complete(0.1d, 1);
+                RecordFrames(writer, 3);
 
                 Assert.That(writer.OutputFilePath, Is.EqualTo(Path.Combine(_tempDirectory, "existing-2.fcrec")));
-                Assert.That(RecFileReader.TryRead(writer.OutputFilePath, out RecBinaryFormat.ReadResult result), Is.True);
-                Assert.That(result.Timeline.SourceIds, Is.EqualTo(new[] { "input:trigger", "@expression" }));
-                Assert.That(result.Timeline.ExpressionIds, Is.EqualTo(new[] { "smile" }));
-                Assert.That(result.Timeline.Events, Is.EqualTo(new[] { RecEvent.CreateTriggerOn(0.1d, 0, 0) }));
+                Assert.That(RecFileReader.TryReadRecording(writer.OutputFilePath, out RecFrameRecording recording), Is.True);
+                Assert.That(recording.FrameCount, Is.EqualTo(3));
             }
 
             Assert.That(File.ReadAllBytes(filePath), Is.EqualTo(original));
@@ -240,12 +168,12 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
                 return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             };
 
-            using var first = new RecStreamWriter(filePath, 2, 2, 8, factory, null);
-            using var second = new RecStreamWriter(filePath, 2, 2, 8, factory, null);
-            first.Open(RecBaselineState.Empty);
-            second.Open(RecBaselineState.Empty);
-            first.Complete(0d, 0);
-            second.Complete(0d, 0);
+            using var first = new RecStreamWriter(filePath, factory, null);
+            using var second = new RecStreamWriter(filePath, factory, null);
+            first.Open(1024);
+            second.Open(1024);
+            first.Complete(0, 0d, 0d);
+            second.Complete(0, 0d, 0d);
 
             Assert.That(first.HasOutputFailed, Is.False);
             Assert.That(second.HasOutputFailed, Is.False);
@@ -255,23 +183,14 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
-        public void Open_WhenStreamCannotBeCreated_ReportsFailureAndDropsEvents()
+        public void Open_WhenStreamCannotBeCreated_ReportsFailureAndDropsRecords()
         {
             string filePath = Path.Combine(_tempDirectory, "unavailable.fcrec");
 
             LogAssert.Expect(LogType.Error, new Regex("could not open"));
 
-            using var writer = new RecStreamWriter(
-                filePath,
-                segmentCapacity: 2,
-                initialSegments: 2,
-                axisFloatCapacityPerSegment: 8,
-                streamFactory: _ => throw new IOException("disk unavailable"),
-                postFinalizeAction: null);
-
-            writer.Open(RecBaselineState.Empty);
-            writer.AppendEvent(RecEvent.CreateTriggerOn(0.1d, 0, 0), ReadOnlySpan<float>.Empty);
-            writer.Complete(0.1d, 1);
+            using var writer = new RecStreamWriter(filePath, _ => throw new IOException("disk unavailable"), null);
+            RecordFrames(writer, 3);
 
             Assert.That(writer.HasOutputFailed, Is.True);
             Assert.That(writer.OutputFilePath, Is.Null);
@@ -284,35 +203,39 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             string filePath = Path.Combine(_tempDirectory, "slow-open.fcrec");
             using var enteredOpen = new ManualResetEventSlim(false);
             using var releaseOpen = new ManualResetEventSlim(false);
+            var stream = new MemoryStream();
 
             using var writer = new RecStreamWriter(
                 filePath,
-                segmentCapacity: 2,
-                initialSegments: 2,
-                axisFloatCapacityPerSegment: 8,
-                streamFactory: _ =>
+                _ =>
                 {
                     enteredOpen.Set();
                     releaseOpen.Wait(TimeSpan.FromSeconds(10d));
-                    return new MemoryStream();
+                    return new NonClosingStream(stream);
                 },
-                postFinalizeAction: null);
+                null);
+            var useCase = new RecordingUseCase(writer);
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame();
 
             var stopwatch = Stopwatch.StartNew();
-            writer.Open(RecBaselineState.Empty);
+            useCase.OnCaptureStarted(RecFrameTestData.CreateSnapshot(), frame);
             stopwatch.Stop();
 
             Assert.That(enteredOpen.Wait(TimeSpan.FromSeconds(2d)), Is.True, "The writer thread never started opening the stream.");
             Assert.That(stopwatch.ElapsedMilliseconds, Is.LessThan(1000));
             Assert.That(writer.OutputFilePath, Is.Null);
 
-            // オープン待ちの間に届いたイベントも取りこぼさずに書き出される。
-            writer.AppendEvent(RecEvent.CreateTriggerOn(0.1d, 0, 0), ReadOnlySpan<float>.Empty);
+            // オープン待ちの間に届いたレコードも取りこぼさずに書き出される。
+            RecFrameTestData.Fill(frame, 0, 0.02f, 1);
+            useCase.OnFrameCaptured(frame);
+            string expected = RecFrameTestData.Dump(frame);
             releaseOpen.Set();
-            writer.Complete(0.1d, 1);
+            useCase.StopRecording();
 
             Assert.That(writer.OutputFilePath, Is.EqualTo(filePath));
             Assert.That(writer.HasOutputFailed, Is.False);
+            Assert.That(RecFrameFormat.TryRead(stream.ToArray(), out RecFrameRecording recording, out string error), Is.True, error);
+            AssertRestores(recording, new[] { expected });
         }
 
         [Test]
@@ -323,23 +246,16 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             using var releaseBlockedWrite = new ManualResetEventSlim(false);
             var stream = new BlockingStream(enteredBlockedWrite, releaseBlockedWrite);
 
-            using var writer = new RecStreamWriter(
-                filePath,
-                segmentCapacity: 2,
-                initialSegments: 2,
-                axisFloatCapacityPerSegment: 8,
-                streamFactory: _ => stream,
-                postFinalizeAction: null);
-
-            writer.Open(RecBaselineState.Empty);
-            writer.AppendEvent(RecEvent.CreateTriggerOn(0.1d, 0, 0), ReadOnlySpan<float>.Empty);
+            using var writer = new RecStreamWriter(filePath, _ => stream, null);
+            var useCase = new RecordingUseCase(writer);
+            useCase.OnCaptureStarted(RecFrameTestData.CreateSnapshot(), RecFrameTestData.CreateFrame());
 
             Assert.That(enteredBlockedWrite.Wait(TimeSpan.FromSeconds(2d)), Is.True, "The writer thread never reached the blocked write.");
 
             LogAssert.Expect(LogType.Error, new Regex("timed out"));
 
             var stopwatch = Stopwatch.StartNew();
-            writer.Complete(0.1d, 1);
+            useCase.StopRecording();
             stopwatch.Stop();
 
             Assert.That(stopwatch.ElapsedMilliseconds, Is.LessThan(3000));
@@ -347,51 +263,59 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             releaseBlockedWrite.Set();
         }
 
-        private sealed class StubClock : IRecClock
+        private static List<string> RecordFrames(RecStreamWriter writer, int frameCount)
         {
-            public double ElapsedSeconds { get; set; }
-
-            public void Reset()
+            var useCase = new RecordingUseCase(writer);
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame();
+            var expected = new List<string>();
+            useCase.OnCaptureStarted(RecFrameTestData.CreateSnapshot(), frame);
+            for (int i = 0; i < frameCount; i++)
             {
-                ElapsedSeconds = 0d;
+                RecFrameTestData.Fill(frame, i, 0.02f, 40 + i);
+                useCase.OnFrameCaptured(frame);
+                expected.Add(RecFrameTestData.Dump(frame));
             }
+
+            useCase.StopRecording();
+            return expected;
         }
 
-        private sealed class NoopObservationBus : IFacialInputObservationBus
+        private static void AssertRestores(RecFrameRecording recording, IReadOnlyList<string> expected)
         {
-            public bool HasObservers => false;
-            public void Subscribe(IFacialInputObserver observer) { }
-            public void Unsubscribe(IFacialInputObserver observer) { }
-            public void OnTriggerOn(string sourceId, string expressionId) { }
-            public void OnTriggerOff(string sourceId, string expressionId) { }
-            public void PublishAnalogSample(string sourceId, ReadOnlySpan<float> axes) { }
-            public void PublishValueProviderSample(string sourceId, in ValueProviderSample sample) { }
-            public void OnExpressionActivated(string sourceId, string expressionId) { }
-            public void OnExpressionDeactivated(string sourceId, string expressionId) { }
-            public void OnLayerWeightSample(string layerName, float weight) { }
+            RecFrameCursor cursor = recording.CreateCursor();
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.That(cursor.MoveNext(), Is.True, $"frame {i}");
+                Assert.That(RecFrameTestData.Dump(cursor.Frame), Is.EqualTo(expected[i]), $"frame {i}");
+            }
+
+            Assert.That(cursor.MoveNext(), Is.False);
         }
 
-        [Test]
-        public void Open_WritesLayerDefinitionsAndWeightBaselinesBeforeRuntimeEvents()
+        private static Stream CreateFileStream(string path)
         {
-            string filePath = Path.Combine(_tempDirectory, "weight-baseline.fcrec");
-            var baseline = new RecBaselineState(
-                Array.Empty<RecBaselineState.TriggerEntry>(),
-                Array.Empty<RecBaselineState.AnalogEntry>(),
-                Array.Empty<RecBaselineState.ValueProviderEntry>(),
-                Array.Empty<string>(),
-                new[] { new LayerWeightEntry("face", 0.5f) });
+            return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        }
 
-            using var writer = new RecStreamWriter(filePath);
-            writer.Open(baseline);
-            writer.AppendEvent(RecEvent.CreateLayerWeightSample(0.1d, 0), new[] { 0.25f });
-            writer.Complete(0.1d, 1);
+        private sealed class NonClosingStream : Stream
+        {
+            private readonly Stream _inner;
 
-            Assert.That(RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result), Is.True);
-            Assert.That(result.Timeline.LayerIds, Is.EqualTo(new[] { "face" }));
-            Assert.That(result.Timeline.Baseline.TryGetLayerWeight("face", out float layerWeight), Is.True);
-            Assert.That(layerWeight, Is.EqualTo(0.5f));
-            Assert.That(result.Timeline.Events[0].Kind, Is.EqualTo(RecEventKind.LayerWeightSample));
+            public NonClosingStream(Stream inner)
+            {
+                _inner = inner;
+            }
+
+            public override bool CanRead => false;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => _inner.Length;
+            public override long Position { get => _inner.Position; set => throw new NotSupportedException(); }
+            public override void Flush() => _inner.Flush();
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
         }
 
         private sealed class BlockingStream : MemoryStream
@@ -408,6 +332,7 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
 
             public override void Write(byte[] buffer, int offset, int count)
             {
+                // 1 回目は Header、2 回目は Session のレコード。
                 int writeIndex = Interlocked.Increment(ref _writeCount);
                 if (writeIndex == 2)
                 {
