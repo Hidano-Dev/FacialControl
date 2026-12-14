@@ -8,12 +8,12 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
 {
     /// <summary>
     /// Timeline のレイヤー weight トラック（<see cref="Tracks.FacialLayerWeightTrack"/>）を再生する間、
-    /// live のレイヤー weight 書き込みを止めて Timeline の値を注入する（REC 再生の <c>RecWeightInjector</c> と同じ gate を使う）。
+    /// live のレイヤー weight 書き込みを止めて Timeline の値を注入する（<see cref="IWeightInjectionGate"/> を使う）。
     /// </summary>
     /// <remarks>
     /// <para>開始時に全レイヤーの weight を控えてから宣言値 1 にし、終了時に控えた値へ戻して live の書き込みを再開する。
     /// 終了時は宣言値ではなく開始時の値へ戻すため <see cref="IWeightInjectionGate.ResetWeightsToDeclared"/> は使わない。</para>
-    /// <para>live の weight が既に止まっている（REC 再生中など）ときは奪わない。メインスレッド専用。
+    /// <para>live の weight が既に止まっている（他の利用者が止めている）ときは奪わない。メインスレッド専用。
     /// 確保は開始時と未知レイヤーの初回警告に閉じる。</para>
     /// </remarks>
     public sealed class TimelineLayerWeightOverride

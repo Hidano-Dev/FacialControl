@@ -114,14 +114,13 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         }
 
         [Test]
-        public void ActivateDeactivate_WithInputObserverSubscribed_AfterWarmup_AllocatesZeroGC()
+        public void ActivateDeactivateAndSetLayerWeight_EveryFrame_AfterWarmup_AllocatesZeroGC()
         {
             _controllerGameObject = CreateControllerHost();
             var controller = _controllerGameObject.AddComponent<FacialController>();
             FacialProfile profile = CreateProfileWithExpression();
 
             controller.InitializeWithProfile(profile);
-            controller.InputObservationBus.Subscribe(new ExpressionObservationSpy());
             Expression expression = profile.Expressions.Span[0];
 
             int frame = 0;
@@ -148,7 +147,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             long gcAllocBytes = ManagedAllocationProbe.MeasureAllocatedBytes(
                 step, iterations: MeasurementFrames, warmupIterations: 0);
             Assert.That(gcAllocBytes, Is.EqualTo(0L),
-                "observer 購読中（録画中相当）でも Activate / Deactivate / SetLayerWeight の経路は GC 確保 0 であるべき");
+                "Activate / Deactivate / SetLayerWeight を毎フレーム呼んでも GC 確保は 0 であるべき");
         }
 
         [Test]
@@ -166,33 +165,11 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         }
 
         [Test]
-        public void Initialize_WiresExpressionObserverAndExposesActivationGate()
+        public void Initialize_ExposesWeightInjectionGate()
         {
             _controllerGameObject = CreateControllerHost();
             var controller = _controllerGameObject.AddComponent<FacialController>();
             var profile = CreateProfileWithExpression();
-            var observer = new ExpressionObservationSpy();
-
-            Assert.That(controller.ExpressionActivationGate, Is.Null,
-                "未初期化時の系1遮断面は null であるべき");
-
-            controller.InitializeWithProfile(profile);
-            controller.InputObservationBus.Subscribe(observer);
-            controller.Activate(profile.Expressions.Span[0]);
-
-            Assert.That(controller.ExpressionActivationGate, Is.Not.Null,
-                "初期化後は系1遮断面が公開されるべき");
-            Assert.That(observer.ActivatedSourceId, Is.EqualTo("@expression"));
-            Assert.That(observer.ActivatedExpressionId, Is.EqualTo("expr-happy"));
-        }
-
-        [Test]
-        public void Initialize_ExposesWeightInjectionGateAndWiresWeightObserverOnObserverEdge()
-        {
-            _controllerGameObject = CreateControllerHost();
-            var controller = _controllerGameObject.AddComponent<FacialController>();
-            var profile = CreateProfileWithExpression();
-            var observer = new ExpressionObservationSpy();
 
             Assert.That(controller.WeightInjectionGate, Is.Null,
                 "未初期化時の weight gate は null であるべき");
@@ -200,23 +177,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             controller.InitializeWithProfile(profile);
             Assert.That(controller.WeightInjectionGate, Is.Not.Null,
                 "初期化後は weight gate が公開されるべき");
-
-            controller.InputObservationBus.Subscribe(observer);
-            InvokeLateUpdate(controller);
-            controller.SetLayerWeight("emotion", 0.5f);
-            InvokeLateUpdate(controller);
-
-            Assert.That(observer.LayerWeightSampleCount, Is.EqualTo(1));
-            Assert.That(observer.LastLayerName, Is.EqualTo("emotion"));
-            Assert.That(observer.LastLayerWeight, Is.EqualTo(0.5f));
-
-            controller.InputObservationBus.Unsubscribe(observer);
-            InvokeLateUpdate(controller);
-            controller.SetLayerWeight("emotion", 0.75f);
-            InvokeLateUpdate(controller);
-
-            Assert.That(observer.LayerWeightSampleCount, Is.EqualTo(1),
-                "observer 切断後は weight 通知を行わないべき");
         }
 
         private GameObject CreateControllerHost()
@@ -264,33 +224,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             };
 
             return new FacialProfile("1.0.0", layers, expressions);
-        }
-
-        private sealed class ExpressionObservationSpy : IFacialInputObserver
-        {
-            public string ActivatedSourceId { get; private set; }
-            public string ActivatedExpressionId { get; private set; }
-            public int LayerWeightSampleCount { get; private set; }
-            public string LastLayerName { get; private set; }
-            public float LastLayerWeight { get; private set; }
-
-            public void OnExpressionActivated(string sourceId, string expressionId)
-            {
-                ActivatedSourceId = sourceId;
-                ActivatedExpressionId = expressionId;
-            }
-
-            public void OnExpressionDeactivated(string sourceId, string expressionId) { }
-            public void OnTriggerOn(string sourceId, string expressionId) { }
-            public void OnTriggerOff(string sourceId, string expressionId) { }
-            public void OnAnalogSample(string sourceId, ReadOnlySpan<float> axes) { }
-            public void OnValueProviderSample(string sourceId, in ValueProviderSample sample) { }
-            public void OnLayerWeightSample(string layerName, float weight)
-            {
-                LayerWeightSampleCount++;
-                LastLayerName = layerName;
-                LastLayerWeight = weight;
-            }
         }
 
         private static Action<FacialController> CreateLateUpdateDelegate()

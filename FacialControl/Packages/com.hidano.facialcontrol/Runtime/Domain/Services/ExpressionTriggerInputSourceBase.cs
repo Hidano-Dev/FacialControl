@@ -95,8 +95,6 @@ namespace Hidano.FacialControl.Domain.Services
         private TransitionCurve _curve;
         private bool _isComplete;
         private bool _hasWarnedStackDepthExceeded;
-        private bool _isTriggerInputSuspended;
-        private ITriggerEventObserver _triggerEventObserver;
 
         // レイヤー別の子スタック (HID-418)。レイヤーへ接続されるまで null。
         private List<LayerStack> _layerStacks;
@@ -114,55 +112,9 @@ namespace Hidano.FacialControl.Domain.Services
         public IReadOnlyList<string> ActiveExpressionIds => _activeExpressionIds;
 
         /// <summary>
-        /// ライブ TriggerOn/TriggerOff 入力が遮断中かを返す。ResetToExpressionStack などの
-        /// 明示同期 API には影響しない。
-        /// </summary>
-        public bool IsTriggerInputSuspended => _isTriggerInputSuspended;
-
-        /// <summary>
         /// 現在の補間済み BlendShape 値 (長さ <see cref="BlendShapeCount"/>)。診断/テスト用。
         /// </summary>
         protected ReadOnlySpan<float> CurrentValues => _currentValues;
-
-        /// <summary>
-        /// トリガー on/off 観測者を設定する。null は解除として扱う。
-        /// </summary>
-        public void SetTriggerEventObserver(ITriggerEventObserver observer)
-        {
-            _triggerEventObserver = observer;
-        }
-
-        /// <summary>
-        /// ライブ TriggerOn/TriggerOff 入力の受け付けを遮断する。
-        /// 既に遮断中の場合は状態を変更せず false を返す (冪等)。
-        /// </summary>
-        /// <returns>遮断状態へ遷移した場合 true、既に遮断中なら false。</returns>
-        public bool SuspendTriggerInput()
-        {
-            if (_isTriggerInputSuspended)
-            {
-                return false;
-            }
-
-            _isTriggerInputSuspended = true;
-            return true;
-        }
-
-        /// <summary>
-        /// ライブ TriggerOn/TriggerOff 入力の遮断を解除する。
-        /// 遮断されていない場合は状態を変更せず false を返す (冪等)。
-        /// </summary>
-        /// <returns>遮断を解除した場合 true、遮断されていなければ false。</returns>
-        public bool ResumeTriggerInput()
-        {
-            if (!_isTriggerInputSuspended)
-            {
-                return false;
-            }
-
-            _isTriggerInputSuspended = false;
-            return true;
-        }
 
         /// <summary>
         /// Expression スタックの最大深度の既定値。録画時の trigger 入力源（InputSystem 等）と、Timeline の Play / Bake / Edit
@@ -272,11 +224,6 @@ namespace Hidano.FacialControl.Domain.Services
                 throw new ArgumentNullException(nameof(expressionId));
             }
 
-            if (IsTriggerInputSuspended)
-            {
-                return;
-            }
-
             TriggerOnCore(expressionId);
         }
 
@@ -294,47 +241,12 @@ namespace Hidano.FacialControl.Domain.Services
                 throw new ArgumentNullException(nameof(expressionId));
             }
 
-            if (IsTriggerInputSuspended)
-            {
-                return;
-            }
-
-            TriggerOffCore(expressionId);
-        }
-
-        /// <summary>
-        /// 再生駆動の注入面。ライブ入力の遮断状態に関係なく TriggerOn と同一のスタック更新と観測者通知を適用する。
-        /// </summary>
-        /// <param name="expressionId">push する Expression の ID。</param>
-        /// <exception cref="ArgumentNullException"><paramref name="expressionId"/> が null の場合。</exception>
-        public void InjectTriggerOn(string expressionId)
-        {
-            if (expressionId == null)
-            {
-                throw new ArgumentNullException(nameof(expressionId));
-            }
-
-            TriggerOnCore(expressionId);
-        }
-
-        /// <summary>
-        /// 再生駆動の注入面。ライブ入力の遮断状態に関係なく TriggerOff と同一のスタック更新と観測者通知を適用する。
-        /// </summary>
-        /// <param name="expressionId">remove する Expression の ID。</param>
-        /// <exception cref="ArgumentNullException"><paramref name="expressionId"/> が null の場合。</exception>
-        public void InjectTriggerOff(string expressionId)
-        {
-            if (expressionId == null)
-            {
-                throw new ArgumentNullException(nameof(expressionId));
-            }
-
             TriggerOffCore(expressionId);
         }
 
         /// <summary>
         /// 指定した Expression スタックで現在状態を即時に確立する。
-        /// 遷移は開始せず、観測フックにも通知しない。
+        /// 遷移は開始しない。
         /// レイヤー別の子スタックには、TriggerOn と同じ振り分けで id 列を配り、同じく即時に確立する。
         /// </summary>
         /// <param name="expressionIds">古い→新しい順の Expression ID 列。空列は全解除。</param>
@@ -630,7 +542,6 @@ namespace Hidano.FacialControl.Domain.Services
             StartTransition(outgoingMask);
             RouteTriggerOn(expressionId);
             EnforceLayerStackConsistency();
-            _triggerEventObserver?.OnTriggerOn(Id, expressionId);
         }
 
         private void TriggerOffCore(string expressionId)
@@ -644,11 +555,8 @@ namespace Hidano.FacialControl.Domain.Services
             }
 
             // 子スタックは深さをレイヤーごとに数えるため、自身のスタックで既に落ちた id がまだ残っていることがある。
-            // 自身の除去に関係なく子スタックへも off を渡し、どこかで外れたら観測者へ知らせる（REC の再生と一致させる）。
-            if (RouteTriggerOff(expressionId) || removed)
-            {
-                _triggerEventObserver?.OnTriggerOff(Id, expressionId);
-            }
+            // 自身の除去に関係なく子スタックへも off を渡す。
+            RouteTriggerOff(expressionId);
         }
 
         // ================================================================
@@ -807,7 +715,7 @@ namespace Hidano.FacialControl.Domain.Services
                     LayerStack stack = _layerStacks[s];
                     if (ContainsId(stack.ActiveExpressionIds, expressionId))
                     {
-                        stack.InjectTriggerOff(expressionId);
+                        stack.TriggerOff(expressionId);
                     }
                 }
             }
@@ -931,13 +839,13 @@ namespace Hidano.FacialControl.Domain.Services
             LayerStack target = ResolveRoutedStack(expressionId, warnWhenUnrouted: true);
             if (target != null)
             {
-                target.InjectTriggerOn(expressionId);
+                target.TriggerOn(expressionId);
                 return;
             }
 
             for (int i = 0; i < _layerStacks.Count; i++)
             {
-                _layerStacks[i].InjectTriggerOn(expressionId);
+                _layerStacks[i].TriggerOn(expressionId);
             }
         }
 
@@ -954,7 +862,7 @@ namespace Hidano.FacialControl.Domain.Services
             {
                 LayerStack stack = _layerStacks[i];
                 int before = stack.ActiveExpressionIds.Count;
-                stack.InjectTriggerOff(expressionId);
+                stack.TriggerOff(expressionId);
                 removed |= stack.ActiveExpressionIds.Count != before;
             }
 
@@ -1028,7 +936,6 @@ namespace Hidano.FacialControl.Domain.Services
 
         /// <summary>
         /// 1 レイヤー分の子スタック。親から振り分けられた出来事だけを積み、そのレイヤーの排他モードで値を合成する。
-        /// 観測者は持たない（観測は親が 1 回だけ行う）。
         /// </summary>
         private sealed class LayerStack : ExpressionTriggerInputSourceBase
         {

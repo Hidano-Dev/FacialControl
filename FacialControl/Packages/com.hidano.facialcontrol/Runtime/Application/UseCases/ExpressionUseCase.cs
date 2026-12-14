@@ -11,16 +11,14 @@ namespace Hidano.FacialControl.Application.UseCases
     /// レイヤーの排他モード（LastWins / Blend）に基づいて
     /// アクティブな Expression リストを管理する。
     /// </summary>
-    public class ExpressionUseCase : IActiveExpressionProvider, IExpressionActivationGate
+    public class ExpressionUseCase : IActiveExpressionProvider
     {
         private FacialProfile _profile;
         private readonly Dictionary<string, List<Expression>> _activeByLayer;
         private ExpressionResolver _resolver;
-        private bool _isActivationSuspended;
         private int _resetGeneration;
-        private IExpressionActivationObserver _activationObserver;
 
-        public bool IsActivationSuspended => _isActivationSuspended;
+        /// <summary>アクティブな Expression を作り直した回数（<see cref="SetProfile"/> で進む）。LayerUseCase が遷移なしで追従する合図に使う。</summary>
         public int ResetGeneration => _resetGeneration;
 
         /// <summary>
@@ -68,14 +66,7 @@ namespace Hidano.FacialControl.Application.UseCases
         {
             if (expression.Id == null)
                 throw new ArgumentNullException(nameof(expression));
-            if (_isActivationSuspended)
-                return;
 
-            ActivateCore(expression, notify: true);
-        }
-
-        private void ActivateCore(Expression expression, bool notify)
-        {
             string effectiveLayer = _profile.GetEffectiveLayer(expression);
             var exclusionMode = GetExclusionMode(effectiveLayer);
 
@@ -99,9 +90,6 @@ namespace Hidano.FacialControl.Application.UseCases
                 // Blend: 追加
                 layerExpressions.Add(expression);
             }
-
-            if (notify)
-                _activationObserver?.OnExpressionActivated(ExpressionActivationSource.ReservedId, expression.Id);
         }
 
         /// <summary>
@@ -113,23 +101,11 @@ namespace Hidano.FacialControl.Application.UseCases
         {
             if (expression.Id == null)
                 throw new ArgumentNullException(nameof(expression));
-            if (_isActivationSuspended)
-                return;
 
-            DeactivateCore(expression, notify: true);
-        }
-
-        private bool DeactivateCore(Expression expression, bool notify)
-        {
-            bool removed = false;
             foreach (var layerExpressions in _activeByLayer.Values)
             {
-                removed |= RemoveById(layerExpressions, expression.Id);
+                RemoveById(layerExpressions, expression.Id);
             }
-
-            if (removed && notify)
-                _activationObserver?.OnExpressionDeactivated(ExpressionActivationSource.ReservedId, expression.Id);
-            return removed;
         }
 
         /// <summary>
@@ -184,93 +160,6 @@ namespace Hidano.FacialControl.Application.UseCases
             _profile = profile;
             _activeByLayer.Clear();
             _resetGeneration++;
-        }
-
-        public bool SuspendActivation()
-        {
-            if (_isActivationSuspended)
-                return false;
-            _isActivationSuspended = true;
-            return true;
-        }
-
-        public bool ResumeActivation()
-        {
-            if (!_isActivationSuspended)
-                return false;
-            _isActivationSuspended = false;
-            return true;
-        }
-
-        public bool InjectActivate(string expressionId)
-        {
-            if (expressionId == null)
-                throw new ArgumentNullException(nameof(expressionId));
-            var expression = _profile.FindExpressionById(expressionId);
-            if (!expression.HasValue)
-                return false;
-            ActivateCore(expression.Value, notify: true);
-            return true;
-        }
-
-        public bool InjectDeactivate(string expressionId)
-        {
-            if (expressionId == null)
-                throw new ArgumentNullException(nameof(expressionId));
-            var expression = _profile.FindExpressionById(expressionId);
-            if (!expression.HasValue)
-                return false;
-            DeactivateCore(expression.Value, notify: true);
-            return true;
-        }
-
-        public void ResetActiveExpressions(IReadOnlyList<string> expressionIds)
-        {
-            if (expressionIds == null)
-                throw new ArgumentNullException(nameof(expressionIds));
-
-            foreach (var layerExpressions in _activeByLayer.Values)
-                layerExpressions.Clear();
-
-            for (int i = 0; i < expressionIds.Count; i++)
-            {
-                var expression = _profile.FindExpressionById(expressionIds[i]);
-                if (expression.HasValue)
-                    ActivateCore(expression.Value, notify: false);
-            }
-            _resetGeneration++;
-        }
-
-        public void CollectActiveExpressionIds(List<string> buffer)
-        {
-            if (buffer == null)
-                throw new ArgumentNullException(nameof(buffer));
-            buffer.Clear();
-
-            var declaredLayers = new HashSet<string>();
-            var layers = _profile.Layers.Span;
-            for (int i = 0; i < layers.Length; i++)
-            {
-                declaredLayers.Add(layers[i].Name);
-                if (_activeByLayer.TryGetValue(layers[i].Name, out var expressions))
-                {
-                    for (int j = 0; j < expressions.Count; j++)
-                        buffer.Add(expressions[j].Id);
-                }
-            }
-
-            foreach (var pair in _activeByLayer)
-            {
-                if (declaredLayers.Contains(pair.Key))
-                    continue;
-                for (int i = 0; i < pair.Value.Count; i++)
-                    buffer.Add(pair.Value[i].Id);
-            }
-        }
-
-        public void SetActivationObserver(IExpressionActivationObserver observer)
-        {
-            _activationObserver = observer;
         }
 
         private ExclusionMode GetExclusionMode(string layerName)

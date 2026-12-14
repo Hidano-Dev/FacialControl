@@ -147,31 +147,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
-        public void UpdateWeights_RecPlaybackInject_SmileThenEyeClose_KeepsSmile()
-        {
-            var profile = BuildProfile();
-            var source = new TriggerSource(profile);
-            using var useCase = CreateUseCase(profile, source, source);
-            source.SuspendTriggerInput();
-
-            // REC 再生はライブ入力を止めたうえで、記録した TriggerOn を注入する。
-            source.InjectTriggerOn("smile");
-            source.InjectTriggerOn("eyeclose");
-            useCase.UpdateWeights(0.016f);
-
-            float[] output = useCase.GetBlendedOutput();
-            Assert.AreEqual(1f, output[MouthSmile], 1e-4f);
-            Assert.AreEqual(1f, output[EyeClose], 1e-4f);
-        }
-
-        [Test]
-        public void UpdateWeights_RecSeekResetToStack_SmileThenEyeClose_KeepsSmile()
+        public void UpdateWeights_ResetToStack_SmileThenEyeClose_KeepsSmile()
         {
             var profile = BuildProfile();
             var source = new TriggerSource(profile);
             using var useCase = CreateUseCase(profile, source, source);
 
-            // REC のシークは、畳み込んだスタックで即時に確立する。
+            // スタックを即時に確立する（Timeline の表情トラックが使う）。
             source.ResetToExpressionStack(new[] { "smile", "eyeclose" });
             useCase.UpdateWeights(0.016f);
 
