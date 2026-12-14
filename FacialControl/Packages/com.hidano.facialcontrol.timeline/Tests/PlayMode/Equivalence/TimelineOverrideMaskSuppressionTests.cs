@@ -68,13 +68,16 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// 前提の固定: REC 再生では、shock がスタックにある間だけ overlay と face が抑制される
         /// （往復検証の一致が、抑制の無い出力どうしの一致にならないこと）。
         /// </summary>
-        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
+        /// <remarks>正解の REC は、シナリオの入力を実際の入力源へ流しながら録画したテイク（v2。HID-581 / HID-582）。</remarks>
         [UnityTest]
         public IEnumerator CaptureRecPlayback_ShockOnStack_SuppressesOverlayAndFaceLayers()
         {
-            _fixture = RecTimelineEquivalenceFixture.Create(RecEquivalenceScenarios.Get(Scenario));
+            _fixture = RecTimelineEquivalenceFixture.CreateForLiveRecording(RecEquivalenceScenarios.Get(Scenario));
+            var live = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
+            yield return _fixture.CaptureLiveRecording(RecEquivalenceFrameStepMode.Fixed60, live, null);
             var trace = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
-            yield return _fixture.CaptureRecPlayback(RecEquivalenceFrameStepMode.Fixed60, trace);
+            yield return _fixture.CaptureRecPlayback(
+                RecEquivalenceFrameStepMode.Fixed60, trace, RecTimelineEquivalenceFixture.LiveRecordingName);
 
             float[] before = ReadFrameAt(trace, BeforeShockSeconds);
             Assert.That(before[SquintIndex], Is.GreaterThan(1f), "shock の前は overlay の Squint が出る");

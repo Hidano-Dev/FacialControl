@@ -59,6 +59,98 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void CompareBitExact_IdenticalTraces_Match()
+        {
+            EquivalenceResult result = EquivalenceComparer.CompareBitExact(CreateRampTrace(60), CreateRampTrace(60));
+
+            Assert.That(result.IsMatch, Is.True);
+            Assert.That(result.ComparedFrameCount, Is.EqualTo(60));
+        }
+
+        [Test]
+        public void CompareBitExact_OneUlpBlendShapeDifference_ReportsMismatch()
+        {
+            EquivalenceFrameTrace expected = CreateRampTrace(10);
+            var actual = new EquivalenceFrameTrace(expected.Channels);
+            for (int frame = 0; frame < expected.FrameCount; frame++)
+            {
+                float value = expected.GetValue(frame, 0);
+                if (frame == 4)
+                {
+                    value = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(value) + 1);
+                }
+
+                actual.AddFrame(expected.GetTime(frame), new[] { value, 0f, 0f, 0f, 1f });
+            }
+
+            Assert.That(EquivalenceComparer.Compare(expected, actual).IsMatch, Is.True, "前提: 許容誤差つきの比較では一致する");
+
+            EquivalenceResult result = EquivalenceComparer.CompareBitExact(expected, actual);
+
+            Assert.That(result.IsMatch, Is.False);
+            Assert.That(result.FirstMismatch.Value.Frame, Is.EqualTo(4));
+            Assert.That(result.MismatchFrameCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void CompareBitExact_BoneRotationOneUlpDifference_ReportsMismatch()
+        {
+            var channels = new[] { new EquivalenceChannel("LeftEye", EquivalenceChannelKind.BoneRotation) };
+            var expected = new EquivalenceFrameTrace(channels);
+            var actual = new EquivalenceFrameTrace(channels);
+            expected.AddFrame(0d, new[] { 0.1f, 0.2f, 0.3f, 0.9f });
+            actual.AddFrame(0d, new[] { 0.1f, 0.2f, BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(0.3f) + 1), 0.9f });
+
+            Assert.That(EquivalenceComparer.CompareBitExact(expected, actual).IsMatch, Is.False);
+        }
+
+        [Test]
+        public void CompareBitExact_NegativeZeroAgainstPositiveZero_ReportsMismatch()
+        {
+            var channels = new[] { new EquivalenceChannel("Smile", EquivalenceChannelKind.BlendShape) };
+            var expected = new EquivalenceFrameTrace(channels);
+            var actual = new EquivalenceFrameTrace(channels);
+            expected.AddFrame(0d, new[] { 0f });
+            actual.AddFrame(0d, new[] { -0f });
+
+            Assert.That(EquivalenceComparer.CompareBitExact(expected, actual).IsMatch, Is.False);
+        }
+
+        [Test]
+        public void CompareBitExact_SameNaNOnBothSides_ReportsMismatch()
+        {
+            var channels = new[] { new EquivalenceChannel("Smile", EquivalenceChannelKind.BlendShape) };
+            var expected = new EquivalenceFrameTrace(channels);
+            var actual = new EquivalenceFrameTrace(channels);
+            expected.AddFrame(0d, new[] { float.NaN });
+            actual.AddFrame(0d, new[] { float.NaN });
+
+            Assert.That(EquivalenceComparer.CompareBitExact(expected, actual).IsMatch, Is.False);
+        }
+
+        [Test]
+        public void CompareBitExact_ValuesShiftedByOneFrame_ReportsMismatch()
+        {
+            EquivalenceFrameTrace expected = CreateStepTrace(60, stepFrame: 20);
+
+            EquivalenceResult result = EquivalenceComparer.CompareBitExact(expected, expected.ShiftValues(1));
+
+            Assert.That(result.IsMatch, Is.False);
+            Assert.That(result.FirstMismatch.Value.Frame, Is.EqualTo(19));
+        }
+
+        [Test]
+        public void NextDelta_HitchMode_InsertsHitchEveryInterval()
+        {
+            var step = new RecEquivalenceFrameStep(RecEquivalenceFrameStepMode.Hitch);
+            for (int i = 1; i <= RecEquivalenceFrameStep.HitchInterval * 2; i++)
+            {
+                float expected = i % RecEquivalenceFrameStep.HitchInterval == 0 ? RecEquivalenceFrameStep.HitchDelta : 1f / 60f;
+                Assert.That(step.NextDelta(), Is.EqualTo(expected), "frame " + i);
+            }
+        }
+
+        [Test]
         public void Compare_BoneRotationBeyondTolerance_ReportsAngleDifference()
         {
             var channels = new[] { new EquivalenceChannel("LeftEye", EquivalenceChannelKind.BoneRotation) };

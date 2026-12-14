@@ -92,23 +92,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             TestContext.WriteLine("compared " + compared + " case(s)");
         }
 
-        /// <summary>同じシナリオの REC 再生を 2 回記録すると、全フレームが一致する（正解側が決定的であること）。</summary>
-        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
-        [UnityTest]
-        public IEnumerator Harness_RecPlaybackTwice_IsDeterministic()
-        {
-            _fixture = RecTimelineEquivalenceFixture.Create(RecEquivalenceScenarios.Get(HarnessScenario));
-            var first = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
-            var second = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
-
-            yield return _fixture.CaptureRecPlayback(RecEquivalenceFrameStepMode.Fixed60, first);
-            yield return _fixture.CaptureRecPlayback(RecEquivalenceFrameStepMode.Fixed60, second);
-
-            EquivalenceResult result = EquivalenceComparer.Compare(first, second);
-            Assert.That(result.IsMatch, Is.True, Summarize("REC 再生が決定的でない", result));
-            Assert.That(first.FrameCount, Is.GreaterThan(100), "前提: 記録の長さ分のフレームを記録している");
-        }
-
         /// <summary>
         /// 同じ Timeline を 2 回記録すると一致し、1 フレーム先の時刻を評価した記録とは不一致になる
         /// （わざと壊した入力を比較が正しく不一致と判定すること）。
