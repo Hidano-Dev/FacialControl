@@ -176,14 +176,17 @@ namespace Hidano.FacialControl.Timeline.Editor
             bool namesMatchLayout = true;
 
             RecFrameCursor cursor = recording.CreateCursor();
-            double time = 0d;
-            double duration = 0d;
+            // 録画の開始オフセット（RecCharacterBinding.RecordingStartOffsetSeconds）。REC 再生（RecFramePlayer）と同じく、
+            // 全フレームの時刻と出力の長さをこの秒数だけ後ろへずらす。オフセットより前は、REC 再生と同じくフレーム 0 の値を出す。
+            double startOffset = ResolveStartOffset(recording);
+            double time = startOffset;
+            double duration = startOffset;
             long frameCount = 0;
             while (cursor.MoveNext())
             {
                 SourceOutputFrame frame = cursor.Frame;
 
-                // フレーム n の時刻は、フレーム 1..n の dt の和（フレーム 0 は 0 秒）。dt はそのフレームが直前のフレームから進んだ時間なので、
+                // フレーム n の時刻は、開始オフセット + フレーム 1..n の dt の和（フレーム 0 は開始オフセット）。dt はそのフレームが直前のフレームから進んだ時間なので、
                 // 録画中のライブ出力のフレーム n はこの時刻に出ている（REC 再生とも同じ数え方。HID-585）。
                 if (frameCount > 0)
                 {
@@ -203,6 +206,13 @@ namespace Hidano.FacialControl.Timeline.Editor
                     string layerName = LayerName(snapshot, l);
                     if (remap.TryMapLayer(layerName, out string mappedLayer))
                     {
+                        // レイヤー weight の Clip は最初のサンプルの時刻から始まる。開始オフセットより前も REC 再生と同じく
+                        // フレーム 0 の weight を出すよう、フレーム 0 は 0 秒にも置く。
+                        if (frameCount == 0 && time > 0d)
+                        {
+                            layerWeightSamples.Add(new RecordedLayerWeightSample(0d, mappedLayer, frame.GetLayerWeight(l)));
+                        }
+
                         layerWeightSamples.Add(new RecordedLayerWeightSample(time, mappedLayer, frame.GetLayerWeight(l)));
                     }
 
@@ -222,7 +232,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                         var key = (layerName, id);
                         if (!slots.TryGetValue(key, out SlotAccumulator slot))
                         {
-                            slot = new SlotAccumulator(layerName, id, interpolate, startTime: t);
+                            slot = new SlotAccumulator(layerName, id, interpolate, startTime: t, appearedAfterFirstFrame: frameCount > 0);
                             slots.Add(key, slot);
                             slotOrder.Add(slot);
                         }
@@ -242,13 +252,20 @@ namespace Hidano.FacialControl.Timeline.Editor
                     var key = (frame.GetGazeChannelId(g) ?? string.Empty, frame.IsGazeLeftEye(g));
                     if (!gazeEntries.TryGetValue(key, out GazeAccumulator gaze))
                     {
-                        gaze = new GazeAccumulator(key.Item1, key.Item2, interpolate, t);
+                        gaze = new GazeAccumulator(key.Item1, key.Item2, interpolate, t, appearedAfterFirstFrame: frameCount > 0);
                         gazeEntries.Add(key, gaze);
                         gazeOrder.Add(gaze);
                     }
 
                     bool present = frame.IsGazePresent(g) && frame.IsGazeValid(g);
                     gaze.Add(t, present ? frame.GetGazeX(g) : 0f, present ? frame.GetGazeY(g) : 0f);
+                }
+
+                // このフレームの目線のレイアウトに無い目（録画中に目線の入力源が外れた等）は、REC 再生では入力なし（rest 回転）になる。
+                // 書き出しも中立の値（0, 0）を記録して、最後の値のまま残さない。
+                for (int i = 0; i < gazeOrder.Count; i++)
+                {
+                    gazeOrder[i].FinishFrame(t);
                 }
 
                 frameCount++;
@@ -264,6 +281,13 @@ namespace Hidano.FacialControl.Timeline.Editor
             BuildValueTracks(slotOrder, remap, namesMatchLayout ? snapshotNames : null, result.ValueTracks);
             BuildGazeTracks(gazeOrder, remap, resolveGazeSlug, result);
             return result;
+        }
+
+        /// <summary>録画の開始オフセット秒（NaN・無限・負は 0。REC 再生の RecFramePlayer と同じ扱い）。</summary>
+        internal static double ResolveStartOffset(RecFrameRecording recording)
+        {
+            double offset = recording.StartOffsetSeconds;
+            return double.IsNaN(offset) || double.IsInfinity(offset) || offset < 0d ? 0d : offset;
         }
 
         /// <summary>スナップショットのレイヤー名（範囲外は <c>layer{index}</c>）。</summary>
@@ -516,7 +540,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             private bool[] _everUsed = Array.Empty<bool>();
             private bool _capturedThisFrame;
 
-            public SlotAccumulator(string layerName, string id, bool interpolate, float startTime)
+            public SlotAccumulator(string layerName, string id, bool interpolate, float startTime, bool appearedAfterFirstFrame)
             {
                 LayerName = layerName;
                 Id = id;
@@ -524,8 +548,9 @@ namespace Hidano.FacialControl.Timeline.Editor
                 _startTime = startTime;
                 Validity = new RecCurveAccumulator(interpolate);
 
-                // 最初に記録されたフレームより前は無効（Clip は 0 秒から始まる）。
-                if (startTime > 0f)
+                // 最初に記録されたフレームより前は無効（Clip は 0 秒から始まる）。フレーム 0 から記録されたスロットは、
+                // 開始オフセットより前も REC 再生と同じくフレーム 0 の値を出す（最初のキーの値を保つ）。
+                if (appearedAfterFirstFrame && startTime > 0f)
                 {
                     Validity.Add(0f, 0f);
                 }
@@ -653,13 +678,15 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// <summary>目線のエントリ（channel × 目）1 つぶんのカーブを貯める。</summary>
         private sealed class GazeAccumulator
         {
-            public GazeAccumulator(string channelId, bool isLeftEye, bool interpolate, float startTime)
+            private bool _addedThisFrame;
+
+            public GazeAccumulator(string channelId, bool isLeftEye, bool interpolate, float startTime, bool appearedAfterFirstFrame)
             {
                 ChannelId = channelId;
                 IsLeftEye = isLeftEye;
                 X = new RecCurveAccumulator(interpolate);
                 Y = new RecCurveAccumulator(interpolate);
-                if (startTime > 0f)
+                if (appearedAfterFirstFrame && startTime > 0f)
                 {
                     X.Add(0f, 0f);
                     Y.Add(0f, 0f);
@@ -678,6 +705,19 @@ namespace Hidano.FacialControl.Timeline.Editor
             {
                 X.Add(time, x);
                 Y.Add(time, y);
+                _addedThisFrame = true;
+            }
+
+            /// <summary>このフレームに現れなかった目は中立の値（入力なし）にする。</summary>
+            public void FinishFrame(float time)
+            {
+                if (!_addedThisFrame)
+                {
+                    X.Add(time, 0f);
+                    Y.Add(time, 0f);
+                }
+
+                _addedThisFrame = false;
             }
 
             public bool HasSameOutput(GazeAccumulator other)

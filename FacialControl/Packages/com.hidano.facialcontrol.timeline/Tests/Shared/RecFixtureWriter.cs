@@ -107,6 +107,9 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
             /// <summary>フレームごとに内容を書き足す（スロットの追加など。null なら何もしない）。引数はフレーム・時刻。</summary>
             public Action<SourceOutputFrame, double> CustomizeFrame { get; set; }
+
+            /// <summary>録画の開始オフセット秒（<c>RecCharacterBinding.RecordingStartOffsetSeconds</c>。Session に書く）。</summary>
+            public double StartOffsetSeconds { get; set; }
         }
 
         /// <summary>既定の左目の目線ボーンのパス（e2e のキャラクターの root 直下）。</summary>
@@ -325,7 +328,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 CreateSnapshot(recording),
                 recording.LeftEyeBonePath,
                 recording.RightEyeBonePath,
-                visit => ForEachFrame(recording, visit));
+                visit => ForEachFrame(recording, visit),
+                recording.StartOffsetSeconds);
         }
 
         /// <summary>
@@ -336,7 +340,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             DownstreamConfigSnapshot snapshot,
             string leftEyeBonePath,
             string rightEyeBonePath,
-            Action<Action<SourceOutputFrame>> forEachFrame)
+            Action<Action<SourceOutputFrame>> forEachFrame,
+            double startOffsetSeconds = 0d)
         {
             var output = new List<byte>();
             var header = new byte[RecFrameFormat.HeaderSize];
@@ -344,7 +349,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             output.AddRange(header);
 
             var session = new RecByteWriter();
-            RecFrameFormat.WriteSessionRecord(session, snapshot, 0d, leftEyeBonePath, rightEyeBonePath);
+            RecFrameFormat.WriteSessionRecord(session, snapshot, startOffsetSeconds, leftEyeBonePath, rightEyeBonePath);
             output.AddRange(session.WrittenSpan.ToArray());
             uint recordCount = 1;
 

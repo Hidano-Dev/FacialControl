@@ -149,6 +149,127 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             }
         }
 
+        /// <summary>
+        /// 開始オフセット付きの録画は、値・付随情報のキーも出力の長さも、REC 再生と同じくオフセットだけ後ろにずれる
+        /// （フレーム n は オフセット + フレーム 1..n の dt の和。オフセットより前はフレーム 0 を出す）。
+        /// </summary>
+        [Test]
+        public void CreateTimelineAsset_StartOffset_ShiftsKeysSideInfoAndLengthLikeRecPlayback()
+        {
+            const double offset = 10d;
+            RecFixtureWriter.Recording recording = CreateRecordingWithSideInfo();
+            recording.StartOffsetSeconds = offset;
+            recording.IncludeLayerWeights = true;
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            FacialCharacterTrack character = ExportCharacterTrack(recorded);
+
+            Assert.That(character.timelineAsset.duration, Is.EqualTo(new RecFramePlayer(recorded).LengthSeconds).Within(1e-4d),
+                "出力の長さは REC 再生の長さ（オフセットを含む）と同じ");
+
+            var builder = new TimelineRecordedFrameBuilder(character);
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+
+            // 記録のフレーム n の時刻（オフセット + フレーム 1..n の dt の和）で、レイヤー weight が記録と一致する。
+            int weightLayer = System.Array.IndexOf(RecFixtureWriter.Layers, RecFixtureWriter.LayerWeightLayer);
+            RecFrameCursor cursor = recorded.CreateCursor();
+            double time = offset;
+            float firstWeight = float.NaN;
+            for (int n = 0; cursor.MoveNext(); n++)
+            {
+                if (n > 0)
+                {
+                    time += cursor.Frame.DeltaTime;
+                }
+                else
+                {
+                    firstWeight = cursor.Frame.GetLayerWeight(weightLayer);
+                }
+
+                float expected = cursor.Frame.GetLayerWeight(weightLayer);
+                Assert.That(builder.Build(time, Dt).GetLayerWeight(weightLayer), Is.EqualTo(expected).Within(1e-5f), $"frame {n} t={time}");
+            }
+
+            Assert.That(builder.Build(offset * 0.5d, Dt).GetLayerWeight(weightLayer), Is.EqualTo(firstWeight).Within(1e-5f),
+                "オフセットより前は REC 再生と同じくフレーム 0 の weight");
+            Assert.That(builder.Build(offset * 0.5d, Dt).IsSlotValid(layer, 0), Is.False, "オフセットより前はフレーム 0（analog はまだ無効）");
+            Assert.That(builder.Build(offset + 0.05d, Dt).IsSlotValid(layer, 0), Is.False, "analog が現れる前");
+            Assert.That(builder.Build(offset + 0.3d, Dt).SlotHasExpressionWeights(layer, 0), Is.False, "付随情報が変わる前");
+
+            SourceOutputFrame after = builder.Build(offset + 0.75d, Dt);
+            Assert.That(after.IsSlotValid(layer, 0), Is.True);
+            Assert.That(after.TryGetSlotExpressionWeight(layer, 0, 0, out float raw), Is.True, "付随情報もオフセットだけ後ろ");
+            Assert.That(raw, Is.EqualTo(RawWeight));
+        }
+
+        /// <summary>
+        /// 録画中に目線の入力源が外れて目のエントリが消えたら、REC 再生ではその目は入力なし（rest）に戻る。
+        /// 書き出した Timeline も、そのフレームから中立の値を出す（最後の値のまま残さない）。
+        /// </summary>
+        [Test]
+        public void CreateTimelineAsset_GazeEntryRemovedMidRecording_TimelineGazeMatchesRecordedFrames()
+        {
+            const double removeAt = 1.0d;
+            var recording = new RecFixtureWriter.Recording
+            {
+                IncludeGaze = false,
+                CustomizeFrame = (frame, time) =>
+                {
+                    if (time >= removeAt && frame.GazeCount == 2)
+                    {
+                        // 左目の入力源を外した（記録先の目線のレイアウトが右目だけになる）。
+                        frame.SetGazeLayout(new[] { RecFixtureWriter.GazeChannelId }, new[] { false });
+                    }
+
+                    for (int g = 0; g < frame.GazeCount; g++)
+                    {
+                        frame.CaptureGaze(g, true, 0.5f, 0.25f);
+                    }
+                },
+            };
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            var builder = new TimelineRecordedFrameBuilder(ExportCharacterTrack(recorded));
+
+            RecFrameCursor cursor = recorded.CreateCursor();
+            double time = 0d;
+            int compared = 0;
+            bool sawRemoval = false;
+            for (int n = 0; cursor.MoveNext(); n++)
+            {
+                SourceOutputFrame expected = cursor.Frame;
+                if (n > 0)
+                {
+                    time += expected.DeltaTime;
+                }
+
+                (float X, float Y) expectedLeft = EffectiveGaze(expected, true);
+                (float X, float Y) expectedRight = EffectiveGaze(expected, false);
+                sawRemoval |= expected.GazeCount == 1;
+
+                SourceOutputFrame built = builder.Build(time, expected.DeltaTime);
+                Assert.That(EffectiveGaze(built, true), Is.EqualTo(expectedLeft), $"frame {n} t={time} 左目");
+                Assert.That(EffectiveGaze(built, false), Is.EqualTo(expectedRight), $"frame {n} t={time} 右目");
+                compared++;
+            }
+
+            Assert.That(sawRemoval, Is.True, "前提: 録画の途中で左目のエントリが消えている");
+            Assert.That(compared, Is.GreaterThan(0));
+        }
+
+        /// <summary>目線の入力として効く xy（エントリが無い・無効なら入力なし = 0）。</summary>
+        private static (float X, float Y) EffectiveGaze(SourceOutputFrame frame, bool isLeftEye)
+        {
+            for (int g = 0; g < frame.GazeCount; g++)
+            {
+                if (frame.IsGazeLeftEye(g) == isLeftEye
+                    && string.Equals(frame.GetGazeChannelId(g), RecFixtureWriter.GazeChannelId, System.StringComparison.Ordinal))
+                {
+                    return frame.IsGazePresent(g) && frame.IsGazeValid(g) ? (frame.GetGazeX(g), frame.GetGazeY(g)) : (0f, 0f);
+                }
+            }
+
+            return (0f, 0f);
+        }
+
         [Test]
         public void FrameBuilder_ValueTrackMuted_SlotIsInvalid()
         {
@@ -270,11 +391,15 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
         private FacialCharacterTrack ExportCharacterTrack(RecFixtureWriter.Recording recording, RecSourceRemap remap = null)
         {
+            return ExportCharacterTrack(RecFixtureWriter.CreateRecording(recording), remap);
+        }
+
+        private FacialCharacterTrack ExportCharacterTrack(RecFrameRecording recorded, RecSourceRemap remap = null)
+        {
             var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
             RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
             _created.Add(profile);
 
-            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
             TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(recorded, profile, remap, null);
             _created.Add(timeline);
             return FacialCharacterTrackBinding.CollectCharacterTracks(timeline)[0];
