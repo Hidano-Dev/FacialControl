@@ -60,6 +60,10 @@ namespace Hidano.FacialControl.Domain.Services
         private ILayerSourceValueObserver _sourceValueObserver;
         private Action _sourcesTicked;
 
+        // 入力源ごとの出力の記録先（HID-580）。null なら記録しない。
+        private SourceOutputFrame _captureFrame;
+        private ExpressionSuppressionState _captureSuppression;
+
         public int LayerCount => _registry.LayerCount;
 
         /// <summary>
@@ -206,6 +210,23 @@ namespace Hidano.FacialControl.Domain.Services
             _sourcesTicked = callback;
         }
 
+        /// <summary>
+        /// 入力源ごとの出力の記録先を設定する（HID-580）。<c>null</c> で記録をやめる。
+        /// </summary>
+        /// <remarks>
+        /// 設定中は、各スロットの <c>TryWriteValues</c> の直後に、値と付随情報（validity・ContributeMask・補間率・
+        /// Expression ごとの適用度・active な Expression の集合）を <paramref name="frame"/> へ書く。
+        /// 全スロットを同じ 1 か所で記録するので、REC を知らない入力源も何も登録せずに記録される。
+        /// フレームの開始（<see cref="SourceOutputFrame.BeginFrame"/>）と容量の確保は呼び出し側が行う。
+        /// </remarks>
+        /// <param name="frame">記録先。</param>
+        /// <param name="suppression">抑止を差し引いた適用度の記録に使う抑止の状態。null なら抑止なし。</param>
+        public void SetSourceOutputCapture(SourceOutputFrame frame, ExpressionSuppressionState suppression)
+        {
+            _captureFrame = frame;
+            _captureSuppression = frame != null ? suppression : null;
+        }
+
         private void AggregateInternal(
             float deltaTime,
             ReadOnlySpan<int> priorities,
@@ -216,6 +237,7 @@ namespace Hidano.FacialControl.Domain.Services
             bool useCustomPriorities = priorities.Length >= layerCount;
             bool useCustomWeights = layerWeights.Length >= layerCount;
             ILayerSourceValueObserver sourceValueObserver = _sourceValueObserver;
+            SourceOutputFrame captureFrame = _captureFrame;
 
             // 全入力源の時間を先に進める。書込みは全員の Tick の後に行うので、
             // TryWriteValues は他の入力源のこのフレームの状態（抑止元の適用度など）を前提にできる（HID-550）。
@@ -269,6 +291,13 @@ namespace Hidano.FacialControl.Domain.Services
                             preWeightValues: scratchSpan);
                     }
 
+                    bool coverageCaptured = false;
+                    if (captureFrame != null)
+                    {
+                        captureFrame.CaptureSlot(l, s, _registry.GetSlotId(l, s), source, sourceIsValid, scratchSpan, _captureSuppression);
+                        coverageCaptured = captureFrame.IsSlotPresent(l, s) && captureFrame.SlotProvidesCoverage(l, s);
+                    }
+
                     if (!sourceIsValid)
                     {
                         continue;
@@ -286,7 +315,15 @@ namespace Hidano.FacialControl.Domain.Services
 
                     if (layerUsesCoverage)
                     {
-                        AccumulateCoverage(source, layerCoverage);
+                        if (coverageCaptured)
+                        {
+                            // 記録時に読んだ補間率を使う（補間率の読み出しは 1 フレーム 1 回）。
+                            AddCoverage(captureFrame.GetSlotCoverage(l, s), layerCoverage);
+                        }
+                        else
+                        {
+                            AccumulateCoverage(source, layerCoverage);
+                        }
                     }
                 }
 
@@ -362,6 +399,15 @@ namespace Hidano.FacialControl.Domain.Services
                 {
                     layerCoverage[k] += 1f;
                 }
+            }
+        }
+
+        private static void AddCoverage(ReadOnlySpan<float> coverage, float[] layerCoverage)
+        {
+            int len = layerCoverage.Length < coverage.Length ? layerCoverage.Length : coverage.Length;
+            for (int k = 0; k < len; k++)
+            {
+                layerCoverage[k] += coverage[k];
             }
         }
 

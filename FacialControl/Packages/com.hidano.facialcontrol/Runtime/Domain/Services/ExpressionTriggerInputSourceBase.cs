@@ -41,7 +41,7 @@ namespace Hidano.FacialControl.Domain.Services
     /// </list>
     /// </para>
     /// </remarks>
-    public abstract class ExpressionTriggerInputSourceBase : IInputSource, IExpressionWeightSource, IExpressionSuppressible
+    public abstract class ExpressionTriggerInputSourceBase : IInputSource, IExpressionWeightSource, IExpressionSuppressible, IActiveExpressionIdSource
     {
         private const float DefaultReleaseTransitionDuration = Expression.DefaultTransitionDuration;
 
