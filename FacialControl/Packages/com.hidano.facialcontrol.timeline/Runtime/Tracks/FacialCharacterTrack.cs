@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using Hidano.FacialControl.Adapters.Playable;
+using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Playables;
 using UnityEngine;
 using UnityEngine.Playables;
@@ -27,6 +28,17 @@ namespace Hidano.FacialControl.Timeline.Tracks
     [TrackColor(0.55f, 0.42f, 0.78f)]
     public sealed class FacialCharacterTrack : TrackAsset
     {
+        [SerializeField] private FacialRecordedDownstream recordedDownstream = new FacialRecordedDownstream();
+
+        /// <summary>
+        /// REC v2 から Export したときの、録画の開始時の下流の設定と付随情報（HID-583）。
+        /// <see cref="FacialRecordedDownstream.HasData"/> が true なら、Play は下流を録画時の設定で計算し直す。
+        /// </summary>
+        public FacialRecordedDownstream RecordedDownstream
+        {
+            get => recordedDownstream ??= new FacialRecordedDownstream();
+            set => recordedDownstream = value ?? new FacialRecordedDownstream();
+        }
         /// <summary>
         /// Clip が無くても常に Mixer を作る。作らないと、子孫の Clip が 1 トラック分だけのときに Timeline がその子の Mixer を
         /// 本トラックの位置に作り、子の Mixer が 2 つ（本トラックの出力と子自身の出力）できてしまう。

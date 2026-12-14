@@ -11,6 +11,7 @@ using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Adapters.Scanning;
 using Hidano.FacialControl.Timeline.Clips;
 using Hidano.FacialControl.Timeline.Editor;
+using Hidano.FacialControl.Timeline.Tests.Shared;
 using Hidano.FacialControl.Timeline.Tracks;
 using NUnit.Framework;
 using UnityEditor;
@@ -203,17 +204,19 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     out RecToTimelineExporter.ExportResult result);
 
                 Assert.That(success, Is.True);
-                Assert.That(result.ChannelDetections, Has.Count.EqualTo(1), "Analog イベントを持つ source だけが検出される");
-                Assert.That(result.ChannelDetections[0].SourceId, Is.EqualTo("live:gaze"));
-                Assert.That(result.ChannelDetections[0].Kind, Is.EqualTo(FacialValueChannelKind.Gaze));
-                Assert.That(result.ChannelDetections[0].Reason, Is.EqualTo(ChannelDetectionReason.ConventionGazeChannel));
+                Assert.That(result.ChannelDetections, Has.Count.EqualTo(2), "入力源の値（analog expression）と目線");
+                Assert.That(result.ChannelDetections[0].SourceId, Is.EqualTo(RecFixtureWriter.AnalogSlotId));
+                Assert.That(result.ChannelDetections[0].Kind, Is.EqualTo(FacialValueChannelKind.ValueProvider));
+                Assert.That(result.ChannelDetections[0].Reason, Is.EqualTo(ChannelDetectionReason.ValueProviderNamed));
+                Assert.That(result.ChannelDetections[1].SourceId, Is.EqualTo(RecFixtureWriter.GazeSourceId));
+                Assert.That(result.ChannelDetections[1].Kind, Is.EqualTo(FacialValueChannelKind.Gaze));
+                Assert.That(result.ChannelDetections[1].Reason, Is.EqualTo(ChannelDetectionReason.GazeProviderDeclaration));
 
                 FacialProfile profile = TimelineProfileSource.Resolve(fixture.Profile);
                 var derivation = Hidano.FacialControl.Timeline.Domain.Services.TimelineChannelDeriver.Derive(
                     TimelineAssetScanner.Scan(result.Timeline).Tracks, profile);
                 Assert.That(derivation.InvalidChannelSubIds, Is.Empty, "Export した ChannelSubId を再生側が不正扱いしない");
-                Assert.That(derivation.Channels, Has.Count.EqualTo(1));
-                Assert.That(derivation.Channels[0].ChannelSubId, Is.EqualTo("live:gaze"));
+                Assert.That(derivation.Channels, Has.Count.EqualTo(2));
             }
             finally
             {
@@ -235,7 +238,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     out RecToTimelineExporter.ExportResult result);
 
                 Assert.That(success, Is.True);
-                FacialValueTrack gazeTrack = FindValueTrack(result.Timeline, "live:gaze");
+                FacialValueTrack gazeTrack = FindValueTrack(result.Timeline, RecFixtureWriter.GazeSourceId);
                 Assert.That(gazeTrack, Is.Not.Null);
                 Assert.That(gazeTrack.ChannelKind, Is.EqualTo(FacialValueChannelKind.Gaze));
                 Assert.That(gazeTrack.LeftEyeBonePath, Is.EqualTo(LeftEyeBonePath));
@@ -251,15 +254,11 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         public void TryExportTimelineAsset_RecWithoutGazeEyeBonePaths_ExportsGazeTrackWithoutPaths()
         {
             // Play と Edit プレビューは目線ボーンを目線メニューのジョイント名で解決し、記録したパスを要らないため、
-            // 目線パスの無い REC（旧形式を含む）からも Gaze トラックを書き出す（HID-292）。
-            ExportFixture fixture = ExportFixture.Create(recordGazeEyeBonePaths: false);
+            // 目線パスの無い REC からも Gaze トラックを書き出す（HID-292）。
+            ExportFixture fixture = ExportFixture.Create(new RecFixtureWriter.Recording { LeftEyeBonePath = null, RightEyeBonePath = null });
 
             try
             {
-                LogAssert.Expect(
-                    LogType.Warning,
-                    new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\].*expression activate/deactivate record"));
-
                 bool success = RecToTimelineExporter.TryExportTimelineAsset(
                     fixture.RecordingAbsolutePath,
                     fixture.Profile,
@@ -267,24 +266,39 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     out RecToTimelineExporter.ExportResult result);
 
                 Assert.That(success, Is.True);
-                FacialValueTrack gazeTrack = FindValueTrack(result.Timeline, "live:gaze");
+                FacialValueTrack gazeTrack = FindValueTrack(result.Timeline, RecFixtureWriter.GazeSourceId);
                 Assert.That(gazeTrack, Is.Not.Null, "目線のトラックも書き出す");
                 Assert.That(gazeTrack.ChannelKind, Is.EqualTo(FacialValueChannelKind.Gaze));
                 Assert.That(gazeTrack.LeftEyeBonePath, Is.Empty);
                 Assert.That(gazeTrack.RightEyeBonePath, Is.Empty);
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                fixture.Dispose();
+            }
+        }
 
-                var expressionTracks = new List<FacialExpressionTrack>();
+        [Test]
+        public void TryExportTimelineAsset_V2Recording_ExportsNoExpressionTracks()
+        {
+            // v2 は操作（トリガー）を記録しないので、表情単位の Clip は作らない（HID-576 / HID-583）。
+            // 表情トリガーの出力は入力源の値トラックになる。
+            ExportFixture fixture = ExportFixture.Create(new RecFixtureWriter.Recording { IncludeTrigger = true });
+
+            try
+            {
+                Assert.That(RecToTimelineExporter.TryExportTimelineAsset(
+                    fixture.RecordingAbsolutePath, fixture.Profile, fixture.TimelinePath, out RecToTimelineExporter.ExportResult result), Is.True);
+
                 foreach (TrackAsset track in result.Timeline.GetOutputTracks())
                 {
-                    if (track is FacialExpressionTrack expressionTrack)
-                    {
-                        expressionTracks.Add(expressionTrack);
-                    }
+                    Assert.That(track, Is.Not.InstanceOf<FacialExpressionTrack>(), $"track '{track.name}'");
                 }
 
-                Assert.That(expressionTracks, Has.Count.EqualTo(1), "表情も従来どおり書き出す");
-                Assert.That(ToArray(expressionTracks[0].GetClips()), Has.Length.EqualTo(1));
-                LogAssert.NoUnexpectedReceived();
+                FacialValueTrack trigger = FindValueTrack(result.Timeline, RecFixtureWriter.TriggerSourceId);
+                Assert.That(trigger, Is.Not.Null, "表情トリガーの出力は値トラックになる");
+                Assert.That(trigger.ChannelKind, Is.EqualTo(FacialValueChannelKind.ValueProvider));
             }
             finally
             {
@@ -331,7 +345,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 Assert.That(result.Cancelled, Is.True);
                 Assert.That(dialogShown, Is.True);
                 Assert.That(ToArray(existingTimeline.GetOutputTracks()), Has.Length.EqualTo(1));
-                Assert.That(existingTimeline.GetOutputTracks().GetEnumerator().MoveNext(), Is.True);
             }
             finally
             {
@@ -345,7 +358,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         {
             ExportFixture fixture = ExportFixture.Create();
             TimelineAsset existingTimeline = CreateExistingTimeline(fixture.TimelinePath);
-            string missingRecPath = Path.Combine(Path.GetDirectoryName(fixture.RecordingAbsolutePath) ?? string.Empty, "missing.rec");
+            string missingRecPath = Path.Combine(Path.GetDirectoryName(fixture.RecordingAbsolutePath) ?? string.Empty, "missing.fcrec");
 
             try
             {
@@ -370,9 +383,37 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void TryExportTimelineAsset_WithChildLanes_WritesSameBakeToAllFacialTracksAndLocatorFindsIt()
+        public void TryExportTimelineAsset_V1Recording_FailsWithReasonAndDoesNotCreateAsset()
         {
-            ExportFixture fixture = ExportFixture.Create(overlappingTriggers: true);
+            // 旧形式（v1）は読まない（HID-576 の決定）。理由の分かるエラーを出して書き出さない。
+            ExportFixture fixture = ExportFixture.Create();
+            string v1Path = Path.Combine(Path.GetDirectoryName(fixture.RecordingAbsolutePath) ?? string.Empty, "v1.fcrec");
+            File.WriteAllBytes(v1Path, RecBinaryFormat.Serialize(
+                new RecTimeline(RecBaselineState.Empty, Array.Empty<RecEvent>(), Array.Empty<string>(), Array.Empty<string>(), 1d,
+                    Array.Empty<IReadOnlyList<float>>()),
+                123L));
+
+            try
+            {
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("REC load failed"));
+
+                bool success = RecToTimelineExporter.TryExportTimelineAsset(
+                    v1Path, fixture.Profile, fixture.TimelinePath, out RecToTimelineExporter.ExportResult result);
+
+                Assert.That(success, Is.False);
+                Assert.That(result.Cancelled, Is.False);
+                Assert.That(AssetDatabase.LoadAssetAtPath<TimelineAsset>(fixture.TimelinePath), Is.Null);
+            }
+            finally
+            {
+                fixture.Dispose();
+            }
+        }
+
+        [Test]
+        public void TryExportTimelineAsset_AllFacialTracks_ShareBakeAndLocatorFindsIt()
+        {
+            ExportFixture fixture = ExportFixture.Create(new RecFixtureWriter.Recording { IncludeValueProvider = true, IncludeLayerWeights = true });
 
             try
             {
@@ -384,24 +425,23 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
                 Assert.That(success, Is.True);
                 TimelineAsset exported = AssetDatabase.LoadAssetAtPath<TimelineAsset>(fixture.TimelinePath);
-                IReadOnlyList<TrackAsset> facialTracks = TimelineAssetScanner.Scan(exported).TrackAssets;
+                var facialTracks = new List<TrackAsset>();
+                foreach (TrackAsset track in exported.GetOutputTracks())
+                {
+                    if (track is IFacialTimelineBakeHolder)
+                    {
+                        facialTracks.Add(track);
+                    }
+                }
 
-                int childCount = 0;
+                Assert.That(facialTracks.Count, Is.EqualTo(3), "前提: 入力源の値 2 本・目線（レイヤー weight トラックは Bake を持たない）");
                 for (int i = 0; i < facialTracks.Count; i++)
                 {
-                    if (facialTracks[i].parent is TrackAsset)
-                    {
-                        childCount++;
-                    }
-
                     Assert.That(
                         ((IFacialTimelineBakeHolder)facialTracks[i]).Bake,
                         Is.SameAs(result.BakeAsset),
                         $"track '{facialTracks[i].name}'");
                 }
-
-                Assert.That(childCount, Is.GreaterThan(0), "前提: 重なる Trigger から子レーンが生成される");
-                Assert.That(facialTracks.Count, Is.GreaterThanOrEqualTo(3), "前提: root / 子 / Value トラックを含む");
 
                 BakeLocateResult located = FacialTimelineBakeLocator.Locate(exported, null);
                 Assert.That(located.Status, Is.EqualTo(BakeLocateStatus.Found));
@@ -438,18 +478,17 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void TryExportTimelineAsset_ProfileJsonDiffersFromSo_UsesJsonProfile()
+        public void TryExportTimelineAsset_ProfileJsonDiffersFromSo_BakesWithJsonProfile()
         {
             using (ProfileJsonTestFixture json = ProfileJsonTestFixture.Create("RecToTimelineExportWorkflowJsonTests", "smile"))
             {
-                // SO に無い overlay レイヤーと wink を JSON 側にだけ置く。
                 json.WriteProfileJsonWithExtraLayer(
                     new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc),
                     "overlay",
                     "wink",
                     "smile");
-                string recordingPath = json.FolderPath + "/wink.rec";
-                File.WriteAllBytes(recordingPath, RecBinaryFormat.Serialize(CreateSingleTriggerRecording("wink"), 123L));
+                string recordingPath = json.FolderPath + "/wink.fcrec";
+                RecFixtureWriter.Write(recordingPath, new RecFixtureWriter.Recording());
                 AssetDatabase.Refresh();
 
                 bool success = RecToTimelineExporter.TryExportTimelineAsset(
@@ -459,28 +498,17 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     out RecToTimelineExporter.ExportResult result);
 
                 Assert.That(success, Is.True);
-                var rootExpressionTrackNames = new List<string>();
-                foreach (TrackAsset track in result.Timeline.GetOutputTracks())
-                {
-                    if (track is FacialExpressionTrack)
-                    {
-                        rootExpressionTrackNames.Add(track.name);
-                    }
-                }
-
-                Assert.That(rootExpressionTrackNames, Is.EquivalentTo(new[] { "overlay" }), "wink は JSON 側のレイヤーへ出力される");
                 Assert.That(
                     result.BakeAsset.ProfileContentHashHex,
-                    Is.EqualTo(json.ContentHash(json.ProfileAsset.LoadProfile())));
+                    Is.EqualTo(json.ContentHash(json.ProfileAsset.LoadProfile())),
+                    "Bake は SO ではなく JSON の Profile で作る");
             }
         }
 
         [Test]
-        public void TryExportTimelineAsset_RecWithLayerWeightRecords_ExportsLayerWeightTrackWithoutWarning()
+        public void TryExportTimelineAsset_RecWithLayerWeights_ExportsHeldLayerWeightTrackWithoutWarning()
         {
-            // レイヤー weight の基準エントリ（kind 14）と時刻付きレイヤー weight（kind 12）を含む .fcrec を、
-            // 例外なく読んでレイヤー weight トラックとして Export する（HID-182）。
-            ExportFixture fixture = ExportFixture.Create(includeWeightRecords: true);
+            ExportFixture fixture = ExportFixture.Create(new RecFixtureWriter.Recording { IncludeLayerWeights = true });
 
             try
             {
@@ -491,34 +519,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     out RecToTimelineExporter.ExportResult result);
 
                 Assert.That(success, Is.True);
-                Assert.That(result.Success, Is.True);
-                Assert.That(result.Timeline, Is.Not.Null);
-
-                var expressionTracks = new List<FacialExpressionTrack>();
-                var valueTracks = new List<FacialValueTrack>();
-                foreach (TrackAsset track in result.Timeline.GetOutputTracks())
-                {
-                    if (track is FacialExpressionTrack expressionTrack)
-                    {
-                        expressionTracks.Add(expressionTrack);
-                    }
-                    else if (track is FacialValueTrack valueTrack)
-                    {
-                        valueTracks.Add(valueTrack);
-                    }
-                }
-
-                Assert.That(expressionTracks, Has.Count.EqualTo(1));
-                TimelineClip[] clips = ToArray(expressionTracks[0].GetClips());
-                Assert.That(clips, Has.Length.EqualTo(1));
-                Assert.That(((FacialExpressionClip)clips[0].asset).ExpressionId, Is.EqualTo("smile"));
-                Assert.That(clips[0].start, Is.EqualTo(0.10d).Within(1e-6));
-                Assert.That(clips[0].end, Is.EqualTo(0.60d).Within(1e-6));
-
-                Assert.That(valueTracks, Has.Count.EqualTo(1), "weight は値トラックにならない");
-                Assert.That(valueTracks[0].ChannelSubId, Is.EqualTo("live:gaze"));
-
-                // 記録: emotion の基準 1 → 0.15 秒で 0.5。
                 var weightTracks = new List<FacialLayerWeightTrack>();
                 foreach (TrackAsset track in result.Timeline.GetOutputTracks())
                 {
@@ -528,41 +528,13 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     }
                 }
 
-                Assert.That(weightTracks, Has.Count.EqualTo(1));
-                Assert.That(weightTracks[0].LayerName, Is.EqualTo("emotion"));
-                AnimationCurve curve = ((FacialLayerWeightClip)ToArray(weightTracks[0].GetClips())[0].asset).Weight;
-                Assert.That(curve.Evaluate(0.1f), Is.EqualTo(1f));
-                Assert.That(curve.Evaluate(0.2f), Is.EqualTo(0.5f));
-
-                // レイヤー weight だけの記録では Export 対象外の警告を出さない。
-                LogAssert.NoUnexpectedReceived();
-            }
-            finally
-            {
-                fixture.Dispose();
-            }
-        }
-
-        [Test]
-        public void TryExportTimelineAsset_RecWithExpressionActivateRecords_WarnsOnceWithCount()
-        {
-            // 既定 fixture は kind 9 / 10（系1 の activate / deactivate）を 1 件ずつ含む。Timeline に表現が無いため読み捨てるが、
-            // Export 1 回につき 1 回、件数付きで警告する（無言で捨てない）。
-            ExportFixture fixture = ExportFixture.Create();
-
-            try
-            {
-                LogAssert.Expect(
-                    LogType.Warning,
-                    new System.Text.RegularExpressions.Regex(@"\[RecToTimelineExporter\].*2 expression activate/deactivate record"));
-
-                bool success = RecToTimelineExporter.TryExportTimelineAsset(
-                    fixture.RecordingAbsolutePath,
-                    fixture.Profile,
-                    fixture.TimelinePath,
-                    out _);
-
-                Assert.That(success, Is.True);
+                Assert.That(weightTracks, Has.Count.EqualTo(1), "weight が 1 のままのレイヤーはトラックにしない");
+                Assert.That(weightTracks[0].LayerName, Is.EqualTo(RecFixtureWriter.LayerWeightLayer));
+                TimelineClip clip = ToArray(weightTracks[0].GetClips())[0];
+                AnimationCurve curve = ((FacialLayerWeightClip)clip.asset).Weight;
+                Assert.That(curve.Evaluate((float)(0.40d - clip.start)), Is.EqualTo(1f));
+                Assert.That(curve.Evaluate((float)(0.50d - clip.start)), Is.EqualTo(0f), "0.41 秒以降の録画フレームの値を保持");
+                Assert.That(curve.Evaluate((float)(0.70d - clip.start)), Is.EqualTo(1f));
                 LogAssert.NoUnexpectedReceived();
             }
             finally
@@ -574,7 +546,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         [Test]
         public void TryExportTimelineAsset_ValueProviderRecording_ExportsValueProviderTrackWithRecordedNames()
         {
-            ExportFixture fixture = ExportFixture.Create(valueProvider: true, blendShapeNames: new[] { "eyeBlinkLeft", "jawOpen" });
+            ExportFixture fixture = ExportFixture.Create(new RecFixtureWriter.Recording { IncludeValueProvider = true });
 
             try
             {
@@ -588,7 +560,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 ChannelDetection detection = default;
                 foreach (ChannelDetection candidate in result.ChannelDetections)
                 {
-                    if (candidate.SourceId == "ifm")
+                    if (candidate.SourceId == RecFixtureWriter.ValueProviderSourceId)
                     {
                         detection = candidate;
                     }
@@ -596,20 +568,13 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
                 Assert.That(detection.Kind, Is.EqualTo(FacialValueChannelKind.ValueProvider));
                 Assert.That(detection.Reason, Is.EqualTo(ChannelDetectionReason.ValueProviderNamed));
-                Assert.That(detection.AxisCount, Is.EqualTo(2));
+                Assert.That(detection.AxisCount, Is.EqualTo(3), "Blink / JawOpen / EyeWide が寄与した");
 
-                FacialValueTrack track = null;
-                foreach (TrackAsset candidate in result.Timeline.GetOutputTracks())
-                {
-                    if (candidate is FacialValueTrack valueTrack && valueTrack.ChannelSubId == "ifm")
-                    {
-                        track = valueTrack;
-                    }
-                }
-
+                FacialValueTrack track = FindValueTrack(result.Timeline, RecFixtureWriter.ValueProviderSourceId);
                 Assert.That(track, Is.Not.Null);
                 var clip = (FacialValueClip)ToArray(track.GetClips())[0].asset;
-                Assert.That(clip.BlendShapeNames, Is.EqualTo(new[] { "eyeBlinkLeft", "jawOpen" }));
+                Assert.That(clip.BlendShapeNames, Is.EqualTo(new[] { "Blink", "JawOpen", "EyeWide" }));
+                Assert.That(clip.BlendShapeIndices, Is.EqualTo(new[] { 2, 3, 4 }));
 
                 var derivation = Hidano.FacialControl.Timeline.Domain.Services.TimelineChannelDeriver.Derive(
                     TimelineAssetScanner.Scan(result.Timeline).Tracks, TimelineProfileSource.Resolve(fixture.Profile));
@@ -617,16 +582,16 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 var channel = derivation.Channels[0];
                 foreach (var candidate in derivation.Channels)
                 {
-                    if (candidate.ChannelSubId == "ifm")
+                    if (candidate.ChannelSubId == RecFixtureWriter.ValueProviderSourceId)
                     {
                         channel = candidate;
                     }
                 }
 
                 Assert.That(channel.Kind, Is.EqualTo(FacialValueChannelKind.ValueProvider));
-                Assert.That(channel.BlendShapeBindings.Count, Is.EqualTo(2));
-                Assert.That(channel.BlendShapeBindings[1].Name, Is.EqualTo("jawOpen"));
-                Assert.That(channel.BlendShapeBindings[1].RecordedIndex, Is.EqualTo(1));
+                Assert.That(channel.BlendShapeBindings.Count, Is.EqualTo(3));
+                Assert.That(channel.BlendShapeBindings[1].Name, Is.EqualTo("JawOpen"));
+                Assert.That(channel.BlendShapeBindings[1].RecordedIndex, Is.EqualTo(3));
             }
             finally
             {
@@ -635,22 +600,17 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void TryExportTimelineAsset_RecordingWithoutNames_StoresByIndexEvenWithReferenceModel()
+        public void TryExportTimelineAsset_RecordingWithoutNames_StoresByIndexWithWarning()
         {
-            // 録画時と BlendShape が 1 つ違う参照モデル（先頭に余分な BlendShape）。mask のバイト数（8 単位）では区別できないため、
-            // 参照モデルから名前を推測すると 1 つずつずれる（HID-180）。名前の無い REC は推測せず index で保存する。
-            ExportFixture fixture = ExportFixture.Create(valueProvider: true);
-            var model = new GameObject("RecToTimelineExportReferenceModel");
-            var mesh = new Mesh { name = "RecToTimelineExportReferenceMesh", vertices = new[] { Vector3.zero, Vector3.right, Vector3.up } };
-            mesh.AddBlendShapeFrame("ex_agosage", 100f, new Vector3[3], null, null);
-            mesh.AddBlendShapeFrame("eyeBlinkLeft", 100f, new Vector3[3], null, null);
-            mesh.AddBlendShapeFrame("jawOpen", 100f, new Vector3[3], null, null);
-            new GameObject("Face").transform.SetParent(model.transform, false);
-            model.transform.GetChild(0).gameObject.AddComponent<SkinnedMeshRenderer>().sharedMesh = mesh;
+            ExportFixture fixture = ExportFixture.Create(new RecFixtureWriter.Recording
+            {
+                IncludeValueProvider = true,
+                IncludeAnalogSlot = false,
+                BlendShapeNames = null,
+            });
 
             try
             {
-                fixture.Profile.ReferenceModel = model;
                 LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("stored by recorded index"));
 
                 bool success = RecToTimelineExporter.TryExportTimelineAsset(
@@ -660,52 +620,59 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     out RecToTimelineExporter.ExportResult result);
 
                 Assert.That(success, Is.True);
-                FacialValueTrack track = null;
-                foreach (TrackAsset candidate in result.Timeline.GetOutputTracks())
-                {
-                    if (candidate is FacialValueTrack valueTrack && valueTrack.ChannelSubId == "ifm")
-                    {
-                        track = valueTrack;
-                    }
-                }
-
+                FacialValueTrack track = FindValueTrack(result.Timeline, RecFixtureWriter.ValueProviderSourceId);
                 Assert.That(track, Is.Not.Null);
                 var clip = (FacialValueClip)ToArray(track.GetClips())[0].asset;
-                Assert.That(clip.BlendShapeIndices, Is.EqualTo(new[] { 0, 1 }));
-                Assert.That(clip.BlendShapeNames, Is.EqualTo(new[] { string.Empty, string.Empty }));
+                Assert.That(clip.BlendShapeIndices, Is.EqualTo(new[] { 2, 3, 4 }));
+                Assert.That(clip.BlendShapeNames, Is.EqualTo(new[] { string.Empty, string.Empty, string.Empty }));
             }
             finally
             {
-                fixture.Profile.ReferenceModel = null;
-                UnityEngine.Object.DestroyImmediate(model);
-                UnityEngine.Object.DestroyImmediate(mesh);
                 fixture.Dispose();
             }
         }
 
-        private static RecTimeline CreateSingleTriggerRecording(string expressionId)
+        [Test]
+        public void TryExportTimelineAsset_InterpolateOption_WritesLinearCurvesInsteadOfSteps()
         {
-            return new RecTimeline(
-                RecBaselineState.Empty,
-                new[]
+            ExportFixture fixture = ExportFixture.Create(new RecFixtureWriter.Recording { IncludeValueProvider = true });
+
+            try
+            {
+                Assert.That(RecToTimelineExporter.TryExportTimelineAsset(
+                    fixture.RecordingAbsolutePath,
+                    fixture.Profile,
+                    fixture.TimelinePath,
+                    out RecToTimelineExporter.ExportResult held), Is.True);
+                AnimationCurve heldCurve = ((FacialValueClip)ToArray(FindValueTrack(held.Timeline, RecFixtureWriter.ValueProviderSourceId).GetClips())[0].asset).Axes[0];
+                Assert.That(float.IsPositiveInfinity(heldCurve.keys[0].outTangent), Is.True, "既定は値の保持（階段）");
+
+                Func<string, string, string, string, bool> originalDialog = RecToTimelineExporter.ConfirmOverwriteDialog;
+                RecToTimelineExporter.ConfirmOverwriteDialog = (title, message, ok, cancel) => true;
+                try
                 {
-                    RecEvent.CreateTriggerOn(0.10d, 0, 0),
-                    RecEvent.CreateTriggerOff(0.60d, 0, 0),
-                },
-                new[]
+                    Assert.That(RecToTimelineExporter.TryExportTimelineAsset(
+                        fixture.RecordingAbsolutePath,
+                        fixture.Profile,
+                        fixture.TimelinePath,
+                        out RecToTimelineExporter.ExportResult interpolated,
+                        held.Timeline,
+                        options: new RecTimelineExportOptions { InterpolateBetweenFrames = true }), Is.True);
+                    AnimationCurve curve = ((FacialValueClip)ToArray(FindValueTrack(interpolated.Timeline, RecFixtureWriter.ValueProviderSourceId).GetClips())[0].asset).Axes[0];
+                    foreach (Keyframe key in curve.keys)
+                    {
+                        Assert.That(float.IsInfinity(key.inTangent) || float.IsInfinity(key.outTangent), Is.False, "補間では接線が有限");
+                    }
+                }
+                finally
                 {
-                    "input:trigger",
-                },
-                new[]
-                {
-                    expressionId,
-                },
-                1.0d,
-                new IReadOnlyList<float>[]
-                {
-                    Array.Empty<float>(),
-                    Array.Empty<float>(),
-                });
+                    RecToTimelineExporter.ConfirmOverwriteDialog = originalDialog;
+                }
+            }
+            finally
+            {
+                fixture.Dispose();
+            }
         }
 
         private static TimelineAsset CreateExistingTimeline(string timelinePath)
@@ -775,20 +742,27 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
             public string RecordingAbsolutePath { get; }
 
-            public static ExportFixture Create(
-                bool overlappingTriggers = false,
-                bool includeWeightRecords = false,
-                bool valueProvider = false,
-                string[] blendShapeNames = null,
-                bool recordGazeEyeBonePaths = true)
+            /// <param name="recording">記録内容（null なら既定。目線ボーンのパスは null でなければこのテストのパスにする）。</param>
+            public static ExportFixture Create(RecFixtureWriter.Recording recording = null)
             {
+                if (recording == null)
+                {
+                    recording = new RecFixtureWriter.Recording();
+                }
+
+                if (recording.LeftEyeBonePath != null)
+                {
+                    recording.LeftEyeBonePath = LeftEyeBonePath;
+                    recording.RightEyeBonePath = RightEyeBonePath;
+                }
+
                 string folderName = "RecToTimelineExportWorkflowTests_" + Guid.NewGuid().ToString("N");
                 string folderPath = "Assets/" + folderName;
                 AssetDatabase.CreateFolder("Assets", folderName);
 
                 string profilePath = folderPath + "/Profile.asset";
                 string timelinePath = folderPath + "/ExportedTimeline.playable";
-                string recordingPath = folderPath + "/recording.rec";
+                string recordingPath = folderPath + "/recording.fcrec";
 
                 var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
                 profile.SchemaVersion = "1.0.0";
@@ -797,6 +771,21 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     name = "emotion",
                     priority = 0,
                     exclusionMode = ExclusionMode.LastWins,
+                    inputSources = new List<InputSourceDeclarationSerializable>
+                    {
+                        new InputSourceDeclarationSerializable { id = RecFixtureWriter.AnalogSlotId },
+                        new InputSourceDeclarationSerializable { id = RecFixtureWriter.TriggerSourceId },
+                    },
+                });
+                profile.Layers.Add(new LayerDefinitionSerializable
+                {
+                    name = "face",
+                    priority = 1,
+                    exclusionMode = ExclusionMode.LastWins,
+                    inputSources = new List<InputSourceDeclarationSerializable>
+                    {
+                        new InputSourceDeclarationSerializable { id = RecFixtureWriter.ValueProviderSourceId },
+                    },
                 });
                 profile.Expressions.Add(new ExpressionSerializable
                 {
@@ -813,31 +802,12 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                         },
                     },
                 });
-                profile.Expressions.Add(new ExpressionSerializable
-                {
-                    id = "wink",
-                    name = "Wink",
-                    layer = "emotion",
-                    transitionDuration = 0.1f,
-                    blendShapeValues = new List<BlendShapeMappingSerializable>
-                    {
-                        new BlendShapeMappingSerializable
-                        {
-                            name = "Wink",
-                            value = 1f,
-                        },
-                    },
-                });
+
+                // 目線の入力源 id の slug（osc）は binding の gaze 宣言から決まる。
+                RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
                 AssetDatabase.CreateAsset(profile, profilePath);
 
-                RecTimeline timeline = valueProvider
-                    ? CreateValueProviderRecordingTimeline(blendShapeNames)
-                    : includeWeightRecords
-                    ? CreateRecordingTimelineWithWeights(recordGazeEyeBonePaths)
-                    : overlappingTriggers
-                        ? CreateOverlappingRecordingTimeline(recordGazeEyeBonePaths)
-                        : CreateRecordingTimeline(recordGazeEyeBonePaths);
-                File.WriteAllBytes(recordingPath, RecBinaryFormat.Serialize(timeline, 123L));
+                RecFixtureWriter.Write(recordingPath, recording);
                 AssetDatabase.Refresh();
 
                 return new ExportFixture(
@@ -851,155 +821,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             {
                 AssetDatabase.DeleteAsset(_folderPath);
                 AssetDatabase.Refresh();
-            }
-
-            /// <summary>
-            /// 同一レイヤーで smile と wink が重なる（子レーンが生成される）記録と、2 軸のアナログ記録。
-            /// </summary>
-            private static RecTimeline CreateOverlappingRecordingTimeline(bool recordGazeEyeBonePaths)
-            {
-                return new RecTimeline(
-                    WithGazeEyeBonePaths(RecBaselineState.Empty, recordGazeEyeBonePaths),
-                    new[]
-                    {
-                        RecEvent.CreateTriggerOn(0.10d, 0, 0),
-                        RecEvent.CreateTriggerOn(0.20d, 0, 1),
-                        RecEvent.CreateAnalogSample(0.25d, 1, 2),
-                        RecEvent.CreateTriggerOff(0.40d, 0, 1),
-                        RecEvent.CreateTriggerOff(0.60d, 0, 0),
-                    },
-                    new[]
-                    {
-                        "input:trigger",
-                        "live:gaze",
-                    },
-                    new[]
-                    {
-                        "smile",
-                        "wink",
-                    },
-                    1.0d,
-                    new IReadOnlyList<float>[]
-                    {
-                        Array.Empty<float>(),
-                        Array.Empty<float>(),
-                        new[] { 0.25f, -0.25f },
-                        Array.Empty<float>(),
-                        Array.Empty<float>(),
-                    });
-            }
-
-            /// <summary>
-            /// レイヤー weight の基準エントリと時刻付きレイヤー weight を含む、rec-weight-coverage 以降の形式の記録。
-            /// </summary>
-            private static RecTimeline CreateRecordingTimelineWithWeights(bool recordGazeEyeBonePaths)
-            {
-                var baseline = new RecBaselineState(
-                    null,
-                    null,
-                    null,
-                    null,
-                    new[] { new LayerWeightEntry("emotion", 1f) });
-                return new RecTimeline(
-                    WithGazeEyeBonePaths(baseline, recordGazeEyeBonePaths),
-                    new[]
-                    {
-                        RecEvent.CreateTriggerOn(0.10d, 0, 0),
-                        RecEvent.CreateLayerWeightSample(0.15d, 0),
-                        RecEvent.CreateAnalogSample(0.20d, 1, 2),
-                        RecEvent.CreateTriggerOff(0.60d, 0, 0),
-                    },
-                    new[]
-                    {
-                        "input:trigger",
-                        "live:gaze",
-                    },
-                    new[]
-                    {
-                        "smile",
-                    },
-                    new[]
-                    {
-                        "emotion",
-                    },
-                    1.0d,
-                    new IReadOnlyList<float>[]
-                    {
-                        Array.Empty<float>(),
-                        new[] { 0.5f },
-                        new[] { 0.25f, -0.25f },
-                        Array.Empty<float>(),
-                    });
-            }
-
-            /// <summary>値提供型（slug だけの source id <c>ifm</c>、BlendShape 2 個）の基準と時刻付きレコード。</summary>
-            /// <param name="blendShapeNames">録画時のホストの BlendShape 名（null なら記録しない）。</param>
-            private static RecTimeline CreateValueProviderRecordingTimeline(string[] blendShapeNames)
-            {
-                var baseline = new RecBaselineState(
-                    null,
-                    null,
-                    new[] { new RecBaselineState.ValueProviderEntry("ifm", true, new byte[] { 0b0000_0011 }, new[] { 0.1f, 0.2f }) },
-                    null);
-                if (blendShapeNames != null)
-                {
-                    baseline = baseline.WithBlendShapeNames(blendShapeNames);
-                }
-
-                return new RecTimeline(
-                    baseline,
-                    new[]
-                    {
-                        RecEvent.CreateValueProviderSample(
-                            0.5d, 0, RecValueProviderFlags.IsValid | RecValueProviderFlags.HasValues, 2, 0),
-                    },
-                    new[] { "ifm" },
-                    Array.Empty<string>(),
-                    1.0d,
-                    new IReadOnlyList<float>[] { new[] { 0.6f, 0.7f } },
-                    new IReadOnlyList<byte>[] { Array.Empty<byte>() });
-            }
-
-            /// <summary>
-            /// 録画時に解決した目線ボーンのパス（Animator のルート相対）を記録する。記録しない場合は目線パスの無い旧 REC と同じ。
-            /// </summary>
-            private static RecBaselineState WithGazeEyeBonePaths(RecBaselineState baseline, bool record)
-            {
-                return record ? baseline.WithGazeEyeBonePaths(LeftEyeBonePath, RightEyeBonePath) : baseline;
-            }
-
-            private static RecTimeline CreateRecordingTimeline(bool recordGazeEyeBonePaths)
-            {
-                return new RecTimeline(
-                    WithGazeEyeBonePaths(RecBaselineState.Empty, recordGazeEyeBonePaths),
-                    new[]
-                    {
-                        RecEvent.CreateTriggerOn(0.10d, 0, 0),
-                        RecEvent.CreateValueProviderSample(0.15d, 1, RecValueProviderFlags.None, 0, 0),
-                        RecEvent.CreateExpressionActivate(0.17d, 0, 0),
-                        RecEvent.CreateAnalogSample(0.20d, 1, 2),
-                        RecEvent.CreateExpressionDeactivate(0.25d, 0, 0),
-                        RecEvent.CreateTriggerOff(0.60d, 0, 0),
-                    },
-                    new[]
-                    {
-                        "input:trigger",
-                        "live:gaze",
-                    },
-                    new[]
-                    {
-                        "smile",
-                    },
-                    1.0d,
-                    new IReadOnlyList<float>[]
-                    {
-                        Array.Empty<float>(),
-                        Array.Empty<float>(),
-                        Array.Empty<float>(),
-                        new[] { 0.25f, -0.25f },
-                        Array.Empty<float>(),
-                        Array.Empty<float>(),
-                    });
             }
         }
     }

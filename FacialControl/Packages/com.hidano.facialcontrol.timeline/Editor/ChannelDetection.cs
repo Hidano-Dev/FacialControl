@@ -30,10 +30,15 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         /// <summary>値提供型の記録（kind 7 / 8）。REC に BlendShape 名が無いため BlendShape は記録時の index で保存する。</summary>
         ValueProviderIndexed = 7,
+
+        /// <summary>
+        /// REC v2 に目線として記録された（HID-583）。slug は Profile の binding の gaze 宣言から決められなかったため仮の slug で作った。
+        /// </summary>
+        RecordedGazeWithoutSlug = 8,
     }
 
     /// <summary>
-    /// REC の source 1 つ分のチャネル検出結果（Analog イベント、または寄与 BlendShape のある値提供型レコードを持つ source）。
+    /// REC の値トラック 1 本分のチャネル検出結果（入力源の値 = ValueProvider、目線 = Gaze。HID-583 で v2 から作る）。
     /// </summary>
     public readonly struct ChannelDetection
     {

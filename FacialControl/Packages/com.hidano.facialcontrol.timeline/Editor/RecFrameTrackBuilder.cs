@@ -1,0 +1,699 @@
+using System;
+using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
+using Hidano.FacialControl.Rec.Domain.Models;
+using Hidano.FacialControl.Rec.Domain.Services;
+using Hidano.FacialControl.Timeline.Domain.Models;
+using UnityEngine;
+
+namespace Hidano.FacialControl.Timeline.Editor
+{
+    /// <summary>
+    /// <c>.fcrec</c> v2（入力源ごとの出力。HID-581）を先頭から 1 フレームずつ読み、Timeline のトラックのデータ
+    /// （入力源ごとの値・目線・レイヤー weight のカーブ）に組み立てる（HID-583）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// フレーム n の時刻は、それより前のフレームの dt の合計（フレーム 0 が 0 秒）。録画の長さは全フレームの dt の合計。
+    /// カーブは既定で値の保持（<see cref="RecCurveAccumulator"/>）なので、どの時刻で評価しても直前の録画フレームの値になる
+    /// （60 Hz のベイクも、各サンプル時刻の直前の録画フレームの値を読む）。
+    /// </para>
+    /// <para>
+    /// 入力源の値は、スロット（レイヤー × 入力源）ごとに、値・validity・ContributeMask・補間率を持つ。同じ入力源 id が複数のレイヤーで
+    /// 全フレーム同じ出力なら 1 本にまとめ（Timeline の乗っ取りは入力源 id 単位のため）、違えばレイヤーごとに分ける。
+    /// スロットが記録されていないフレームは無効（validity 0）として扱う。
+    /// </para>
+    /// <para>
+    /// 目線は目ごとの xy（バイアスを掛ける前）。無効なフレームは 0 にする（ライブでも、入力の無い目は 0 と同じ回転になる）。
+    /// 左右の目が全フレーム同じなら左右共通の 1 本にする。
+    /// </para>
+    /// <para>
+    /// 操作（トリガー）は v2 に無いので、表情単位の Clip は作らない（HID-576 の決定 1）。Expression ごとの適用度・active な表情の集合・
+    /// 系1 の Activate・状態入力源は、Timeline 再生で下流（抑止・OverrideMask・目線バイアス）を計算し直す仕組み（後続）が読むもので、
+    /// ここではトラックにしない。
+    /// </para>
+    /// </remarks>
+    internal static class RecFrameTrackBuilder
+    {
+        /// <summary>レイヤー名が分からない（スナップショットより後ろの）レイヤーの名前。</summary>
+        internal const string UnknownLayerNamePrefix = "layer";
+
+        /// <summary>入力源 1 本（または入力源 × レイヤー 1 つ）の値トラック。</summary>
+        internal sealed class ValueTrack
+        {
+            /// <summary>トラックの ChannelSubId（対応表を当てた後の入力源 id）。</summary>
+            public string SourceId { get; set; }
+
+            /// <summary>REC に記録された入力源 id（スロットの id）。</summary>
+            public string RecordedSourceId { get; set; }
+
+            /// <summary>レイヤーごとに分けたときのレイヤー名（対応表を当てた後）。まとめたときは null。</summary>
+            public string LayerName { get; set; }
+
+            public int[] RecordedIndices { get; set; } = Array.Empty<int>();
+
+            public string[] BlendShapeNames { get; set; } = Array.Empty<string>();
+
+            public bool NamesResolved { get; set; }
+
+            public AnimationCurve[] Values { get; set; } = Array.Empty<AnimationCurve>();
+
+            public AnimationCurve[] Contributes { get; set; } = Array.Empty<AnimationCurve>();
+
+            public AnimationCurve Validity { get; set; } = new AnimationCurve();
+
+            /// <summary>補間率（どのフレームでも補間率を出さなかった入力源は空）。</summary>
+            public AnimationCurve[] Coverages { get; set; } = Array.Empty<AnimationCurve>();
+        }
+
+        /// <summary>目線 1 本（左右共通、または片目）。</summary>
+        internal sealed class GazeTrack
+        {
+            /// <summary>トラックの ChannelSubId（<c>slug:channel[.left|.right]</c>。対応表を当てた後）。</summary>
+            public string SourceId { get; set; }
+
+            /// <summary>REC から組み立てた（対応表を当てる前の）入力源 id。</summary>
+            public string RecordedSourceId { get; set; }
+
+            public string ChannelId { get; set; }
+
+            public GazeSide Side { get; set; }
+
+            /// <summary>x と y の 2 軸。</summary>
+            public AnimationCurve[] Axes { get; set; } = Array.Empty<AnimationCurve>();
+        }
+
+        /// <summary>組み立てた結果。</summary>
+        internal sealed class Result
+        {
+            public double DurationSeconds { get; set; }
+
+            public long FrameCount { get; set; }
+
+            public List<ValueTrack> ValueTracks { get; } = new List<ValueTrack>();
+
+            public List<GazeTrack> GazeTracks { get; } = new List<GazeTrack>();
+
+            public List<LayerWeightTrackBuilder.LayerTrack> LayerWeightTracks { get; set; } =
+                new List<LayerWeightTrackBuilder.LayerTrack>();
+
+            /// <summary>目線の channel の slug を決められず、仮の slug で id を作った channel（昇順）。</summary>
+            public List<string> GazeChannelsWithoutSlug { get; } = new List<string>();
+        }
+
+        /// <summary>目線の slug が決まらないときに使う slug（Timeline の乗っ取り先が見つからず、Inspector に診断が出る）。</summary>
+        internal const string FallbackGazeSlug = "rec";
+
+        /// <summary>入力源 id とレイヤーの一覧だけを集める（対応表の UI 用。カーブは作らない）。</summary>
+        public static RecFrameSourceSummary Summarize(RecFrameRecording recording, Func<string, string> resolveGazeSlug)
+        {
+            if (recording == null) throw new ArgumentNullException(nameof(recording));
+
+            var slotIds = new SortedSet<string>(StringComparer.Ordinal);
+            var gazeKeys = new SortedSet<(string, bool)>();
+            RecFrameCursor cursor = recording.CreateCursor();
+            while (cursor.MoveNext())
+            {
+                SourceOutputFrame frame = cursor.Frame;
+                for (int l = 0; l < frame.LayerCount; l++)
+                {
+                    for (int s = 0; s < frame.SlotsPerLayer; s++)
+                    {
+                        if (frame.IsSlotPresent(l, s) && !string.IsNullOrEmpty(frame.GetSlotId(l, s)))
+                        {
+                            slotIds.Add(frame.GetSlotId(l, s));
+                        }
+                    }
+                }
+
+                for (int g = 0; g < frame.GazeCount; g++)
+                {
+                    if (frame.IsGazePresent(g))
+                    {
+                        gazeKeys.Add((frame.GetGazeChannelId(g) ?? string.Empty, frame.IsGazeLeftEye(g)));
+                    }
+                }
+            }
+
+            var gazeIds = new SortedSet<string>(StringComparer.Ordinal);
+            foreach ((string channelId, bool _) in gazeKeys)
+            {
+                if (!GazeSourceIdConvention.IsValidChannelId(channelId))
+                {
+                    continue;
+                }
+
+                // 対応表では、左右を分けるかに関わらず channel の共通 id で示す（左右の id は同じ対応表で付け替える）。
+                gazeIds.Add(ComposeGazeId(ResolveSlug(resolveGazeSlug, channelId, out _), channelId, GazeSide.Shared));
+            }
+
+            return new RecFrameSourceSummary(new List<string>(slotIds), new List<string>(gazeIds), CollectLayerNames(recording.Snapshot));
+        }
+
+        /// <param name="recording">読み込んだ v2 の録画。</param>
+        /// <param name="remap">入力源・レイヤーの対応表（null なら付け替えない）。除外した入力源・レイヤーは組み立てない。</param>
+        /// <param name="resolveGazeSlug">目線の channel id から、その入力源の slug を返す（決まらなければ null）。</param>
+        /// <param name="interpolate">フレームの間を線形に補間するか（既定 false = 値の保持）。</param>
+        public static Result Build(
+            RecFrameRecording recording,
+            RecSourceRemap remap,
+            Func<string, string> resolveGazeSlug,
+            bool interpolate)
+        {
+            if (recording == null) throw new ArgumentNullException(nameof(recording));
+
+            remap ??= RecSourceRemap.Identity;
+            DownstreamConfigSnapshot snapshot = recording.Snapshot;
+            IReadOnlyList<string> snapshotNames = snapshot.BlendShapeNames;
+
+            var slots = new Dictionary<(string Layer, string Id), SlotAccumulator>();
+            var slotOrder = new List<SlotAccumulator>();
+            var gazeEntries = new Dictionary<(string Channel, bool Left), GazeAccumulator>();
+            var gazeOrder = new List<GazeAccumulator>();
+            var layerWeightSamples = new List<RecordedLayerWeightSample>();
+            bool namesMatchLayout = true;
+
+            RecFrameCursor cursor = recording.CreateCursor();
+            double time = 0d;
+            long frameCount = 0;
+            while (cursor.MoveNext())
+            {
+                SourceOutputFrame frame = cursor.Frame;
+                float t = (float)time;
+                int bs = frame.BlendShapeCount;
+                if (cursor.FrameLayoutChanged && snapshotNames.Count != bs)
+                {
+                    namesMatchLayout = false;
+                }
+
+                for (int l = 0; l < frame.LayerCount; l++)
+                {
+                    string layerName = LayerName(snapshot, l);
+                    if (remap.TryMapLayer(layerName, out string mappedLayer))
+                    {
+                        layerWeightSamples.Add(new RecordedLayerWeightSample(time, mappedLayer, frame.GetLayerWeight(l)));
+                    }
+
+                    for (int s = 0; s < frame.SlotsPerLayer; s++)
+                    {
+                        if (!frame.IsSlotPresent(l, s))
+                        {
+                            continue;
+                        }
+
+                        string id = frame.GetSlotId(l, s);
+                        if (string.IsNullOrEmpty(id))
+                        {
+                            continue;
+                        }
+
+                        var key = (layerName, id);
+                        if (!slots.TryGetValue(key, out SlotAccumulator slot))
+                        {
+                            slot = new SlotAccumulator(layerName, id, interpolate, startTime: t);
+                            slots.Add(key, slot);
+                            slotOrder.Add(slot);
+                        }
+
+                        slot.Capture(frame, l, s, t);
+                    }
+                }
+
+                // このフレームで記録されなかったスロットは無効（validity 0）にする。
+                for (int i = 0; i < slotOrder.Count; i++)
+                {
+                    slotOrder[i].FinishFrame(t);
+                }
+
+                for (int g = 0; g < frame.GazeCount; g++)
+                {
+                    var key = (frame.GetGazeChannelId(g) ?? string.Empty, frame.IsGazeLeftEye(g));
+                    if (!gazeEntries.TryGetValue(key, out GazeAccumulator gaze))
+                    {
+                        gaze = new GazeAccumulator(key.Item1, key.Item2, interpolate, t);
+                        gazeEntries.Add(key, gaze);
+                        gazeOrder.Add(gaze);
+                    }
+
+                    bool present = frame.IsGazePresent(g) && frame.IsGazeValid(g);
+                    gaze.Add(t, present ? frame.GetGazeX(g) : 0f, present ? frame.GetGazeY(g) : 0f);
+                }
+
+                time += frame.DeltaTime;
+                frameCount++;
+            }
+
+            var result = new Result
+            {
+                DurationSeconds = time,
+                FrameCount = frameCount,
+                LayerWeightTracks = LayerWeightTrackBuilder.Build(layerWeightSamples, interpolate),
+            };
+
+            BuildValueTracks(slotOrder, remap, namesMatchLayout ? snapshotNames : null, result.ValueTracks);
+            BuildGazeTracks(gazeOrder, remap, resolveGazeSlug, result);
+            return result;
+        }
+
+        /// <summary>スナップショットのレイヤー名（範囲外は <c>layer{index}</c>）。</summary>
+        internal static string LayerName(DownstreamConfigSnapshot snapshot, int layerIdx)
+        {
+            IReadOnlyList<LayerConfigSnapshot> layers = snapshot.Layers;
+            return layerIdx < layers.Count && !string.IsNullOrEmpty(layers[layerIdx].Name)
+                ? layers[layerIdx].Name
+                : UnknownLayerNamePrefix + layerIdx;
+        }
+
+        internal static string ComposeGazeId(string slug, string channelId, GazeSide side)
+        {
+            return GazeSourceIdConvention.Compose(slug, channelId, side);
+        }
+
+        private static IReadOnlyList<string> CollectLayerNames(DownstreamConfigSnapshot snapshot)
+        {
+            var names = new SortedSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < snapshot.Layers.Count; i++)
+            {
+                names.Add(LayerName(snapshot, i));
+            }
+
+            return new List<string>(names);
+        }
+
+        private static string ResolveSlug(Func<string, string> resolveGazeSlug, string channelId, out bool resolved)
+        {
+            string slug = resolveGazeSlug?.Invoke(channelId);
+            resolved = !string.IsNullOrEmpty(slug);
+            return resolved ? slug : FallbackGazeSlug;
+        }
+
+        private static void BuildValueTracks(
+            List<SlotAccumulator> slots,
+            RecSourceRemap remap,
+            IReadOnlyList<string> blendShapeNames,
+            List<ValueTrack> output)
+        {
+            // 同じ入力源 id のスロットをまとめる（レイヤーの宣言順）。
+            var byId = new Dictionary<string, List<SlotAccumulator>>(StringComparer.Ordinal);
+            var ids = new List<string>();
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (!byId.TryGetValue(slots[i].Id, out List<SlotAccumulator> group))
+                {
+                    group = new List<SlotAccumulator>();
+                    byId.Add(slots[i].Id, group);
+                    ids.Add(slots[i].Id);
+                }
+
+                group.Add(slots[i]);
+            }
+
+            ids.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (!remap.TryMapSource(ids[i], out string targetId))
+                {
+                    continue;
+                }
+
+                List<SlotAccumulator> group = byId[ids[i]];
+                bool merge = true;
+                for (int g = 1; g < group.Count && merge; g++)
+                {
+                    merge = group[g].HasSameOutput(group[0]);
+                }
+
+                if (merge)
+                {
+                    AddValueTrack(group[0], targetId, null, blendShapeNames, output);
+                    continue;
+                }
+
+                for (int g = 0; g < group.Count; g++)
+                {
+                    string layer = remap.TryMapLayer(group[g].LayerName, out string mappedLayer) ? mappedLayer : group[g].LayerName;
+                    AddValueTrack(group[g], targetId, layer, blendShapeNames, output);
+                }
+            }
+        }
+
+        private static void AddValueTrack(
+            SlotAccumulator slot,
+            string targetId,
+            string layerName,
+            IReadOnlyList<string> blendShapeNames,
+            List<ValueTrack> output)
+        {
+            List<int> indices = slot.CollectUsedIndices();
+            if (indices.Count == 0)
+            {
+                // 一度も BlendShape を動かしていない（寄与も値も無い）入力源はトラックにしない。
+                return;
+            }
+
+            bool namesResolved = CanUseNames(blendShapeNames, indices);
+            var track = new ValueTrack
+            {
+                SourceId = targetId,
+                RecordedSourceId = slot.Id,
+                LayerName = layerName,
+                RecordedIndices = indices.ToArray(),
+                BlendShapeNames = new string[indices.Count],
+                NamesResolved = namesResolved,
+                Values = new AnimationCurve[indices.Count],
+                Contributes = new AnimationCurve[indices.Count],
+                Validity = slot.Validity.Build(),
+                Coverages = slot.EverProvidedCoverage ? new AnimationCurve[indices.Count] : Array.Empty<AnimationCurve>(),
+            };
+
+            for (int axis = 0; axis < indices.Count; axis++)
+            {
+                int k = indices[axis];
+                track.BlendShapeNames[axis] = namesResolved ? blendShapeNames[k] : string.Empty;
+                track.Values[axis] = slot.Values[k].Build();
+                track.Contributes[axis] = slot.Contributes[k].Build();
+                if (slot.EverProvidedCoverage)
+                {
+                    track.Coverages[axis] = slot.Coverages[k].Build();
+                }
+            }
+
+            output.Add(track);
+        }
+
+        private static bool CanUseNames(IReadOnlyList<string> names, List<int> indices)
+        {
+            if (names == null || names.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < indices.Count; i++)
+            {
+                if (indices[i] >= names.Count || string.IsNullOrEmpty(names[indices[i]]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static void BuildGazeTracks(
+            List<GazeAccumulator> entries,
+            RecSourceRemap remap,
+            Func<string, string> resolveGazeSlug,
+            Result result)
+        {
+            var byChannel = new SortedDictionary<string, (GazeAccumulator Left, GazeAccumulator Right)>(StringComparer.Ordinal);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                GazeAccumulator entry = entries[i];
+                if (!GazeSourceIdConvention.IsValidChannelId(entry.ChannelId))
+                {
+                    Debug.LogWarning(
+                        $"[RecToTimelineExporter] Gaze channel id '{entry.ChannelId}' is not a valid channel id, so its gaze is not exported.");
+                    continue;
+                }
+
+                byChannel.TryGetValue(entry.ChannelId, out var pair);
+                if (entry.IsLeftEye)
+                {
+                    pair.Left = entry;
+                }
+                else
+                {
+                    pair.Right = entry;
+                }
+
+                byChannel[entry.ChannelId] = pair;
+            }
+
+            foreach (KeyValuePair<string, (GazeAccumulator Left, GazeAccumulator Right)> pair in byChannel)
+            {
+                string channelId = pair.Key;
+                string slug = ResolveSlug(resolveGazeSlug, channelId, out bool resolved);
+                if (!resolved)
+                {
+                    result.GazeChannelsWithoutSlug.Add(channelId);
+                }
+
+                GazeAccumulator left = pair.Value.Left;
+                GazeAccumulator right = pair.Value.Right;
+                if (left == null || right == null || left.HasSameOutput(right))
+                {
+                    // 片目だけ、または左右が全フレーム同じなら左右共通の 1 本（ライブの入力源も左右共通のことが多い）。
+                    AddGazeTrack(left ?? right, slug, channelId, GazeSide.Shared, remap, result.GazeTracks);
+                    continue;
+                }
+
+                AddGazeTrack(left, slug, channelId, GazeSide.Left, remap, result.GazeTracks);
+                AddGazeTrack(right, slug, channelId, GazeSide.Right, remap, result.GazeTracks);
+            }
+        }
+
+        private static void AddGazeTrack(
+            GazeAccumulator entry,
+            string slug,
+            string channelId,
+            GazeSide side,
+            RecSourceRemap remap,
+            List<GazeTrack> output)
+        {
+            string recordedId;
+            try
+            {
+                recordedId = ComposeGazeId(slug, channelId, side);
+            }
+            catch (ArgumentException exception)
+            {
+                Debug.LogWarning(
+                    $"[RecToTimelineExporter] The gaze of channel '{channelId}' is not exported because its source id cannot be composed: {exception.Message}");
+                return;
+            }
+
+            // 左右の id も、対応表では channel の共通 id（slug:channel）で付け替える。
+            string sharedId = ComposeGazeId(slug, channelId, GazeSide.Shared);
+            if (!remap.TryMapSource(sharedId, out string mappedShared))
+            {
+                return;
+            }
+
+            string targetId = recordedId;
+            if (!string.Equals(mappedShared, sharedId, StringComparison.Ordinal))
+            {
+                targetId = side == GazeSide.Shared
+                    ? mappedShared
+                    : mappedShared + (side == GazeSide.Left ? ".left" : ".right");
+            }
+
+            output.Add(new GazeTrack
+            {
+                SourceId = targetId,
+                RecordedSourceId = recordedId,
+                ChannelId = channelId,
+                Side = side,
+                Axes = new[] { entry.X.Build(), entry.Y.Build() },
+            });
+        }
+
+        /// <summary>スロット（レイヤー × 入力源 id）1 つぶんのカーブを貯める。</summary>
+        private sealed class SlotAccumulator
+        {
+            private readonly bool _interpolate;
+            private readonly float _startTime;
+            private bool[] _everUsed = Array.Empty<bool>();
+            private bool _capturedThisFrame;
+
+            public SlotAccumulator(string layerName, string id, bool interpolate, float startTime)
+            {
+                LayerName = layerName;
+                Id = id;
+                _interpolate = interpolate;
+                _startTime = startTime;
+                Validity = new RecCurveAccumulator(interpolate);
+
+                // 最初に記録されたフレームより前は無効（Clip は 0 秒から始まる）。
+                if (startTime > 0f)
+                {
+                    Validity.Add(0f, 0f);
+                }
+            }
+
+            public string LayerName { get; }
+
+            public string Id { get; }
+
+            public RecCurveAccumulator Validity { get; }
+
+            public RecCurveAccumulator[] Values { get; private set; } = Array.Empty<RecCurveAccumulator>();
+
+            public RecCurveAccumulator[] Contributes { get; private set; } = Array.Empty<RecCurveAccumulator>();
+
+            public RecCurveAccumulator[] Coverages { get; private set; } = Array.Empty<RecCurveAccumulator>();
+
+            public bool EverProvidedCoverage { get; private set; }
+
+            public void Capture(SourceOutputFrame frame, int layerIdx, int slotIdx, float time)
+            {
+                int bs = frame.BlendShapeCount;
+                EnsureCapacity(bs);
+                bool valid = frame.IsSlotValid(layerIdx, slotIdx);
+                bool providesCoverage = frame.SlotProvidesCoverage(layerIdx, slotIdx);
+                EverProvidedCoverage |= providesCoverage;
+                ReadOnlySpan<float> values = frame.GetSlotValues(layerIdx, slotIdx);
+                ReadOnlySpan<bool> mask = frame.GetSlotContributeMask(layerIdx, slotIdx);
+                ReadOnlySpan<float> coverage = frame.GetSlotCoverage(layerIdx, slotIdx);
+
+                Validity.Add(time, valid ? 1f : 0f);
+                for (int k = 0; k < Values.Length; k++)
+                {
+                    float value = k < bs ? values[k] : 0f;
+                    bool contributes = k < bs && mask[k];
+                    // 補間率を出さない入力源は、寄与する BlendShape を補間率 1（置き換え）とする（Aggregator と同じ）。
+                    float cov = providesCoverage ? (k < bs ? coverage[k] : 0f) : (contributes ? 1f : 0f);
+                    Values[k].Add(time, value);
+                    Contributes[k].Add(time, contributes ? 1f : 0f);
+                    Coverages[k].Add(time, cov);
+                    if (valid && (contributes || BitConverter.SingleToInt32Bits(value) != 0))
+                    {
+                        _everUsed[k] = true;
+                    }
+                }
+
+                _capturedThisFrame = true;
+            }
+
+            /// <summary>フレームの終わり。このフレームに記録されなかったら無効にする。</summary>
+            public void FinishFrame(float time)
+            {
+                if (!_capturedThisFrame)
+                {
+                    Validity.Add(time, 0f);
+                }
+
+                _capturedThisFrame = false;
+            }
+
+            public List<int> CollectUsedIndices()
+            {
+                var indices = new List<int>();
+                for (int k = 0; k < _everUsed.Length; k++)
+                {
+                    if (_everUsed[k])
+                    {
+                        indices.Add(k);
+                    }
+                }
+
+                return indices;
+            }
+
+            public bool HasSameOutput(SlotAccumulator other)
+            {
+                if (other == null || other.Values.Length != Values.Length || !Validity.HasSameKeys(other.Validity))
+                {
+                    return false;
+                }
+
+                for (int k = 0; k < Values.Length; k++)
+                {
+                    if (!Values[k].HasSameKeys(other.Values[k])
+                        || !Contributes[k].HasSameKeys(other.Contributes[k])
+                        || !Coverages[k].HasSameKeys(other.Coverages[k]))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            private void EnsureCapacity(int blendShapeCount)
+            {
+                int old = Values.Length;
+                if (blendShapeCount <= old)
+                {
+                    return;
+                }
+
+                Values = Grow(Values, blendShapeCount);
+                Contributes = Grow(Contributes, blendShapeCount);
+                Coverages = Grow(Coverages, blendShapeCount);
+                Array.Resize(ref _everUsed, blendShapeCount);
+            }
+
+            private RecCurveAccumulator[] Grow(RecCurveAccumulator[] source, int size)
+            {
+                var grown = new RecCurveAccumulator[size];
+                Array.Copy(source, grown, source.Length);
+                for (int k = source.Length; k < size; k++)
+                {
+                    grown[k] = new RecCurveAccumulator(_interpolate);
+
+                    // 途中で増えた BlendShape は、それまで 0 だったものとして始める。
+                    grown[k].Add(_startTime, 0f);
+                }
+
+                return grown;
+            }
+        }
+
+        /// <summary>目線のエントリ（channel × 目）1 つぶんのカーブを貯める。</summary>
+        private sealed class GazeAccumulator
+        {
+            public GazeAccumulator(string channelId, bool isLeftEye, bool interpolate, float startTime)
+            {
+                ChannelId = channelId;
+                IsLeftEye = isLeftEye;
+                X = new RecCurveAccumulator(interpolate);
+                Y = new RecCurveAccumulator(interpolate);
+                if (startTime > 0f)
+                {
+                    X.Add(0f, 0f);
+                    Y.Add(0f, 0f);
+                }
+            }
+
+            public string ChannelId { get; }
+
+            public bool IsLeftEye { get; }
+
+            public RecCurveAccumulator X { get; }
+
+            public RecCurveAccumulator Y { get; }
+
+            public void Add(float time, float x, float y)
+            {
+                X.Add(time, x);
+                Y.Add(time, y);
+            }
+
+            public bool HasSameOutput(GazeAccumulator other)
+            {
+                return other != null && X.HasSameKeys(other.X) && Y.HasSameKeys(other.Y);
+            }
+        }
+    }
+
+    /// <summary>v2 の録画にある入力源 id・目線の id・レイヤー名（対応表の UI 用。HID-583）。</summary>
+    internal sealed class RecFrameSourceSummary
+    {
+        public RecFrameSourceSummary(IReadOnlyList<string> slotSourceIds, IReadOnlyList<string> gazeSourceIds, IReadOnlyList<string> layerNames)
+        {
+            SlotSourceIds = slotSourceIds;
+            GazeSourceIds = gazeSourceIds;
+            LayerNames = layerNames;
+        }
+
+        /// <summary>入力源の値を記録したスロットの id（昇順）。</summary>
+        public IReadOnlyList<string> SlotSourceIds { get; }
+
+        /// <summary>目線の channel ごとの id（<c>slug:channel</c>。昇順）。</summary>
+        public IReadOnlyList<string> GazeSourceIds { get; }
+
+        /// <summary>レイヤー名（昇順）。</summary>
+        public IReadOnlyList<string> LayerNames { get; }
+    }
+}

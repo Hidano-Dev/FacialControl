@@ -9,6 +9,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
     /// 往復検証の Small 層の必須テスト。<see cref="RecEquivalenceScenarios.EnabledInSmall"/> に載せたシナリオを、
     /// 3 通りのフレームの刻みで全フレーム比べる。
     /// </summary>
+    [Ignore("HID-585: REC v1 から作った Timeline との往復比較。v2 の再生（HID-582）と Export（HID-583）で作り直す")]
     [SmallTest]
     public sealed class ExpressionTransitionEquivalenceTests : SizedTestFixture
     {

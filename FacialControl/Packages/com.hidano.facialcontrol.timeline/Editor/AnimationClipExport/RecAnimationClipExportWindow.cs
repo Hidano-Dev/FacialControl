@@ -6,7 +6,7 @@ using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
-using Hidano.FacialControl.Rec.Domain.Services;
+using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion;
 using UnityEditor;
@@ -422,7 +422,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             bool reloaded = false;
             for (int i = 0; i < _recordings.Count; i++)
             {
-                if (_recordings[i].ReadResult == null || !IsCurrent(_recordings[i]))
+                if (_recordings[i].Recording == null || !IsCurrent(_recordings[i]))
                 {
                     _recordings[i] = Load(_recordings[i].Path);
                     reloaded = true;
@@ -501,7 +501,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             try
             {
                 bool success = RecAnimationClipExporter.TryExport(
-                    recording.ReadResult,
+                    recording.Recording,
                     recording.Path,
                     _controllerField.value as FacialController,
                     ProfileValue,
@@ -672,7 +672,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         private LoadedRecording Load(string path)
         {
             RecordingLoadCount++;
-            if (!RecFileReader.TryRead(path, out RecBinaryFormat.ReadResult readResult, out byte[] recordingBytes))
+            if (!RecFileReader.TryReadRecording(path, out RecFrameRecording readRecording, out byte[] recordingBytes))
             {
                 return LoadedRecording.Unreadable(path);
             }
@@ -680,11 +680,11 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             ReadFileStamp(path, out long length, out DateTime writeTimeUtc);
             return new LoadedRecording(
                 path,
-                readResult,
+                readRecording,
                 RecTimelineExportWindow.HashRecording(recordingBytes),
                 length,
                 writeTimeUtc,
-                readResult.Timeline != null ? RecSourceRemapResolver.CollectRecording(readResult.Timeline) : null);
+                RecSourceRemapResolver.CollectRecording(readRecording));
         }
 
         /// <summary>一覧が変わったあとに、一覧の表示・対応表・構成の警告・ステータスを更新する。</summary>
@@ -723,7 +723,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             StringBuilder message = null;
             for (int i = 0; i < _recordings.Count; i++)
             {
-                if (_recordings[i].ReadResult != null)
+                if (_recordings[i].Recording != null)
                 {
                     continue;
                 }
@@ -761,7 +761,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                     caption += "（対応表の基準）";
                 }
 
-                if (recording.ReadResult == null)
+                if (recording.Recording == null)
                 {
                     caption += " — 読み込めません";
                 }
@@ -979,10 +979,10 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         private void RebuildRemap()
         {
             FacialCharacterProfileSO profileAsset = ProfileValue;
-            LoadedRecording reference = _recordings.Count > 0 && _recordings[0].ReadResult != null ? _recordings[0] : null;
+            LoadedRecording reference = _recordings.Count > 0 && _recordings[0].Recording != null ? _recordings[0] : null;
             _remapPanel.Rebuild(
                 reference?.Key,
-                reference?.ReadResult.Timeline,
+                reference != null ? RecSourceRemapResolver.CollectRecording(reference.Recording, profileAsset) : null,
                 profileAsset != null ? TimelineProfileSource.Resolve(profileAsset) : (FacialProfile?)null,
                 profileAsset != null ? profileAsset.GetInstanceID() : 0);
             UpdateProfileNotice();
@@ -1071,14 +1071,14 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         {
             public LoadedRecording(
                 string path,
-                RecBinaryFormat.ReadResult readResult,
+                RecFrameRecording recording,
                 string key,
                 long length,
                 DateTime writeTimeUtc,
                 RecRemapRecording composition)
             {
                 Path = path;
-                ReadResult = readResult;
+                Recording = recording;
                 Key = key;
                 Length = length;
                 WriteTimeUtc = writeTimeUtc;
@@ -1088,7 +1088,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             public string Path { get; }
 
             /// <summary>読み込んだ内容（読み込めなければ null）。</summary>
-            public RecBinaryFormat.ReadResult ReadResult { get; }
+            public RecFrameRecording Recording { get; }
 
             /// <summary>中身のハッシュ（<see cref="RecTimelineExportWindow.HashRecording"/>）。</summary>
             public string Key { get; }
