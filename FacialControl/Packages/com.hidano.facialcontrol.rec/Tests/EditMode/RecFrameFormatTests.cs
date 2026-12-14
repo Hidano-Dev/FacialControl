@@ -149,6 +149,26 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void TryRead_StateSourceCountWithoutPayload_ReturnsFalseBeforeAllocating()
+        {
+            // Expression 8,000 の Layout に続くフレームで、状態入力源を 65,535 と宣言して本体を付けない。
+            // 状態入力源 × Expression の配列（数 GB）を確保する前に、本体の長さが足りないことで拒否する。
+            List<byte> output = new List<byte>(FileWithLayout(layerCount: 1, slotsPerLayer: 1, blendShapeCount: 1, expressionCount: 8000));
+            var writer = new RecByteWriter();
+            int start = writer.BeginRecord(RecFrameFormat.FrameRecordKind);
+            writer.WriteInt64(0);
+            writer.WriteSingle(1f / 60f);
+            writer.WriteByte(1 << 2); // 状態入力源のセクション（RecFrameState.SectionStateSources）
+            writer.WriteUInt16(ushort.MaxValue);
+            writer.EndRecord(start);
+            output.AddRange(writer.WrittenSpan.ToArray());
+
+            Assert.That(RecFrameFormat.TryRead(output.ToArray(), out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("state source"), "確保の前に、状態入力源の数と本体の長さで拒否する");
+        }
+
+        [Test]
         public void TryRead_LargeButRealisticLayout_IsAccepted()
         {
             // 10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情は読める。

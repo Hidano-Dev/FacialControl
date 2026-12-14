@@ -710,8 +710,20 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         private void ReadStateSources(ref RecByteReader reader)
         {
             int count = reader.ReadUInt16();
-            EnsureStateCapacity(count);
             int e = ExpressionCount;
+
+            // 状態入力源 × Expression の配列を確保する前に、宣言された数を本体の長さと配列の上限で確かめる
+            // （細工したファイルで数 GB を確保させない）。1 入力源の本体は最小でも handled の bit 列 + active の数（2 byte）。
+            long minimumBytes = (long)count * (((e + 7) >> 3) + 2);
+            long elements = (long)count * e;
+            if (minimumBytes > reader.Remaining || elements > RecFrameFormat.MaxLayoutArrayElements)
+            {
+                throw new RecFormatException(
+                    $"{count} state sources x {e} expressions do not fit the frame record ({reader.Remaining} bytes left, "
+                    + $"limit {RecFrameFormat.MaxLayoutArrayElements} elements).");
+            }
+
+            EnsureStateCapacity(count);
             for (int i = 0; i < count; i++)
             {
                 int baseIdx = i * e;
