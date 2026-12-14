@@ -155,7 +155,11 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
         /// </summary>
         /// <param name="frame">レイアウトを合わせたフレーム（BeginRestoredFrame の後、スロットの値を書いた後に呼ぶ）。</param>
         /// <param name="scratch">Expression 数ぶんの作業領域。</param>
-        public void ApplyRecord(int record, SourceOutputFrame frame, Scratch scratch)
+        /// <param name="slotEnabled">
+        /// スロット（<see cref="Slots"/> の並び）ごとに付随情報を書くか。空ならすべて書く。false のスロットは書かない
+        /// （呼び出し側が BeginRestoredFrame 後に空にしたままにする。値トラックをミュートした入力源など）。
+        /// </param>
+        public void ApplyRecord(int record, SourceOutputFrame frame, Scratch scratch, ReadOnlySpan<bool> slotEnabled = default)
         {
             if ((uint)record >= (uint)recordTimes.Length)
             {
@@ -186,6 +190,12 @@ namespace Hidano.FacialControl.Timeline.Adapters.Assets
                 int slot = flat % slotsPerLayer;
                 bool hasWeights = recordInts[ip++] != 0;
                 ReadWeights(ref ip, ref fp, e, scratch, withSuppressed: true);
+                if (!slotEnabled.IsEmpty && ((uint)flat >= (uint)slotEnabled.Length || !slotEnabled[flat]))
+                {
+                    ReadHandles(ref ip, scratch);
+                    continue;
+                }
+
                 frame.RestoreSlotExpressionWeights(
                     layer,
                     slot,

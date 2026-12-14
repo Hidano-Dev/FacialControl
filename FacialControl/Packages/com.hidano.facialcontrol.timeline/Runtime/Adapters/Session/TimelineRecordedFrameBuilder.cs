@@ -28,6 +28,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
         private readonly SourceOutputFrame _frame;
         private readonly FacialRecordedDownstream.Scratch _scratch;
         private readonly TimelineClip[][] _slotClips;
+        private readonly bool[] _slotSideInfoEnabled;
         private readonly TimelineClip[][] _gazeClips;
         private readonly TimelineClip[][] _layerWeightClips;
         private readonly float[] _values;
@@ -94,12 +95,18 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
             }
 
             _slotClips = new TimelineClip[_data.Slots.Count][];
+            _slotSideInfoEnabled = new bool[_data.Slots.Count];
             for (int i = 0; i < _slotClips.Length; i++)
             {
                 FacialRecordedDownstream.SlotEntry slot = _data.Slots[i];
                 _slotClips[i] = string.IsNullOrEmpty(slot.recordedId) || string.IsNullOrEmpty(slot.trackChannelSubId)
                     ? null
                     : ClipsOf(FindValueTrack(valueTracks, slot.trackChannelSubId, slot.trackLayerName ?? string.Empty, gaze: false));
+
+                // 値トラックを書き出した入力源は、そのトラックがミュート・削除されていれば付随情報（適用度・active 集合）も再生しない
+                // （残すと OverrideMask の抑止や目線バイアスに効き続ける。Export の対応表で除外した入力源と同じ扱い）。
+                // 値トラックを書き出さなかった入力源（値を出さない入力源）は、付随情報だけを録画のまま使う。
+                _slotSideInfoEnabled[i] = string.IsNullOrEmpty(slot.trackChannelSubId) || _slotClips[i] != null;
             }
 
             _gazeClips = new TimelineClip[gazeIds.Length][];
@@ -175,7 +182,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
                 _frame.RestoreSlotActiveExpressions(i / slotsPerLayer, i % slotsPerLayer, default);
             }
 
-            _data.ApplyRecord(_data.FindRecord(timeSeconds), _frame, _scratch);
+            _data.ApplyRecord(_data.FindRecord(timeSeconds), _frame, _scratch, _slotSideInfoEnabled);
 
             for (int i = 0; i < _gazeClips.Length; i++)
             {

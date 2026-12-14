@@ -288,6 +288,34 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         /// <summary>
+        /// 値トラックをミュートした入力源は、付随情報（適用度・active 集合）も再生しない（OverrideMask の抑止・目線バイアスに残さない）。
+        /// ミュートしていない入力源の付随情報はそのまま。
+        /// </summary>
+        [Test]
+        public void FrameBuilder_ValueTrackMuted_DropsItsSideInfo()
+        {
+            FacialCharacterTrack character = ExportCharacterTrack(CreateRecordingWithSideInfo());
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+            SourceOutputFrame unmuted = new TimelineRecordedFrameBuilder(character).Build(0.75d, Dt);
+            Assert.That(unmuted.SlotHasExpressionWeights(layer, 0), Is.True, "前提: ミュートしなければ付随情報がある");
+            Assert.That(unmuted.GetSlotActiveExpressionCount(layer, 0), Is.EqualTo(1));
+
+            foreach (TrackAsset child in character.GetChildTracks())
+            {
+                if (child is FacialValueTrack value && value.ChannelSubId == RecFixtureWriter.AnalogSlotId)
+                {
+                    value.muted = true;
+                }
+            }
+
+            SourceOutputFrame muted = new TimelineRecordedFrameBuilder(character).Build(0.75d, Dt);
+
+            Assert.That(muted.SlotHasExpressionWeights(layer, 0), Is.False, "ミュートした入力源の適用度を再生しない");
+            Assert.That(muted.GetSlotActiveExpressionCount(layer, 0), Is.EqualTo(0), "ミュートした入力源の active 集合を再生しない");
+            Assert.That(muted.System1ActivatedCount, Is.EqualTo(1), "入力源に属さない付随情報はそのまま");
+        }
+
+        /// <summary>
         /// 可変フレームレートの記録で、Play が時刻 T_k（録画のフレーム 1..k の dt の和。フレーム 0 は 0 秒）に組み立てるフレームは、
         /// 録画のフレーム k（値トラックの値と付随情報の両方）。録画中のライブ出力のフレーム k はその時刻に出ている（HID-585）。
         /// </summary>
@@ -352,6 +380,103 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         private static float FrameValue(int frame)
         {
             return 0.1f * (frame + 1);
+        }
+
+        /// <summary>
+        /// dt が不均一で開始オフセット付きの録画で、REC 再生（<see cref="RecFramePlayer"/> の再生位置 t）と、書き出した Timeline の
+        /// 時刻 t の評価が、フレーム境界の直前・直後・区間の中ほど・オフセットより前・終わりの後で一致する（保持・補間の両方）。
+        /// 値・レイヤー weight・目線は両モード、付随情報（適用度）は保持モードで比べる。
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Export_NonUniformDeltas_TimelineMatchesRecPlaybackAtSameTimes(bool interpolate)
+        {
+            float[] deltas = { 0.05f, 0.0125f, 0.03f, 0.0071f, 0.0213f, 0.04f, 0.0167f };
+            const double offset = 0.25d;
+            var recording = new RecFixtureWriter.Recording();
+            byte[] bytes = RecFixtureWriter.Build(
+                RecFixtureWriter.CreateSnapshot(recording),
+                recording.LeftEyeBonePath,
+                recording.RightEyeBonePath,
+                visit =>
+                {
+                    int bs = recording.BlendShapeCount;
+                    var frame = new SourceOutputFrame(RecFixtureWriter.Layers.Length, 2, bs, new[] { RecFixtureWriter.TriggerExpressionId });
+                    frame.SetGazeLayout(new[] { RecFixtureWriter.GazeChannelId, RecFixtureWriter.GazeChannelId }, new[] { true, false });
+                    var values = new float[bs];
+                    var mask = new bool[bs];
+                    for (int n = 0; n < deltas.Length; n++)
+                    {
+                        frame.BeginRestoredFrame(n, deltas[n]);
+                        for (int l = 0; l < RecFixtureWriter.Layers.Length; l++)
+                        {
+                            frame.SetLayerState(l, l == RecFixtureWriter.EmotionLayerIndex ? 1f - FrameValue(n) : 1f, true);
+                        }
+
+                        values[RecFixtureWriter.SquintIndex] = FrameValue(n);
+                        mask[RecFixtureWriter.SquintIndex] = true;
+                        frame.RestoreSlot(
+                            RecFixtureWriter.EmotionLayerIndex, 0, RecFixtureWriter.AnalogSlotId, InputSourceType.ValueProvider, true, values, mask, false, default);
+                        frame.RestoreSlotExpressionWeights(
+                            RecFixtureWriter.EmotionLayerIndex, 0, true, new[] { true }, new[] { FrameValue(n) }, new[] { FrameValue(n) });
+                        frame.CaptureGaze(0, true, FrameValue(n), -FrameValue(n));
+                        frame.CaptureGaze(1, true, FrameValue(n), -FrameValue(n));
+                        visit(frame);
+                    }
+                },
+                offset);
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recorded, out string error), Is.True, error);
+
+            var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
+            RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
+            _created.Add(profile);
+            TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(
+                recorded, profile, null, new RecTimelineExportOptions { InterpolateBetweenFrames = interpolate });
+            _created.Add(timeline);
+            var builder = new TimelineRecordedFrameBuilder(FacialCharacterTrackBinding.CollectCharacterTracks(timeline)[0]);
+
+            // 比べる時刻: 各フレームの始まり（オフセット + フレーム 1..k の dt の和）の直前・直後と、次の始まりとの中ほど。
+            var times = new List<double> { 0d, offset * 0.5d };
+            double start = offset;
+            for (int k = 0; k < deltas.Length; k++)
+            {
+                if (k > 0)
+                {
+                    start += deltas[k];
+                }
+
+                times.Add(start - 1e-4d);
+                times.Add(start + 1e-4d);
+                if (k + 1 < deltas.Length)
+                {
+                    times.Add(start + (deltas[k + 1] * 0.5d));
+                }
+            }
+
+            // 最後のフレームの始まりより後で、出力の終わり（REC 再生の長さ）の直前。
+            times.Add(new RecFramePlayer(recorded).LengthSeconds - 1e-4d);
+
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+            foreach (double t in times)
+            {
+                SourceOutputFrame expected = new RecFramePlayer(recorded, t, interpolate).AdvanceFrame(0f);
+                SourceOutputFrame actual = builder.Build(t, 0f);
+                string at = $"t={t:F5}";
+
+                Assert.That(actual.GetSlotValues(layer, 0)[RecFixtureWriter.SquintIndex],
+                    Is.EqualTo(expected.GetSlotValues(layer, 0)[RecFixtureWriter.SquintIndex]).Within(1e-4f), at + " の値");
+                Assert.That(actual.GetLayerWeight(layer), Is.EqualTo(expected.GetLayerWeight(layer)).Within(1e-4f), at + " のレイヤー weight");
+                (float X, float Y) expectedGaze = EffectiveGaze(expected, true);
+                (float X, float Y) actualGaze = EffectiveGaze(actual, true);
+                Assert.That(actualGaze.X, Is.EqualTo(expectedGaze.X).Within(1e-4f), at + " の目線 x");
+                Assert.That(actualGaze.Y, Is.EqualTo(expectedGaze.Y).Within(1e-4f), at + " の目線 y");
+                if (!interpolate)
+                {
+                    Assert.That(expected.TryGetSlotExpressionWeight(layer, 0, 0, out float expectedWeight), Is.True, at);
+                    Assert.That(actual.TryGetSlotExpressionWeight(layer, 0, 0, out float actualWeight), Is.True, at);
+                    Assert.That(actualWeight, Is.EqualTo(expectedWeight), at + " の付随情報");
+                }
+            }
         }
 
         [Test]

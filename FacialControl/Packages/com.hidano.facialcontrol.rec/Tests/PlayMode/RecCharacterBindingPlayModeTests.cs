@@ -634,7 +634,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
 
             Assert.That(completed, Is.True);
             Assert.That(binding.PlaybackState, Is.EqualTo(RecPlaybackState.Completed));
-            Assert.That(binding.ElapsedSeconds, Is.GreaterThan(3600d));
+            Assert.That(binding.ElapsedSeconds, Is.EqualTo(3600d), "最初の再生フレームは開始位置そのもの（dt を足さない。RecFrameTiming）");
             Assert.That(Output(controller)[1], Is.EqualTo(0.75f));
 
             binding.StopPlayback();

@@ -82,6 +82,34 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             return true;
         }
 
+        /// <summary>
+        /// 次のフレームの dt を、進めずに読む（ヒープ確保をしない）。次のフレームが無ければ false。
+        /// 書かれなかったフレーム（変化なし）は直前のフレームの dt で進んでいる。
+        /// </summary>
+        public bool TryPeekNextDeltaTime(out float deltaTime)
+        {
+            long next = FrameIndex + 1;
+            if (next >= _recording.FrameCount)
+            {
+                deltaTime = 0f;
+                return false;
+            }
+
+            RecFrameRecording.Record[] records = _recording.Records;
+            for (int i = _recordPosition; i < records.Length && records[i].FrameIndex == next; i++)
+            {
+                if (records[i].Kind == RecFrameFormat.FrameRecordKind)
+                {
+                    ReadOnlySpan<byte> payload = _recording.Data.Slice(records[i].PayloadOffset, records[i].PayloadLength);
+                    RecFrameState.ReadFrameHeader(payload, out long _, out deltaTime);
+                    return true;
+                }
+            }
+
+            deltaTime = Frame != null ? Frame.DeltaTime : 0f;
+            return true;
+        }
+
         /// <summary>先頭のフレームの前に戻す。</summary>
         public void Reset()
         {

@@ -10,17 +10,18 @@ namespace Hidano.FacialControl.Rec.Domain.Services
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 録画のフレーム i は、記録の時刻 <c>T_i = 開始オフセット + Σ_{j≤i} dt_j</c>（dt は記録したフレームの dt）で終わる。
-    /// 再生の時刻 t（<see cref="AdvanceFrame"/> に渡した dt の合計）に対して、<c>T_i ≥ t</c> となる最小の i を表示する
-    /// （既定は値をそのフレームの値で保つ）。記録時と同じ dt の列で再生すれば、再生の各フレームが記録の同じフレームに
-    /// 当たる（時刻は double で同じ順に足すので、ずれない）。最初の呼び出しでは必ずフレーム 0 以降を表示する。
+    /// 時間軸の規則は <see cref="RecFrameTiming"/>（Timeline への書き出しと共通）。録画のフレーム k は
+    /// <c>S_k = 開始オフセット + Σ_{j=1..k} dt_j</c> に始まる。再生の時刻 t は、再生を始めた位置に、2 回目以降の
+    /// <see cref="AdvanceFrame"/> に渡した dt を足したもの（最初の呼び出しは開始位置そのもの。Timeline の再生と同じく
+    /// 最初のフレームを時刻 0 から数える）。t に対して <c>S_k ≤ t</c> となる最大の k を表示する（既定は値をそのフレームの値で保つ）。
+    /// 記録時と同じ dt の列で再生すれば、再生の各フレームが記録の同じフレームに当たる。
     /// </para>
     /// <para>
-    /// <see cref="Interpolate"/> を true にすると、表示するフレームと 1 つ前のフレームの間を再生の時刻で線形補間する
-    /// （連続の値だけ。<see cref="SourceOutputFrame.LerpFrom"/>）。
+    /// <see cref="Interpolate"/> を true にすると、表示するフレーム k と次のフレーム k+1 の間を再生の時刻で線形補間する
+    /// （連続の値だけ。離散の情報はフレーム k のもの）。
     /// </para>
     /// <para>
-    /// 最後のフレームの時刻を過ぎると <see cref="IsCompleted"/> が true になり、<see cref="Completed"/> を 1 回だけ呼ぶ。
+    /// 最後のフレームを表示すると <see cref="IsCompleted"/> が true になり、<see cref="Completed"/> を 1 回だけ呼ぶ。
     /// その後も最後のフレームを返し続ける（停止までライブの出力は止めたまま）。
     /// </para>
     /// <para>
@@ -34,12 +35,12 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         private readonly double _recordingOffsetSeconds;
 
         private double _playbackTime;
-        // 表示しているフレームの終わりの記録の時刻と、その 1 つ前のフレームの終わりの時刻（補間用）。
-        private double _frameEndTime;
-        private double _previousFrameEndTime;
+        // 表示しているフレームの始まりの時刻（RecFrameTiming の S_k）。
+        private double _shownStartTime;
         private bool _started;
-        private bool _hasPrevious;
-        private SourceOutputFrame _previous;
+        // 補間のためにカーソルを表示しているフレームの 1 つ先へ進めているか（そのとき表示しているフレームは _shown に写してある）。
+        private bool _cursorAhead;
+        private SourceOutputFrame _shown;
         private SourceOutputFrame _interpolated;
 
         /// <summary>
@@ -57,10 +58,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             }
 
             _cursor = recording.CreateCursor();
-            double recordingOffset = recording.StartOffsetSeconds;
-            _recordingOffsetSeconds = double.IsNaN(recordingOffset) || double.IsInfinity(recordingOffset) || recordingOffset < 0d
-                ? 0d
-                : recordingOffset;
+            _recordingOffsetSeconds = RecFrameTiming.ResolveStartOffset(recording);
             _playbackTime = startOffsetSeconds;
             Interpolate = interpolate;
         }
@@ -78,7 +76,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         public double LengthSeconds => _recordingOffsetSeconds + _recording.DurationSeconds;
 
         /// <summary>表示しているフレームの番号（まだ表示していなければ -1）。</summary>
-        public long CurrentFrameIndex => _cursor.FrameIndex;
+        public long CurrentFrameIndex => _cursorAhead ? _cursor.FrameIndex - 1 : _cursor.FrameIndex;
 
         /// <summary>最後のフレームの時刻を過ぎたか。</summary>
         public bool IsCompleted { get; private set; }
@@ -97,50 +95,89 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         {
             if (IsStopped)
             {
-                return _cursor.Frame;
-            }
-
-            if (deltaTime > 0f)
-            {
-                _playbackTime += deltaTime;
+                return ShownFrame;
             }
 
             if (!_started)
             {
+                // 最初の呼び出しは再生を始めた位置そのもの（dt を足さない）。
                 _started = true;
-                _frameEndTime = _recordingOffsetSeconds;
-                if (!MoveNextFrame())
+                if (!_cursor.MoveNext())
                 {
                     Complete();
                     return null;
                 }
-            }
 
-            while (_frameEndTime < _playbackTime && MoveNextFrame())
+                _shownStartTime = _recordingOffsetSeconds;
+            }
+            else if (deltaTime > 0f)
             {
+                _playbackTime += deltaTime;
             }
 
-            if (!IsCompleted && _cursor.FrameIndex >= _recording.FrameCount - 1 && _playbackTime >= _frameEndTime)
+            // 次のフレームの始まり S_{k+1} が再生の時刻以下なら進む。
+            while (TryGetNextFrameStart(out double nextStart) && nextStart <= _playbackTime)
+            {
+                if (_cursorAhead)
+                {
+                    _cursorAhead = false;
+                }
+                else
+                {
+                    _cursor.MoveNext();
+                }
+
+                _shownStartTime = nextStart;
+            }
+
+            bool showingLast = !_cursorAhead && _cursor.FrameIndex >= _recording.FrameCount - 1;
+            if (showingLast)
             {
                 Complete();
             }
 
-            SourceOutputFrame frame = _cursor.Frame;
-            if (!Interpolate || !_hasPrevious || IsCompleted)
+            if (!Interpolate || showingLast || _playbackTime <= _shownStartTime)
             {
-                return frame;
+                return ShownFrame;
             }
 
-            double span = _frameEndTime - _previousFrameEndTime;
-            float t = span > 0d ? (float)((_playbackTime - _previousFrameEndTime) / span) : 1f;
-            if (!(t < 1f))
+            // フレーム k と k+1 の間を補間する。カーソルを k+1 へ進め、k は _shown に写しておく。
+            if (!_cursorAhead)
             {
-                return frame;
+                _shown ??= new SourceOutputFrame(0, 0, 0, null);
+                _shown.CopyFrom(_cursor.Frame);
+                _cursor.MoveNext();
+                _cursorAhead = true;
             }
 
+            SourceOutputFrame next = _cursor.Frame;
+            float span = next.DeltaTime;
+            float u = span > 0f ? (float)((_playbackTime - _shownStartTime) / span) : 1f;
+
+            // 離散の情報はフレーム k のもの: k+1 から k へ (1 − u) で戻す形で補間する（連続の値は k + (k+1 − k)·u）。
             _interpolated ??= new SourceOutputFrame(0, 0, 0, null);
-            _interpolated.LerpFrom(_previous, frame, t);
+            _interpolated.LerpFrom(next, _shown, 1f - u);
             return _interpolated;
+        }
+
+        private SourceOutputFrame ShownFrame => _cursorAhead ? _shown : _cursor.Frame;
+
+        private bool TryGetNextFrameStart(out double nextStart)
+        {
+            if (_cursorAhead)
+            {
+                nextStart = RecFrameTiming.NextFrameStart(_shownStartTime, _cursor.Frame.DeltaTime);
+                return true;
+            }
+
+            if (_cursor.TryPeekNextDeltaTime(out float nextDeltaTime))
+            {
+                nextStart = RecFrameTiming.NextFrameStart(_shownStartTime, nextDeltaTime);
+                return true;
+            }
+
+            nextStart = 0d;
+            return false;
         }
 
         /// <inheritdoc />
@@ -153,28 +190,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
             IsStopped = true;
             Stopped?.Invoke();
-        }
-
-        private bool MoveNextFrame()
-        {
-            SourceOutputFrame current = _cursor.Frame;
-            bool hadFrame = _cursor.FrameIndex >= 0 && current != null;
-            if (Interpolate && hadFrame)
-            {
-                _previous ??= new SourceOutputFrame(0, 0, 0, null);
-                _previous.CopyFrom(current);
-            }
-
-            double previousEnd = _frameEndTime;
-            if (!_cursor.MoveNext())
-            {
-                return false;
-            }
-
-            _previousFrameEndTime = previousEnd;
-            _hasPrevious = Interpolate && hadFrame;
-            _frameEndTime += _cursor.Frame.DeltaTime;
-            return true;
         }
 
         private void Complete()

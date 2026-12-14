@@ -178,21 +178,17 @@ namespace Hidano.FacialControl.Timeline.Editor
             RecFrameCursor cursor = recording.CreateCursor();
             // 録画の開始オフセット（RecCharacterBinding.RecordingStartOffsetSeconds）。REC 再生（RecFramePlayer）と同じく、
             // 全フレームの時刻と出力の長さをこの秒数だけ後ろへずらす。オフセットより前は、REC 再生と同じくフレーム 0 の値を出す。
-            double startOffset = ResolveStartOffset(recording);
-            double time = startOffset;
+            double startOffset = RecFrameTiming.ResolveStartOffset(recording);
+            var timing = new RecFrameTiming(startOffset);
             double duration = startOffset;
             long frameCount = 0;
             while (cursor.MoveNext())
             {
                 SourceOutputFrame frame = cursor.Frame;
 
-                // フレーム n の時刻は、開始オフセット + フレーム 1..n の dt の和（フレーム 0 は開始オフセット）。dt はそのフレームが直前のフレームから進んだ時間なので、
-                // 録画中のライブ出力のフレーム n はこの時刻に出ている（REC 再生とも同じ数え方。HID-585）。
-                if (frameCount > 0)
-                {
-                    time += frame.DeltaTime;
-                }
-
+                // フレーム n の始まりの時刻（開始オフセット + フレーム 1..n の dt の和）。REC 再生（RecFramePlayer）と同じ規則
+                // （RecFrameTiming）。保持のカーブはこの時刻から次のフレームの始まりまで値を保ち、補間のカーブはこの時刻の間を線形補間する。
+                double time = timing.Advance(frame.DeltaTime);
                 duration += frame.DeltaTime;
                 float t = (float)time;
                 int bs = frame.BlendShapeCount;
@@ -281,13 +277,6 @@ namespace Hidano.FacialControl.Timeline.Editor
             BuildValueTracks(slotOrder, remap, namesMatchLayout ? snapshotNames : null, result.ValueTracks);
             BuildGazeTracks(gazeOrder, remap, resolveGazeSlug, result);
             return result;
-        }
-
-        /// <summary>録画の開始オフセット秒（NaN・無限・負は 0。REC 再生の RecFramePlayer と同じ扱い）。</summary>
-        internal static double ResolveStartOffset(RecFrameRecording recording)
-        {
-            double offset = recording.StartOffsetSeconds;
-            return double.IsNaN(offset) || double.IsInfinity(offset) || offset < 0d ? 0d : offset;
         }
 
         /// <summary>スナップショットのレイヤー名（範囲外は <c>layer{index}</c>）。</summary>
@@ -546,7 +535,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                 Id = id;
                 _interpolate = interpolate;
                 _startTime = startTime;
-                Validity = new RecCurveAccumulator(interpolate);
+                // 有効かどうかは離散の情報なので、補間しても階段にする（REC 再生はフレーム k の間 k の値を使う）。
+                Validity = new RecCurveAccumulator(false);
 
                 // 最初に記録されたフレームより前は無効（Clip は 0 秒から始まる）。フレーム 0 から記録されたスロットは、
                 // 開始オフセットより前も REC 再生と同じくフレーム 0 の値を出す（最初のキーの値を保つ）。
@@ -653,19 +643,20 @@ namespace Hidano.FacialControl.Timeline.Editor
                     return;
                 }
 
-                Values = Grow(Values, blendShapeCount);
-                Contributes = Grow(Contributes, blendShapeCount);
-                Coverages = Grow(Coverages, blendShapeCount);
+                Values = Grow(Values, blendShapeCount, _interpolate);
+                // 寄与の有無は離散の情報なので、補間しても階段にする（REC 再生はフレーム k の間 k の値を使う）。
+                Contributes = Grow(Contributes, blendShapeCount, false);
+                Coverages = Grow(Coverages, blendShapeCount, _interpolate);
                 Array.Resize(ref _everUsed, blendShapeCount);
             }
 
-            private RecCurveAccumulator[] Grow(RecCurveAccumulator[] source, int size)
+            private RecCurveAccumulator[] Grow(RecCurveAccumulator[] source, int size, bool interpolate)
             {
                 var grown = new RecCurveAccumulator[size];
                 Array.Copy(source, grown, source.Length);
                 for (int k = source.Length; k < size; k++)
                 {
-                    grown[k] = new RecCurveAccumulator(_interpolate);
+                    grown[k] = new RecCurveAccumulator(interpolate);
 
                     // 途中で増えた BlendShape は、それまで 0 だったものとして始める。
                     grown[k].Add(_startTime, 0f);

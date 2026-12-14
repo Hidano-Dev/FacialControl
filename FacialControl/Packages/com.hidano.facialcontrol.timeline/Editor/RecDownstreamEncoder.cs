@@ -150,21 +150,16 @@ namespace Hidano.FacialControl.Timeline.Editor
             int participationWords = (layerCount + 31) >> 5;
 
             cursor = recording.CreateCursor();
-            // 録画の開始オフセットだけ後ろへずらす（値トラック・REC 再生と同じ）。
-            double time = RecFrameTrackBuilder.ResolveStartOffset(recording);
+            // フレーム n の始まりの時刻は、値トラック・REC 再生と同じ規則（RecFrameTiming: 開始オフセット + フレーム 1..n の dt の和）。
+            var timing = new RecFrameTiming(RecFrameTiming.ResolveStartOffset(recording));
             bool firstFrame = true;
             while (cursor.MoveNext())
             {
                 SourceOutputFrame frame = cursor.Frame;
 
-                // フレーム n の時刻は、開始オフセット + フレーム 1..n の dt の和。値トラックと同じ数え方（RecFrameTrackBuilder）。
                 // ただしフレーム 0 のレコードは 0 秒に置く（REC 再生はオフセットより前もフレーム 0 を出すため）。
+                double time = timing.Advance(frame.DeltaTime);
                 bool isFirstFrame = firstFrame;
-                if (!firstFrame)
-                {
-                    time += frame.DeltaTime;
-                }
-
                 firstFrame = false;
                 if (handleMap.Length != frame.ExpressionCount || cursor.FrameLayoutChanged)
                 {

@@ -68,7 +68,8 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             RecFrameRecording recording = BuildRecording(10, _ => 0.1f);
             var player = new RecFramePlayer(recording);
 
-            Assert.That(player.AdvanceFrame(0.35f).FrameIndex, Is.EqualTo(3));
+            Assert.That(player.AdvanceFrame(0.35f).FrameIndex, Is.EqualTo(0), "最初の呼び出しは再生の開始位置（dt を足さない）");
+            Assert.That(player.AdvanceFrame(0.35f).FrameIndex, Is.EqualTo(3), "0.35 秒はフレーム 3 の始まり（0.3 秒）から 4 の始まりの間");
         }
 
         [Test]
@@ -95,10 +96,10 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         public void Constructor_StartOffset_StartsFromTheFrameAtTheOffset()
         {
             RecFrameRecording recording = BuildRecording(10, _ => 0.1f);
-            var player = new RecFramePlayer(recording, startOffsetSeconds: 0.5d);
+            var player = new RecFramePlayer(recording, startOffsetSeconds: 0.55d);
 
-            Assert.That(player.AdvanceFrame(0.01f).FrameIndex, Is.EqualTo(5));
-            Assert.That(player.ElapsedSeconds, Is.EqualTo(0.51d).Within(1e-6));
+            Assert.That(player.AdvanceFrame(0.01f).FrameIndex, Is.EqualTo(5), "0.55 秒はフレーム 5 の始まり（0.5 秒）から 6 の始まりの間");
+            Assert.That(player.ElapsedSeconds, Is.EqualTo(0.55d).Within(1e-6), "最初の呼び出しは開始位置そのもの（dt を足さない）");
         }
 
         [Test]
