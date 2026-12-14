@@ -99,6 +99,10 @@ namespace Hidano.FacialControl.Adapters.Playable
         // 目線ボーン (ジョイント名 → Avatar の目線ボーン) と rest 回転・軸の resolver。初期化後最初の provider 構築時に
         // 1 回だけ作り、gaze 入力源の登録変化による再構築では使い回す (解決結果・警告をキャッシュする)。
         private GazeEyeBoneResolver _gazeEyeResolver;
+        // 入力源ごとの出力の記録（HID-580）。記録していないときは null。
+        private ISourceOutputFrameSink _sourceOutputSink;
+        private SourceOutputFrame _sourceOutputFrame;
+        private long _lastDeliveredSourceOutputFrame = -1;
 
         /// <summary>
         /// 初期化済みかどうか
@@ -308,6 +312,137 @@ namespace Hidano.FacialControl.Adapters.Playable
 
             // 目線の目ボーン適用は BoneWriter(頭部等)の後（Animator → BlendShape → BoneWriter → 目ボーン）。
             _gazeBoneProvider?.Apply();
+
+            // 入力源ごとの出力の記録（HID-580）: 合成と目線の適用が済んだフレームを 1 回だけ渡す。
+            DeliverCapturedSourceOutputFrame();
+        }
+
+        // ================================================================
+        // 入力源ごとの出力の記録（HID-580）
+        // ================================================================
+
+        /// <summary>入力源ごとの出力を記録中か。</summary>
+        public bool IsCapturingSourceOutput => _sourceOutputSink != null;
+
+        /// <summary>
+        /// 入力源ごとの出力の記録を始める（HID-580。REC の記録点）。
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// レイヤー合成で、全入力源の出力（<c>TryWriteValues</c> が書いた値）と付随情報（validity・ContributeMask・補間率・
+        /// Expression ごとの適用度・active な Expression の集合）を記録する。利用者が自作した <see cref="IInputSource"/> も、
+        /// レイヤーに接続されていれば何も登録せずに記録される。Aggregator を通らない目線の入力・レイヤー weight・
+        /// 抑止だけに登録された状態入力源も同じフレームに入る。
+        /// </para>
+        /// <para>
+        /// 開始時に <see cref="ISourceOutputFrameSink.OnCaptureStarted"/> へ下流の再計算が読む設定のスナップショットを渡し、
+        /// 次の LateUpdate から毎フレーム <see cref="ISourceOutputFrameSink.OnFrameCaptured"/> を呼ぶ（フレーム境界で始まる）。
+        /// 再初期化・無効化・破棄では記録を止めて <see cref="ISourceOutputFrameSink.OnCaptureStopped"/> を呼ぶ。
+        /// </para>
+        /// </remarks>
+        /// <param name="sink">記録を受け取る口。</param>
+        /// <returns>始めたら true。未初期化、または既に記録中なら false。</returns>
+        public bool TryStartSourceOutputCapture(ISourceOutputFrameSink sink)
+        {
+            if (sink == null)
+            {
+                throw new ArgumentNullException(nameof(sink));
+            }
+
+            if (!_isInitialized || _layerUseCase == null || _sourceOutputSink != null)
+            {
+                return false;
+            }
+
+            SourceOutputFrame frame = _layerUseCase.StartSourceOutputCapture();
+            _sourceOutputSink = sink;
+            _sourceOutputFrame = frame;
+            _lastDeliveredSourceOutputFrame = frame.FrameIndex;
+            AttachGazeSourceOutputCapture();
+            sink.OnCaptureStarted(_layerUseCase.CreateDownstreamConfigSnapshot(BuildGazeConfigSnapshots()), frame);
+            return true;
+        }
+
+        /// <summary>入力源ごとの出力の記録を止める。記録していなければ何もしない。</summary>
+        public void StopSourceOutputCapture()
+        {
+            ISourceOutputFrameSink sink = _sourceOutputSink;
+            if (sink == null)
+            {
+                return;
+            }
+
+            _sourceOutputSink = null;
+            _sourceOutputFrame = null;
+            _lastDeliveredSourceOutputFrame = -1;
+            _layerUseCase?.StopSourceOutputCapture();
+            _gazeBoneProvider?.SetSourceOutputCapture(null);
+            sink.OnCaptureStopped();
+        }
+
+        private void DeliverCapturedSourceOutputFrame()
+        {
+            ISourceOutputFrameSink sink = _sourceOutputSink;
+            SourceOutputFrame frame = _sourceOutputFrame;
+            if (sink == null || frame == null || frame.FrameIndex == _lastDeliveredSourceOutputFrame)
+            {
+                return;
+            }
+
+            _lastDeliveredSourceOutputFrame = frame.FrameIndex;
+            sink.OnFrameCaptured(frame);
+        }
+
+        // 目線の provider（gaze 入力源の登録変化で作り直される）を記録先へつなぐ。provider が無ければ目線のエントリは空にする。
+        private void AttachGazeSourceOutputCapture()
+        {
+            SourceOutputFrame frame = _sourceOutputFrame;
+            if (frame == null)
+            {
+                return;
+            }
+
+            if (_gazeBoneProvider != null)
+            {
+                _gazeBoneProvider.SetSourceOutputCapture(frame);
+            }
+            else
+            {
+                frame.SetGazeLayout(Array.Empty<string>(), Array.Empty<bool>());
+            }
+        }
+
+        private GazeChannelConfigSnapshot[] BuildGazeConfigSnapshots()
+        {
+            var snapshots = new List<GazeChannelConfigSnapshot>();
+            for (int i = 0; _gazeChannels != null && i < _gazeChannels.Count; i++)
+            {
+                GazeChannel channel = _gazeChannels[i];
+                if (channel == null || string.IsNullOrWhiteSpace(channel.id))
+                {
+                    continue;
+                }
+
+                var biases = new List<GazeBiasConfigSnapshot>();
+                for (int b = 0; channel.expressionBiases != null && b < channel.expressionBiases.Count; b++)
+                {
+                    GazeExpressionBiasEntry entry = channel.expressionBiases[b];
+                    if (entry != null && !string.IsNullOrEmpty(entry.expressionId))
+                    {
+                        biases.Add(new GazeBiasConfigSnapshot(entry.expressionId, entry.amount));
+                    }
+                }
+
+                snapshots.Add(new GazeChannelConfigSnapshot(
+                    channel.id,
+                    channel.lookUpAngle,
+                    channel.lookDownAngle,
+                    channel.outerYawAngle,
+                    channel.innerYawAngle,
+                    biases));
+            }
+
+            return snapshots.ToArray();
         }
 
         /// <summary>
@@ -732,6 +867,12 @@ namespace Hidano.FacialControl.Adapters.Playable
         /// 解決し、どちらも無い目は駆動せず警告を 1 回だけ出す。
         /// </remarks>
         private void SetupGazeBoneProvider()
+        {
+            SetupGazeBoneProviderCore();
+            AttachGazeSourceOutputCapture();
+        }
+
+        private void SetupGazeBoneProviderCore()
         {
             if (_gazeBoneProvider != null)
             {
@@ -1560,6 +1701,9 @@ namespace Hidano.FacialControl.Adapters.Playable
             {
                 NotifyDeinitializing();
             }
+
+            // 記録中ならここで止める（レイヤー構成を捨てる前に。HID-580）。
+            StopSourceOutputCapture();
 
             FacialControllerRendererOwnership.Unregister(this);
 

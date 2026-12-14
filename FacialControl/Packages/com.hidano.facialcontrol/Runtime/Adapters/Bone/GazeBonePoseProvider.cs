@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Hidano.FacialControl.Adapters.InputSources;
 using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Domain.Interfaces;
+using Hidano.FacialControl.Domain.Services;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Adapters.Bone
@@ -42,6 +43,8 @@ namespace Hidano.FacialControl.Adapters.Bone
         private readonly EyeBinding[] _bindings;
         private readonly IExpressionWeightSource _expressionWeights;
         private bool _disposed;
+        // 目線の入力の記録先（HID-580）。null なら記録しない。
+        private SourceOutputFrame _captureFrame;
 
         /// <summary>
         /// <see cref="GazeBonePoseProvider"/> を構築する。目ごとの目線ボーンと rest 回転・軸は
@@ -159,7 +162,10 @@ namespace Hidano.FacialControl.Adapters.Bone
                 }
 
                 bool hasBias = _expressionWeights != null && GazeExpressionBias.HasEntries(b.Channel);
-                if (!GazeInputReader.TryReadXY(b.Source, out float ix, out float iy) && !hasBias)
+                bool hasInput = GazeInputReader.TryReadXY(b.Source, out float ix, out float iy);
+                // 記録するのは入力源の xy と validity（バイアスを掛ける前）。バイアスは再生時に下流で計算し直す。
+                _captureFrame?.CaptureGaze(i, hasInput, ix, iy);
+                if (!hasInput && !hasBias)
                 {
                     target.localRotation = b.RestRotation;
                     continue;
@@ -204,6 +210,32 @@ namespace Hidano.FacialControl.Adapters.Bone
 
                 target.localRotation = yawRot * pitchRot * b.RestRotation;
             }
+        }
+
+        /// <summary>
+        /// 目線の入力（目ごとの xy と validity。バイアスを掛ける前）の記録先を設定する（HID-580）。<c>null</c> で記録をやめる。
+        /// </summary>
+        /// <remarks>
+        /// 設定したときに、<paramref name="frame"/> の目線のレイアウトをこの provider の目の並び
+        /// （channel 順、左目 → 右目。ボーンを解決できなかった目と、別の channel と同じボーンの目は含まない）で決める。
+        /// 以後の <see cref="Apply"/> で、目ごとの入力を記録する。
+        /// </remarks>
+        public void SetSourceOutputCapture(SourceOutputFrame frame)
+        {
+            _captureFrame = frame;
+            if (frame == null)
+            {
+                return;
+            }
+
+            var channelIds = new string[_bindings.Length];
+            var isLeftEye = new bool[_bindings.Length];
+            for (int i = 0; i < _bindings.Length; i++)
+            {
+                channelIds[i] = _bindings[i].Channel != null ? _bindings[i].Channel.id : string.Empty;
+                isLeftEye[i] = _bindings[i].IsLeftEye;
+            }
+            frame.SetGazeLayout(channelIds, isLeftEye);
         }
 
         /// <summary>
