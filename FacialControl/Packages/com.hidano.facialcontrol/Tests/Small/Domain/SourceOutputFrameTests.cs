@@ -165,6 +165,99 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
+        public void CaptureSlot_InvalidCoverageSource_RecordsThatItProvidesCoverageWithoutReadingIt()
+        {
+            // Aggregator は補間率を出す入力源が無効でも、そのレイヤーを補間率つきで合成する。再生（HID-582）で同じ判定をするため、
+            // 補間率を出す入力源かどうかは validity と別に記録する。
+            var frame = new SourceOutputFrame(1, 1, 2, ExpressionIds);
+            var source = new RichSource(2);
+            frame.BeginFrame(0f);
+
+            frame.CaptureSlot(0, 0, "rich", source, isValid: false, new float[2], null);
+
+            Assert.IsTrue(frame.SlotProvidesCoverage(0, 0));
+            CollectionAssert.AreEqual(new[] { 0f, 0f }, frame.GetSlotCoverage(0, 0).ToArray());
+            Assert.AreEqual(0, source.CoverageCalls, "無効なら補間率は読まない");
+        }
+
+        [Test]
+        public void CopyFrom_RecordedFrame_CopiesLayoutAndEveryRecord()
+        {
+            var source = new SourceOutputFrame(2, 2, 2, ExpressionIds);
+            source.SetGazeLayout(new[] { "gaze" }, new[] { true });
+            source.EnsureStateSourceCapacity(1);
+            source.BeginRestoredFrame(7, 0.02f);
+            source.RestoreSlot(1, 1, "user", InputSourceType.ValueProvider, true, new[] { 0.1f, 0.2f }, new[] { true, false }, true, new[] { 0.5f, 0f });
+            source.RestoreSlotExpressionWeights(1, 1, true, new[] { true, false, true }, new[] { 0.3f, 0f, 0.6f }, new[] { 0.2f, 0f, 0.6f });
+            source.RestoreSlotActiveExpressions(1, 1, new[] { 2, 0 });
+            source.SetLayerState(1, 0.4f, true);
+            source.RestoreSystem1Activated(new[] { 1 });
+            source.RestoreStateSource(0, new[] { true, true, false }, new[] { 1f, 0.5f, 0f }, new[] { 1 });
+            source.SetStateSourceCount(1);
+            source.CaptureGaze(0, true, 0.25f, -0.5f);
+
+            var copy = new SourceOutputFrame(0, 0, 0, null);
+            copy.CopyFrom(source);
+
+            Assert.AreEqual(7L, copy.FrameIndex);
+            Assert.AreEqual(0.02f, copy.DeltaTime);
+            Assert.AreEqual(2, copy.LayerCount);
+            Assert.AreEqual(1, copy.FindExpressionHandle("angry"));
+            Assert.IsTrue(copy.IsSlotPresent(1, 1));
+            Assert.IsFalse(copy.IsSlotPresent(0, 0));
+            Assert.AreEqual("user", copy.GetSlotId(1, 1));
+            CollectionAssert.AreEqual(new[] { 0.1f, 0.2f }, copy.GetSlotValues(1, 1).ToArray());
+            CollectionAssert.AreEqual(new[] { true, false }, copy.GetSlotContributeMask(1, 1).ToArray());
+            Assert.IsTrue(copy.SlotProvidesCoverage(1, 1));
+            Assert.IsTrue(copy.TryGetSlotSuppressedExpressionWeight(1, 1, 0, out float suppressed));
+            Assert.AreEqual(0.2f, suppressed);
+            Assert.AreEqual(2, copy.GetSlotActiveExpressionCount(1, 1));
+            Assert.AreEqual(0.4f, copy.GetLayerWeight(1));
+            Assert.IsTrue(copy.GetLayerParticipates(1));
+            Assert.AreEqual(1, copy.GetSystem1ActivatedHandle(0));
+            Assert.AreEqual(1, copy.StateSourceCount);
+            Assert.IsTrue(copy.TryGetStateSourceExpressionWeight(0, 1, out float stateWeight));
+            Assert.AreEqual(0.5f, stateWeight);
+            Assert.AreEqual("gaze", copy.GetGazeChannelId(0));
+            Assert.AreEqual(-0.5f, copy.GetGazeY(0));
+
+            int version = copy.LayoutVersion;
+            copy.CopyFrom(source);
+            Assert.AreEqual(version, copy.LayoutVersion, "同じレイアウトなら作り直さない");
+        }
+
+        [Test]
+        public void LerpFrom_TwoFrames_InterpolatesContinuousValuesAndTakesDiscreteFromTarget()
+        {
+            var from = new SourceOutputFrame(1, 1, 2, ExpressionIds);
+            var to = new SourceOutputFrame(1, 1, 2, ExpressionIds);
+            from.SetGazeLayout(new[] { "gaze" }, new[] { true });
+            to.SetGazeLayout(new[] { "gaze" }, new[] { true });
+            from.BeginRestoredFrame(0, 0.1f);
+            to.BeginRestoredFrame(1, 0.1f);
+            from.RestoreSlot(0, 0, "u", InputSourceType.ValueProvider, true, new[] { 0f, 1f }, new[] { true, true }, false, default);
+            to.RestoreSlot(0, 0, "u", InputSourceType.ValueProvider, false, new[] { 1f, 0f }, new[] { true, false }, false, default);
+            from.SetLayerState(0, 0f, true);
+            to.SetLayerState(0, 1f, false);
+            from.CaptureGaze(0, true, 0f, 0f);
+            to.CaptureGaze(0, true, 1f, -1f);
+
+            var mixed = new SourceOutputFrame(0, 0, 0, null);
+            mixed.LerpFrom(from, to, 0.25f);
+
+            CollectionAssert.AreEqual(new[] { 0.25f, 0.75f }, mixed.GetSlotValues(0, 0).ToArray());
+            Assert.IsFalse(mixed.IsSlotValid(0, 0), "validity は補間先のもの");
+            CollectionAssert.AreEqual(new[] { true, false }, mixed.GetSlotContributeMask(0, 0).ToArray());
+            Assert.AreEqual(0.25f, mixed.GetLayerWeight(0));
+            Assert.IsFalse(mixed.GetLayerParticipates(0));
+            Assert.AreEqual(0.25f, mixed.GetGazeX(0));
+            Assert.AreEqual(-0.25f, mixed.GetGazeY(0));
+
+            mixed.LerpFrom(from, to, 1f);
+            CollectionAssert.AreEqual(new[] { 1f, 0f }, mixed.GetSlotValues(0, 0).ToArray(), "t = 1 なら補間先と同じ");
+        }
+
+        [Test]
         public void CaptureSlot_NullContributeMask_RecordsAllContributing()
         {
             var frame = new SourceOutputFrame(1, 1, 2, ExpressionIds);

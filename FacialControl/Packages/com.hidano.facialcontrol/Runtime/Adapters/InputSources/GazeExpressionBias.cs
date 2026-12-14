@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Domain.Interfaces;
+using Hidano.FacialControl.Domain.Models;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Adapters.InputSources
@@ -62,6 +63,55 @@ namespace Hidano.FacialControl.Adapters.InputSources
             }
 
             return any ? Mathf.Clamp(y - bias, -1f, 1f) : y;
+        }
+
+        /// <summary>
+        /// 記録の開始時に固めた目線の設定（<see cref="GazeChannelConfigSnapshot"/>）のバイアスで、
+        /// <see cref="ApplyToY(GazeChannel, IExpressionWeightSource, float)"/> と同じ計算をする（REC の再生。HID-582）。
+        /// </summary>
+        public static float ApplyToYFromSnapshot(GazeChannelConfigSnapshot channel, IExpressionWeightSource weights, float y)
+        {
+            IReadOnlyList<GazeBiasConfigSnapshot> entries = channel != null ? channel.Biases : null;
+            if (entries == null || entries.Count == 0 || weights == null)
+            {
+                return y;
+            }
+
+            float bias = 0f;
+            bool any = false;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                GazeBiasConfigSnapshot entry = entries[i];
+                if (string.IsNullOrEmpty(entry.ExpressionId) || !weights.TryGetExpressionWeight(entry.ExpressionId, out float weight))
+                {
+                    continue;
+                }
+
+                bias += Mathf.Clamp01(weight) * entry.Amount;
+                any = true;
+            }
+
+            return any ? Mathf.Clamp(y - bias, -1f, 1f) : y;
+        }
+
+        /// <summary>有効な項目 (Expression id が空でない) を 1 つ以上持つとき true（記録の設定版）。</summary>
+        public static bool HasSnapshotEntries(GazeChannelConfigSnapshot channel)
+        {
+            IReadOnlyList<GazeBiasConfigSnapshot> entries = channel != null ? channel.Biases : null;
+            if (entries == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(entries[i].ExpressionId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool IsValid(GazeExpressionBiasEntry entry)

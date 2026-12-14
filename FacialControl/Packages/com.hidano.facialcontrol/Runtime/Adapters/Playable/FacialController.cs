@@ -103,6 +103,10 @@ namespace Hidano.FacialControl.Adapters.Playable
         private ISourceOutputFrameSink _sourceOutputSink;
         private SourceOutputFrame _sourceOutputFrame;
         private long _lastDeliveredSourceOutputFrame = -1;
+        // 記録した入力源ごとの出力の再生（HID-582）。再生していないときは null。
+        private ISourceOutputFrameSource _sourceOutputReplaySource;
+        private DownstreamConfigSnapshot _sourceOutputReplaySnapshot;
+        private SourceOutputFrame _sourceOutputReplayFrame;
 
         /// <summary>
         /// 初期化済みかどうか
@@ -298,7 +302,11 @@ namespace Hidano.FacialControl.Adapters.Playable
             // sourceIdx=0 の LayerExpressionSource は ExpressionUseCase.GetActiveExpressions から駆動、
             // sourceIdx=1+ の IInputSource (input / osc 等) は
             // 各アダプタの TriggerOn/Off または WriteTick 経由で駆動される。
-            _layerUseCase.UpdateWeights(Time.deltaTime);
+            float deltaTime = Time.deltaTime;
+            _layerUseCase.UpdateWeights(deltaTime);
+
+            // 記録の再生中（HID-582）: ライブの入力源は回したまま、出力だけを記録のフレームから計算し直した値にする。
+            AdvanceSourceOutputReplay(deltaTime);
 
             // Aggregator 出力（正規化済み 0..1）を出力ライター経由で BlendShape に転写する。
             var output = _layerUseCase.BlendedOutputSpan;
@@ -378,6 +386,100 @@ namespace Hidano.FacialControl.Adapters.Playable
             _layerUseCase?.StopSourceOutputCapture();
             _gazeBoneProvider?.SetSourceOutputCapture(null);
             sink.OnCaptureStopped();
+        }
+
+        // ================================================================
+        // 記録した入力源ごとの出力の再生（HID-582）
+        // ================================================================
+
+        /// <summary>記録した入力源ごとの出力を再生中か。</summary>
+        public bool IsReplayingSourceOutput => _sourceOutputReplaySource != null;
+
+        /// <summary>
+        /// 記録した入力源ごとの出力の再生を始める（HID-582。REC の再生）。
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// 次の LateUpdate から毎フレーム <see cref="ISourceOutputFrameSource.AdvanceFrame"/> を 1 回呼び（フレーム境界で始まる）、
+        /// 返したフレームの入力源ごとの出力から、下流（レイヤー内の和と clamp・OverrideMask・レイヤー間の合成・抑止・
+        /// 目線のボーン）を <paramref name="snapshot"/>（記録の開始時の設定）でライブと同じ計算で作り直して出力する。
+        /// 今の Profile の合成設定は読まない。
+        /// </para>
+        /// <para>
+        /// ライブの入力源は差し替えず、毎フレーム回したまま出力だけを止める。<see cref="StopSourceOutputReplay"/> で
+        /// ライブの出力にそのまま戻る。再生中の <see cref="TryGetExpressionWeight"/> は記録の適用度から計算した値を返す。
+        /// 再初期化・無効化・破棄では再生を止めて <see cref="ISourceOutputFrameSource.OnReplayStopped"/> を呼ぶ。
+        /// </para>
+        /// </remarks>
+        /// <returns>始めたら true。未初期化、または既に再生中なら false。</returns>
+        public bool TryStartSourceOutputReplay(DownstreamConfigSnapshot snapshot, ISourceOutputFrameSource source)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            if (source == null)
+            {
+                throw new ArgumentNullException(nameof(source));
+            }
+
+            if (!_isInitialized || _layerUseCase == null || _sourceOutputReplaySource != null)
+            {
+                return false;
+            }
+
+            _layerUseCase.StartSourceOutputReplay(snapshot);
+            _sourceOutputReplaySource = source;
+            _sourceOutputReplaySnapshot = snapshot;
+            _sourceOutputReplayFrame = null;
+            return true;
+        }
+
+        /// <summary>記録の再生を止めてライブの出力に戻す。再生していなければ何もしない。</summary>
+        public void StopSourceOutputReplay()
+        {
+            ISourceOutputFrameSource source = _sourceOutputReplaySource;
+            if (source == null)
+            {
+                return;
+            }
+
+            _sourceOutputReplaySource = null;
+            _sourceOutputReplaySnapshot = null;
+            _sourceOutputReplayFrame = null;
+            _layerUseCase?.StopSourceOutputReplay();
+            _gazeBoneProvider?.SetReplay(null, null);
+            source.OnReplayStopped();
+        }
+
+        private void AdvanceSourceOutputReplay(float deltaTime)
+        {
+            ISourceOutputFrameSource source = _sourceOutputReplaySource;
+            if (source == null)
+            {
+                return;
+            }
+
+            SourceOutputFrame frame = source.AdvanceFrame(deltaTime);
+            if (frame != null)
+            {
+                _layerUseCase.ApplyRecordedFrame(frame);
+                if (!ReferenceEquals(frame, _sourceOutputReplayFrame))
+                {
+                    _sourceOutputReplayFrame = frame;
+                    _gazeBoneProvider?.SetReplay(frame, _sourceOutputReplaySnapshot);
+                }
+            }
+        }
+
+        // 目線の provider（gaze 入力源の登録変化で作り直される）を再生中のフレームへつなぎ直す。
+        private void AttachGazeSourceOutputReplay()
+        {
+            if (_gazeBoneProvider != null && _sourceOutputReplayFrame != null)
+            {
+                _gazeBoneProvider.SetReplay(_sourceOutputReplayFrame, _sourceOutputReplaySnapshot);
+            }
         }
 
         private void DeliverCapturedSourceOutputFrame()
@@ -870,6 +972,7 @@ namespace Hidano.FacialControl.Adapters.Playable
         {
             SetupGazeBoneProviderCore();
             AttachGazeSourceOutputCapture();
+            AttachGazeSourceOutputReplay();
         }
 
         private void SetupGazeBoneProviderCore()
@@ -1702,8 +1805,9 @@ namespace Hidano.FacialControl.Adapters.Playable
                 NotifyDeinitializing();
             }
 
-            // 記録中ならここで止める（レイヤー構成を捨てる前に。HID-580）。
+            // 記録中・再生中ならここで止める（レイヤー構成を捨てる前に。HID-580 / HID-582）。
             StopSourceOutputCapture();
+            StopSourceOutputReplay();
 
             FacialControllerRendererOwnership.Unregister(this);
 

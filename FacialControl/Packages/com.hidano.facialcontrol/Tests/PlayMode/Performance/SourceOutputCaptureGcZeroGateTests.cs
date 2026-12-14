@@ -114,6 +114,57 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
         }
 
         [Test]
+        public void FacialControllerReplay_SteadyState_WholeLateUpdate_AllocatesZeroGCAndMatchesRecording()
+        {
+            // HID-582: 記録したフレームを再生する LateUpdate 全体も毎フレームのヒープ確保をしない。
+            // 同じ dt で回すので、再生の出力は記録時のライブの出力とビット単位で一致する。
+            FacialController controller = CreateController();
+            FacialProfile profile = CreateControllerProfile();
+            controller.InitializeWithProfile(profile);
+            controller.Activate(profile.Expressions.Span[0]);
+            var sink = new RecordingSink();
+            Assert.That(controller.TryStartSourceOutputCapture(sink), Is.True);
+            var liveOutputs = new List<float[]>();
+            for (int i = 0; i < 12; i++)
+            {
+                if (i == 6)
+                {
+                    controller.Activate(profile.Expressions.Span[1]);
+                }
+
+                InvokeLateUpdate(controller);
+                liveOutputs.Add(GetLayerUseCase(controller).BlendedOutputSpan.ToArray());
+            }
+
+            controller.StopSourceOutputCapture();
+            controller.Deactivate(profile.Expressions.Span[0]);
+            controller.Deactivate(profile.Expressions.Span[1]);
+
+            var source = new LoopingFrameSource(sink.Frames);
+            Assert.That(controller.TryStartSourceOutputReplay(sink.Snapshot, source), Is.True);
+            Assert.That(controller.IsReplayingSourceOutput, Is.True);
+            for (int i = 0; i < sink.Frames.Count; i++)
+            {
+                InvokeLateUpdate(controller);
+                float[] replayed = GetLayerUseCase(controller).BlendedOutputSpan.ToArray();
+                for (int k = 0; k < replayed.Length; k++)
+                {
+                    Assert.That(BitConverter.SingleToInt32Bits(replayed[k]), Is.EqualTo(BitConverter.SingleToInt32Bits(liveOutputs[i][k])),
+                        $"frame {i} blend shape {k}: live {liveOutputs[i][k]} replay {replayed[k]}");
+                }
+            }
+
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () => InvokeLateUpdate(controller), iterations: MeasurementFrames, warmupIterations: WarmupFrames);
+
+            Assert.That(allocated, Is.EqualTo(0L), "再生中の LateUpdate 全体でヒープ確保をしない");
+
+            controller.StopSourceOutputReplay();
+            Assert.That(source.Stopped, Is.True);
+            Assert.That(controller.IsReplayingSourceOutput, Is.False);
+        }
+
+        [Test]
         public void FacialControllerNotCapturing_SteadyState_WholeLateUpdate_AllocatesZeroGC()
         {
             FacialController controller = CreateController();
@@ -265,6 +316,58 @@ namespace Hidano.FacialControl.Tests.PlayMode.Performance
             }
 
             public void OnCaptureStopped() { }
+        }
+
+        /// <summary>記録を全フレーム複製して持つ sink（再生の検証用。確保は記録中だけ）。</summary>
+        private sealed class RecordingSink : ISourceOutputFrameSink
+        {
+            public readonly List<SourceOutputFrame> Frames = new List<SourceOutputFrame>();
+            public DownstreamConfigSnapshot Snapshot;
+
+            public void OnCaptureStarted(DownstreamConfigSnapshot snapshot, SourceOutputFrame frame)
+            {
+                Snapshot = snapshot;
+            }
+
+            public void OnFrameCaptured(SourceOutputFrame frame)
+            {
+                var copy = new SourceOutputFrame(0, 0, 0, null);
+                copy.CopyFrom(frame);
+                Frames.Add(copy);
+            }
+
+            public void OnCaptureStopped() { }
+        }
+
+        /// <summary>記録のフレームを順に（最後まで行ったら先頭から）返す再生の口。確保をしない。</summary>
+        private sealed class LoopingFrameSource : ISourceOutputFrameSource
+        {
+            private readonly List<SourceOutputFrame> _frames;
+            private int _next;
+            public bool Stopped;
+
+            public LoopingFrameSource(List<SourceOutputFrame> frames)
+            {
+                _frames = frames;
+            }
+
+            public SourceOutputFrame AdvanceFrame(float deltaTime)
+            {
+                SourceOutputFrame frame = _frames[_next];
+                _next = (_next + 1) % _frames.Count;
+                return frame;
+            }
+
+            public void OnReplayStopped()
+            {
+                Stopped = true;
+            }
+        }
+
+        private static Hidano.FacialControl.Application.UseCases.LayerUseCase GetLayerUseCase(FacialController controller)
+        {
+            FieldInfo field = typeof(FacialController).GetField("_layerUseCase", BindingFlags.Instance | BindingFlags.NonPublic);
+            return (Hidano.FacialControl.Application.UseCases.LayerUseCase)field.GetValue(controller);
         }
 
         private sealed class HalfWeight : IExpressionWeightSource
