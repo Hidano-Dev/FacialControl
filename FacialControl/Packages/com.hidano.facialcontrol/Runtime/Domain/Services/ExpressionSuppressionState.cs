@@ -35,13 +35,27 @@ namespace Hidano.FacialControl.Domain.Services
         /// </summary>
         /// <param name="profile">対象プロファイル。</param>
         public ExpressionSuppressionState(FacialProfile profile)
+            : this(ExtractIds(profile), ExtractTargets(profile))
         {
-            var expressions = profile.Expressions.Span;
-            _indexById = new Dictionary<string, int>(expressions.Length, StringComparer.Ordinal);
-            var ids = new List<string>(expressions.Length);
-            for (int i = 0; i < expressions.Length; i++)
+        }
+
+        /// <summary>
+        /// 記録の開始時に固めた下流の設定（<see cref="DownstreamConfigSnapshot"/>）の Expression と抑止リストから状態を作る。
+        /// REC の再生（HID-582）が今の Profile を読まずに抑止係数を計算し直すために使う。
+        /// </summary>
+        /// <param name="snapshot">下流の設定。</param>
+        public ExpressionSuppressionState(DownstreamConfigSnapshot snapshot)
+            : this(ExtractIds(snapshot), ExtractTargets(snapshot))
+        {
+        }
+
+        private ExpressionSuppressionState(string[] expressionIds, IReadOnlyList<string>[] suppressedIds)
+        {
+            _indexById = new Dictionary<string, int>(expressionIds.Length, StringComparer.Ordinal);
+            var ids = new List<string>(expressionIds.Length);
+            for (int i = 0; i < expressionIds.Length; i++)
             {
-                string id = expressions[i].Id;
+                string id = expressionIds[i];
                 if (id != null && !_indexById.ContainsKey(id))
                 {
                     _indexById.Add(id, ids.Count);
@@ -55,23 +69,24 @@ namespace Hidano.FacialControl.Domain.Services
             var suppressorIds = new List<string>();
             var suppressedIndices = new List<int[]>();
             var indexBuffer = new List<int>();
-            for (int i = 0; i < expressions.Length; i++)
+            for (int i = 0; i < expressionIds.Length; i++)
             {
-                var expression = expressions[i];
-                var targets = expression.SuppressedExpressionIds.Span;
-                if (targets.Length == 0 || expression.Id == null)
+                string expressionId = expressionIds[i];
+                IReadOnlyList<string> targets = suppressedIds[i];
+                if (targets == null || targets.Count == 0 || expressionId == null)
                 {
                     continue;
                 }
 
                 indexBuffer.Clear();
-                for (int t = 0; t < targets.Length; t++)
+                for (int t = 0; t < targets.Count; t++)
                 {
-                    if (string.Equals(targets[t], expression.Id, StringComparison.Ordinal))
+                    string target = targets[t];
+                    if (target == null || string.Equals(target, expressionId, StringComparison.Ordinal))
                     {
                         continue;
                     }
-                    if (_indexById.TryGetValue(targets[t], out int targetIndex) && !indexBuffer.Contains(targetIndex))
+                    if (_indexById.TryGetValue(target, out int targetIndex) && !indexBuffer.Contains(targetIndex))
                     {
                         indexBuffer.Add(targetIndex);
                     }
@@ -82,12 +97,61 @@ namespace Hidano.FacialControl.Domain.Services
                     continue;
                 }
 
-                suppressorIds.Add(expression.Id);
+                suppressorIds.Add(expressionId);
                 suppressedIndices.Add(indexBuffer.ToArray());
             }
 
             _suppressorIds = suppressorIds.ToArray();
             _suppressedIndices = suppressedIndices.ToArray();
+        }
+
+        private static string[] ExtractIds(FacialProfile profile)
+        {
+            var expressions = profile.Expressions.Span;
+            var ids = new string[expressions.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                ids[i] = expressions[i].Id;
+            }
+            return ids;
+        }
+
+        private static IReadOnlyList<string>[] ExtractTargets(FacialProfile profile)
+        {
+            var expressions = profile.Expressions.Span;
+            var targets = new IReadOnlyList<string>[expressions.Length];
+            for (int i = 0; i < targets.Length; i++)
+            {
+                targets[i] = expressions[i].SuppressedExpressionIds.ToArray();
+            }
+            return targets;
+        }
+
+        private static string[] ExtractIds(DownstreamConfigSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            var expressions = snapshot.Expressions;
+            var ids = new string[expressions.Count];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                ids[i] = expressions[i]?.Id;
+            }
+            return ids;
+        }
+
+        private static IReadOnlyList<string>[] ExtractTargets(DownstreamConfigSnapshot snapshot)
+        {
+            var expressions = snapshot.Expressions;
+            var targets = new IReadOnlyList<string>[expressions.Count];
+            for (int i = 0; i < targets.Length; i++)
+            {
+                targets[i] = expressions[i]?.SuppressedExpressionIds;
+            }
+            return targets;
         }
 
         /// <summary>抑止リストを持つ Expression が 1 つでもあるか（無ければ毎フレームの計算を省ける）。</summary>

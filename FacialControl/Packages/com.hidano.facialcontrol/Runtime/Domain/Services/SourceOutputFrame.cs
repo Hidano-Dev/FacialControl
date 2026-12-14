@@ -279,11 +279,13 @@ namespace Hidano.FacialControl.Domain.Services
 
             var coverage = new Span<float>(_slotCoverage, baseIdx, bs);
             coverage.Clear();
-            bool providesCoverage = isValid
-                && source is IBlendCoverageSource coverageSource
+            // 補間率を出す入力源かどうかは validity と別に記録する。Aggregator はレイヤーに補間率を出す入力源が
+            // 1 本でもあれば（無効でも）補間率つきで合成するため、再生（HID-582）で同じ判定をするのに要る。
+            // 補間率の値は有効なときだけ読む。
+            bool providesCoverage = source is IBlendCoverageSource coverageSource
                 && coverageSource.ProvidesBlendCoverage;
             _slotProvidesCoverage[slot] = providesCoverage;
-            if (providesCoverage)
+            if (providesCoverage && isValid)
             {
                 ((IBlendCoverageSource)source).WriteBlendCoverage(coverage);
             }
@@ -328,7 +330,10 @@ namespace Hidano.FacialControl.Domain.Services
             return new ReadOnlySpan<bool>(_slotMasks, CheckedSlot(layerIdx, slotIdx) * BlendShapeCount, BlendShapeCount);
         }
 
-        /// <summary>スロットが補間率を出したか（有効で、<see cref="IBlendCoverageSource.ProvidesBlendCoverage"/> が true）。</summary>
+        /// <summary>
+        /// スロットの入力源が補間率を出す入力源か（<see cref="IBlendCoverageSource.ProvidesBlendCoverage"/> が true）。
+        /// validity とは独立。補間率の値（<see cref="GetSlotCoverage"/>）は有効なスロットでだけ意味を持つ。
+        /// </summary>
         public bool SlotProvidesCoverage(int layerIdx, int slotIdx) => _slotProvidesCoverage[CheckedSlot(layerIdx, slotIdx)];
 
         /// <summary>スロットの補間率（出さないスロットはゼロ）。</summary>
@@ -609,6 +614,179 @@ namespace Hidano.FacialControl.Domain.Services
 
         /// <summary>状態入力源の容量（<see cref="EnsureStateSourceCapacity"/> で確保した数）。</summary>
         public int StateSourceCapacity => _stateSourceCapacity;
+
+        // ================================================================
+        // 複製と補間（HID-582 の再生）
+        // ================================================================
+
+        /// <summary>
+        /// <paramref name="source"/> の内容（レイアウトとフレームの記録）をこのフレームへ写す。
+        /// レイアウトが同じならヒープ確保をしない（違えば作り直す）。
+        /// </summary>
+        public void CopyFrom(SourceOutputFrame source)
+        {
+            if (source == null)
+            {
+                throw new ArgumentNullException(nameof(source));
+            }
+
+            if (ReferenceEquals(source, this))
+            {
+                return;
+            }
+
+            MatchLayout(source);
+
+            FrameIndex = source.FrameIndex;
+            DeltaTime = source.DeltaTime;
+            Array.Copy(source._slotPresent, _slotPresent, _slotPresent.Length);
+            Array.Copy(source._slotIds, _slotIds, _slotIds.Length);
+            Array.Copy(source._slotTypes, _slotTypes, _slotTypes.Length);
+            Array.Copy(source._slotValid, _slotValid, _slotValid.Length);
+            Array.Copy(source._slotValues, _slotValues, _slotValues.Length);
+            Array.Copy(source._slotMasks, _slotMasks, _slotMasks.Length);
+            Array.Copy(source._slotProvidesCoverage, _slotProvidesCoverage, _slotProvidesCoverage.Length);
+            Array.Copy(source._slotCoverage, _slotCoverage, _slotCoverage.Length);
+            Array.Copy(source._slotHasWeights, _slotHasWeights, _slotHasWeights.Length);
+            Array.Copy(source._slotWeightHandled, _slotWeightHandled, _slotWeightHandled.Length);
+            Array.Copy(source._slotWeights, _slotWeights, _slotWeights.Length);
+            Array.Copy(source._slotSuppressedWeights, _slotSuppressedWeights, _slotSuppressedWeights.Length);
+            Array.Copy(source._slotActiveCounts, _slotActiveCounts, _slotActiveCounts.Length);
+            Array.Copy(source._slotActiveHandles, _slotActiveHandles, _slotActiveHandles.Length);
+            Array.Copy(source._layerWeights, _layerWeights, _layerWeights.Length);
+            Array.Copy(source._layerParticipates, _layerParticipates, _layerParticipates.Length);
+            _system1Count = source._system1Count;
+            Array.Copy(source._system1Handles, _system1Handles, _system1Handles.Length);
+            _stateSourceCount = source._stateSourceCount;
+            Array.Copy(source._stateWeightHandled, _stateWeightHandled, _stateWeightHandled.Length);
+            Array.Copy(source._stateWeights, _stateWeights, _stateWeights.Length);
+            Array.Copy(source._stateActiveCounts, _stateActiveCounts, _stateActiveCounts.Length);
+            Array.Copy(source._stateActiveHandles, _stateActiveHandles, _stateActiveHandles.Length);
+            Array.Copy(source._gazePresent, _gazePresent, _gazePresent.Length);
+            Array.Copy(source._gazeValid, _gazeValid, _gazeValid.Length);
+            Array.Copy(source._gazeX, _gazeX, _gazeX.Length);
+            Array.Copy(source._gazeY, _gazeY, _gazeY.Length);
+        }
+
+        /// <summary>
+        /// <paramref name="from"/> と <paramref name="to"/> の間を <paramref name="t"/>（0..1）で補間したフレームにする。
+        /// 離散の情報（validity・ContributeMask・active な集合・系1・参加など）は <paramref name="to"/> のものを使い、
+        /// 連続の値（BlendShape 値・補間率・適用度・レイヤー weight・目線の xy）だけを、両方に記録があるところで線形補間する。
+        /// 2 つのレイアウトが違えば <paramref name="to"/> をそのまま写す。<paramref name="t"/> が 1 以上なら <paramref name="to"/> と同じ。
+        /// </summary>
+        public void LerpFrom(SourceOutputFrame from, SourceOutputFrame to, float t)
+        {
+            if (from == null) throw new ArgumentNullException(nameof(from));
+            if (to == null) throw new ArgumentNullException(nameof(to));
+
+            CopyFrom(to);
+            if (!(t < 1f) || ReferenceEquals(from, this) || !HasSameLayout(from))
+            {
+                return;
+            }
+
+            if (t < 0f)
+            {
+                t = 0f;
+            }
+
+            int bs = BlendShapeCount;
+            int e = ExpressionCount;
+            int slots = _slotPresent.Length;
+            for (int slot = 0; slot < slots; slot++)
+            {
+                if (!_slotPresent[slot] || !from._slotPresent[slot])
+                {
+                    continue;
+                }
+
+                LerpRange(from._slotValues, _slotValues, slot * bs, bs, t);
+                if (_slotProvidesCoverage[slot] && from._slotProvidesCoverage[slot])
+                {
+                    LerpRange(from._slotCoverage, _slotCoverage, slot * bs, bs, t);
+                }
+
+                if (_slotHasWeights[slot] && from._slotHasWeights[slot])
+                {
+                    LerpRange(from._slotWeights, _slotWeights, slot * e, e, t);
+                    LerpRange(from._slotSuppressedWeights, _slotSuppressedWeights, slot * e, e, t);
+                }
+            }
+
+            LerpRange(from._layerWeights, _layerWeights, 0, _layerWeights.Length, t);
+
+            int stateCount = _stateSourceCount < from._stateSourceCount ? _stateSourceCount : from._stateSourceCount;
+            LerpRange(from._stateWeights, _stateWeights, 0, stateCount * e, t);
+
+            for (int g = 0; g < _gazePresent.Length; g++)
+            {
+                if (_gazePresent[g] && from._gazePresent[g] && _gazeValid[g] && from._gazeValid[g])
+                {
+                    _gazeX[g] = from._gazeX[g] + ((_gazeX[g] - from._gazeX[g]) * t);
+                    _gazeY[g] = from._gazeY[g] + ((_gazeY[g] - from._gazeY[g]) * t);
+                }
+            }
+        }
+
+        // to[i] = from[i] + (to[i] - from[i]) * t（to はこのフレームの配列で、既に to の値が入っている）。
+        private static void LerpRange(float[] from, float[] to, int start, int length, float t)
+        {
+            int end = start + length;
+            for (int i = start; i < end; i++)
+            {
+                to[i] = from[i] + ((to[i] - from[i]) * t);
+            }
+        }
+
+        private bool HasSameLayout(SourceOutputFrame other)
+        {
+            if (other.LayerCount != LayerCount
+                || other.SlotsPerLayer != SlotsPerLayer
+                || other.BlendShapeCount != BlendShapeCount
+                || other._expressionIds.Length != _expressionIds.Length
+                || other._stateSourceCapacity != _stateSourceCapacity
+                || other._gazeChannelIds.Length != _gazeChannelIds.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _expressionIds.Length; i++)
+            {
+                if (!string.Equals(other._expressionIds[i], _expressionIds[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < _gazeChannelIds.Length; i++)
+            {
+                if (other._gazeIsLeftEye[i] != _gazeIsLeftEye[i]
+                    || !string.Equals(other._gazeChannelIds[i], _gazeChannelIds[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // レイアウトを source と同じにする（同じなら何もしない。違うときだけ確保する）。
+        private void MatchLayout(SourceOutputFrame source)
+        {
+            if (HasSameLayout(source))
+            {
+                return;
+            }
+
+            Relayout(source.LayerCount, source.SlotsPerLayer, source.BlendShapeCount, source._expressionIds);
+            if (source._stateSourceCapacity != _stateSourceCapacity)
+            {
+                AllocateStateSources(source._stateSourceCapacity);
+                LayoutVersion++;
+            }
+
+            SetGazeLayout(source._gazeChannelIds, source._gazeIsLeftEye);
+        }
 
         // ================================================================
         // 内部
