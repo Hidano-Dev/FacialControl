@@ -71,6 +71,9 @@ namespace Hidano.FacialControl.Application.UseCases
         private bool _disposed;
         // 入力源ごとの出力の記録先（HID-580）。記録していないときは null。
         private SourceOutputFrame _captureFrame;
+        // 記録した入力源ごとの出力の再生（HID-582）。再生していないときは null。
+        private SourceOutputReplayPipeline _replay;
+        private DownstreamConfigSnapshot _replaySnapshot;
 
         /// <summary>
         /// LayerUseCase を生成する。
@@ -359,6 +362,14 @@ namespace Hidano.FacialControl.Application.UseCases
         {
             int bsCount = _blendShapeNames.Length;
             var output = new float[bsCount];
+            if (_replay != null)
+            {
+                ReadOnlySpan<float> replayed = _replay.Output;
+                int replayLen = Math.Min(bsCount, replayed.Length);
+                replayed.Slice(0, replayLen).CopyTo(output);
+                return output;
+            }
+
             if (bsCount > 0 && _finalOutput != null)
             {
                 int copyLen = Math.Min(bsCount, _finalOutput.Length);
@@ -374,8 +385,71 @@ namespace Hidano.FacialControl.Application.UseCases
         /// 返される Span の内容は次回 <see cref="UpdateWeights"/> / <see cref="SetProfile"/>
         /// / <see cref="Dispose"/> 呼出で無効化されるため、フレームをまたいで保持しないこと。
         /// </summary>
+        /// <remarks>
+        /// 記録の再生中（<see cref="IsReplayingSourceOutput"/>）は、ライブの出力ではなく直近の
+        /// <see cref="ApplyRecordedFrame"/> で計算し直した出力を返す（HID-582）。
+        /// </remarks>
         public ReadOnlySpan<float> BlendedOutputSpan
+        {
+            get
+            {
+                if (_replay != null)
+                {
+                    return _replay.Output;
+                }
+
+                return _finalOutput == null ? ReadOnlySpan<float>.Empty : new ReadOnlySpan<float>(_finalOutput);
+            }
+        }
+
+        /// <summary>ライブの出力（再生中も入力源から計算した値）。再生中にライブの状態を確かめるため。</summary>
+        public ReadOnlySpan<float> LiveBlendedOutputSpan
             => _finalOutput == null ? ReadOnlySpan<float>.Empty : new ReadOnlySpan<float>(_finalOutput);
+
+        /// <summary>記録した入力源ごとの出力を再生しているか（HID-582）。</summary>
+        public bool IsReplayingSourceOutput => _replay != null;
+
+        /// <summary>
+        /// 記録した入力源ごとの出力の再生を始める（HID-582）。以後 <see cref="ApplyRecordedFrame"/> に渡したフレームから
+        /// 下流を <paramref name="snapshot"/>（記録の開始時の設定）で計算し直し、<see cref="BlendedOutputSpan"/> と
+        /// <see cref="TryGetExpressionWeight"/> はその結果を返す。
+        /// </summary>
+        /// <remarks>
+        /// ライブの入力源は差し替えず、<see cref="UpdateWeights"/> もそのまま回る（状態が途切れないので、
+        /// <see cref="StopSourceOutputReplay"/> の後はライブにそのまま戻る）。出力だけが再生の値になる。
+        /// 最初の <see cref="ApplyRecordedFrame"/> までは今のベース値を出す。
+        /// </remarks>
+        /// <param name="snapshot">記録の開始時に固めた下流の設定。</param>
+        public void StartSourceOutputReplay(DownstreamConfigSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            _replaySnapshot = snapshot;
+            _replay = new SourceOutputReplayPipeline(snapshot, _blendShapeNames, _baseValues);
+        }
+
+        /// <summary>
+        /// 記録の 1 フレームから出力を計算し直す（HID-582）。再生していなければ何もしない。ヒープ確保をしない。
+        /// </summary>
+        public void ApplyRecordedFrame(SourceOutputFrame frame)
+        {
+            if (_replay == null || frame == null)
+            {
+                return;
+            }
+
+            _replay.Apply(frame);
+        }
+
+        /// <summary>記録の再生をやめ、ライブの出力に戻す。再生していなければ何もしない。</summary>
+        public void StopSourceOutputReplay()
+        {
+            _replay = null;
+            _replaySnapshot = null;
+        }
 
         public bool IsLiveWeightSuspended => _liveWeightsSuspended;
         public bool LayerNamesAreUnique => _layerNamesAreUnique;
@@ -609,6 +683,12 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <returns>どれかの入力源が <paramref name="expressionId"/> を扱うなら true。</returns>
         public bool TryGetExpressionWeight(string expressionId, out float weight)
         {
+            // 記録の再生中は、記録した適用度から計算し直した値を返す（HID-582。目線バイアスなども再生の値で動く）。
+            if (_replay != null)
+            {
+                return _replay.TryGetExpressionWeight(expressionId, out weight);
+            }
+
             // Overlay の差し替え先（HID-544）は、差し替え元に掛かる抑止も入力源の側で差し引いた値を読む。
             bool found = TryGetSourceExpressionWeight(expressionId, _expressionSuppression, out weight);
             if (found && _expressionSuppression != null)
@@ -795,6 +875,12 @@ namespace Hidano.FacialControl.Application.UseCases
             _blendShapeNames = blendShapeNames ?? throw new ArgumentNullException(nameof(blendShapeNames));
             _layerWeights.Clear();
             BuildAggregatorPipeline();
+
+            // 再生中は、記録の設定のまま出力の並び（今の BlendShape 名）だけを合わせ直す。
+            if (_replaySnapshot != null)
+            {
+                _replay = new SourceOutputReplayPipeline(_replaySnapshot, _blendShapeNames, _baseValues);
+            }
         }
 
         /// <summary>
@@ -924,6 +1010,7 @@ namespace Hidano.FacialControl.Application.UseCases
                 return;
 
             StopSourceOutputCapture();
+            StopSourceOutputReplay();
             ReleaseLayerSlotSources();
             DisposePipeline();
             _suppressionStateSources.Clear();
@@ -1155,6 +1242,9 @@ namespace Hidano.FacialControl.Application.UseCases
             // スロットに入っているのはレイヤー別の子スタック（HID-418）で、全レイヤー分を合わせると親のスタックと同じ集合になる。
             if (_registry != null)
             {
+                // slot 0 は通常は系1（LayerExpressionSource。対象外）。ただし id が同じ "input" の入力源を後付けすると
+                // slot 0 が置き換わるので、slot 0 も型で判定する。REC の再生（HID-582）は記録から型を区別できないため
+                // slot 1 以降で読む（この置き換えのケースだけライブとずれる）。
                 for (int l = 0; l < _registry.LayerCount; l++)
                 {
                     int sourceCount = _registry.GetSourceCountForLayer(l);
@@ -1174,7 +1264,7 @@ namespace Hidano.FacialControl.Application.UseCases
             }
         }
 
-        private void AddActiveExpressions(ExpressionTriggerInputSourceBase trigger, List<Expression> buffer)
+        private void AddActiveExpressions(IActiveExpressionIdSource trigger, List<Expression> buffer)
         {
             var ids = trigger.ActiveExpressionIds;
             if (ids == null)

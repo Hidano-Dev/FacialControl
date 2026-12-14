@@ -168,6 +168,45 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             Assert.That(allocated, Is.EqualTo(0L), "RecFrameCursor.MoveNext steady state must not allocate GC.");
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RecFramePlayer_AdvanceFrame_SteadyState_AllocatesZeroGC(bool interpolate)
+        {
+            // v2 の再生（HID-582）が毎フレーム呼ぶ、記録のフレームの選択（と補間）。
+            var sink = new MemoryRecRecordSink();
+            var useCase = new RecordingUseCase(sink, new ManualRecClock());
+            var buffers = new FrameBuffers(LargeBlendShapeCount);
+            SourceOutputFrame frame = CreateSourceOutputFrame(LargeBlendShapeCount);
+            int frameCount = (WarmupFrames + MeasurementFrames + 2) * 2;
+            useCase.OnCaptureStarted(CreateSnapshot(), frame);
+            for (int i = 0; i < frameCount; i++)
+            {
+                CaptureChangingFrame(frame, buffers, i);
+                useCase.OnFrameCaptured(frame);
+            }
+
+            useCase.StopRecording();
+            Assert.That(RecFrameFormat.TryRead(sink.ToFile(), out RecFrameRecording recording, out string error), Is.True, error);
+
+            var player = new RecFramePlayer(recording, interpolate: interpolate);
+            // 補間を通すため、記録の dt の半分ずつ進める。
+            const float playbackDeltaTime = DeltaTime * 0.5f;
+            for (int i = 0; i < WarmupFrames; i++)
+            {
+                Assert.That(player.AdvanceFrame(playbackDeltaTime), Is.Not.Null);
+            }
+
+            bool allFrames = true;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () => allFrames &= player.AdvanceFrame(playbackDeltaTime) != null,
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
+
+            Assert.That(allFrames, Is.True);
+            Assert.That(player.IsCompleted, Is.False, "fixture: 計測中は記録の途中を再生している");
+            Assert.That(allocated, Is.EqualTo(0L), "RecFramePlayer.AdvanceFrame steady state must not allocate GC.");
+        }
+
         [Test]
         public void PlaybackUseCase_SteadyState_AfterWarmup_AllocatesZeroGC()
         {

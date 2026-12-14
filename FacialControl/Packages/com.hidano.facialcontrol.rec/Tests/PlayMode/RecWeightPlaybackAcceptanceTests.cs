@@ -68,10 +68,8 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             DeleteGeneratedRecordingAssets();
         }
 
-        [Ignore("HID-582 で v2 再生に作り替える")]
-
         [UnityTest]
-        public IEnumerator RecordAndPlay_LayerWeights_ReproducesFromFrameZeroBlocksLiveWritesAndKeepsWeightsAfterStop()
+        public IEnumerator RecordAndPlay_LayerWeights_ReproducesFromFrameZeroBlocksLiveWritesAndResumesLiveAfterStop()
         {
             Setup(out FacialController controller, out RecCharacterBinding binding, out SkinnedMeshRenderer renderer);
 
@@ -119,17 +117,16 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             yield return null;
             AssertOutput(renderer, end, "playback must reach the recorded final weights");
 
-            // 停止後は停止時点の weight を維持し、以後のライブ書込が反映される。
+            // v2（HID-582）はライブの入力と weight を止めずに回し、出力だけを再生の値にする。停止するとライブの出力に戻り、
+            // 再生中のライブ書込（ここでは emotion / eyes とも 0）もそのまま効いている。
             binding.StopPlayback();
             yield return null;
-            AssertOutput(renderer, end, "stopping playback must keep the weights at the stop point");
+            AssertOutput(renderer, new[] { 0f, 0f }, "stopping playback must resume the live output including writes made during playback");
 
-            controller.SetLayerWeight("emotion", 0f);
+            controller.SetLayerWeight("emotion", 1f);
             yield return null;
-            Assert.That(renderer.GetBlendShapeWeight(0), Is.LessThan(end[0] - 1f), "live writes must apply again after playback stops");
+            Assert.That(renderer.GetBlendShapeWeight(0), Is.EqualTo(100f).Within(Tolerance), "live writes must apply again after playback stops");
         }
-
-        [Ignore("HID-582 で v2 再生に作り替える")]
 
         [UnityTest]
         public IEnumerator StartPlaybackWithOffset_AfterWeightChange_EstablishesFoldedWeightsAtFrameZero()
