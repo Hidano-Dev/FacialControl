@@ -464,15 +464,24 @@ namespace Hidano.FacialControl.Timeline.Editor
 
                 GazeAccumulator left = pair.Value.Left;
                 GazeAccumulator right = pair.Value.Right;
-                if (left == null || right == null || left.HasSameOutput(right))
+                if (left != null && right != null && left.HasSameOutput(right))
                 {
-                    // 片目だけ、または左右が全フレーム同じなら左右共通の 1 本（ライブの入力源も左右共通のことが多い）。
-                    AddGazeTrack(left ?? right, slug, channelId, GazeSide.Shared, remap, result.GazeTracks);
+                    // 左右とも記録があり全フレーム同じなら左右共通の 1 本（ライブの入力源も左右共通のことが多い）。
+                    AddGazeTrack(left, slug, channelId, GazeSide.Shared, remap, result.GazeTracks);
                     continue;
                 }
 
-                AddGazeTrack(left, slug, channelId, GazeSide.Left, remap, result.GazeTracks);
-                AddGazeTrack(right, slug, channelId, GazeSide.Right, remap, result.GazeTracks);
+                // 片目だけの記録は、その目のトラックにする（共通のトラックは Edit プレビュー・AnimationClip 出力で両目を動かすが、
+                // REC 再生では記録の無い目は入力なし = rest 回転のまま）。
+                if (left != null)
+                {
+                    AddGazeTrack(left, slug, channelId, GazeSide.Left, remap, result.GazeTracks);
+                }
+
+                if (right != null)
+                {
+                    AddGazeTrack(right, slug, channelId, GazeSide.Right, remap, result.GazeTracks);
+                }
             }
         }
 
@@ -596,6 +605,17 @@ namespace Hidano.FacialControl.Timeline.Editor
                 if (!_capturedThisFrame)
                 {
                     Validity.Add(time, 0f);
+
+                    // 補間では、不在のフレームまで直前の値と補間率を保つ（REC 再生は片方にスロットが無ければ補間しないので、
+                    // 不在になる前の区間は直前の値のまま。後で同じ id が再登録されても、その値へ向かって補間しない）。
+                    if (_interpolate)
+                    {
+                        for (int k = 0; k < Values.Length; k++)
+                        {
+                            Values[k].Hold(time);
+                            Coverages[k].Hold(time);
+                        }
+                    }
                 }
 
                 _capturedThisFrame = false;

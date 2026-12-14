@@ -74,6 +74,18 @@ namespace Hidano.FacialControl.Timeline.Editor
             _lastValue = value;
         }
 
+        /// <summary>
+        /// 時刻 <paramref name="time"/> まで直前の値を保つ（まだ値が無ければ何もしない）。補間で、記録の無いフレームをまたいで
+        /// 後の値へ補間させないために使う。
+        /// </summary>
+        public void Hold(float time)
+        {
+            if (_hasSample)
+            {
+                Add(time, _lastValue);
+            }
+        }
+
         /// <summary>キー列が同じか（時刻と値のビット）。トラックをまとめられるかの判定に使う。</summary>
         public bool HasSameKeys(RecCurveAccumulator other)
         {

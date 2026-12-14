@@ -7,6 +7,7 @@ using Hidano.FacialControl.Rec.Domain.Services;
 using Hidano.FacialControl.Testing;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Adapters.Session;
+using Hidano.FacialControl.Timeline.Clips;
 using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Editor;
 using Hidano.FacialControl.Timeline.Tests.Shared;
@@ -253,6 +254,137 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
 
             Assert.That(sawRemoval, Is.True, "前提: 録画の途中で左目のエントリが消えている");
             Assert.That(compared, Is.GreaterThan(0));
+        }
+
+        /// <summary>
+        /// 片目（左）だけを記録した目線は、左目用のトラックとして書き出す。Edit プレビュー・AnimationClip 出力の割り当て
+        /// （<c>.left</c> / <c>.right</c> はその目、suffix なしは両目）で各目に入る値が、同じ時刻の REC 再生と一致する
+        /// （右目は REC 再生でも入力なし）。
+        /// </summary>
+        [Test]
+        public void Export_OneEyeGazeOnly_PreviewEyeSourcesMatchRecPlaybackAtSameTimes()
+        {
+            var recording = new RecFixtureWriter.Recording
+            {
+                IncludeGaze = false,
+                CustomizeFrame = (frame, time) =>
+                {
+                    if (frame.GazeCount != 1)
+                    {
+                        frame.SetGazeLayout(new[] { RecFixtureWriter.GazeChannelId }, new[] { true });
+                    }
+
+                    frame.CaptureGaze(0, true, 0.2f + (float)time * 0.1f, -0.3f);
+                },
+            };
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            TimelineAsset timeline = ExportCharacterTrack(recorded).timelineAsset;
+
+            Assert.That(FindGazeTrack(timeline, RecFixtureWriter.GazeSourceId), Is.Null, "片目だけの目線を両目共通のトラックにしない");
+            Assert.That(FindGazeTrack(timeline, RecFixtureWriter.GazeSourceId + ".left"), Is.Not.Null);
+
+            foreach (double t in new[] { 0d, 0.3d, 0.5d + 1e-4d, 1.0d, 1.5d, 1.98d })
+            {
+                SourceOutputFrame expected = new RecFramePlayer(recorded, t).AdvanceFrame(0f);
+                foreach (bool left in new[] { true, false })
+                {
+                    (float X, float Y) rec = EffectiveGaze(expected, left);
+                    (float X, float Y) preview = EvaluatePreviewEye(timeline, left, t);
+                    Assert.That(preview.X, Is.EqualTo(rec.X).Within(1e-4f), $"t={t} {(left ? "左" : "右")}目 x");
+                    Assert.That(preview.Y, Is.EqualTo(rec.Y).Within(1e-4f), $"t={t} {(left ? "左" : "右")}目 y");
+                }
+            }
+        }
+
+        /// <summary>
+        /// 補間モードで、入力源がいったん不在になり同じ id で再登録されても、不在になる前の区間の値は REC 再生と同じく
+        /// 不在の後の値へ補間されない（REC 再生は片方にスロットが無ければ補間しない）。
+        /// </summary>
+        [Test]
+        public void Export_InterpolateSourceAbsentThenReRegistered_MatchesRecPlaybackAtSameTimes()
+        {
+            var recording = new RecFixtureWriter.Recording
+            {
+                IncludeAnalogSlot = false,
+                IncludeGaze = false,
+                CustomizeFrame = (frame, time) =>
+                {
+                    bool present = time < 0.5d || time >= 1.0d;
+                    if (!present)
+                    {
+                        return;
+                    }
+
+                    int bs = frame.BlendShapeCount;
+                    var values = new float[bs];
+                    var mask = new bool[bs];
+                    values[RecFixtureWriter.SquintIndex] = time < 0.5d ? 0.2f : 0.8f;
+                    mask[RecFixtureWriter.SquintIndex] = true;
+                    frame.RestoreSlot(
+                        RecFixtureWriter.EmotionLayerIndex, 0, RecFixtureWriter.AnalogSlotId, InputSourceType.ValueProvider, true, values, mask, false, default);
+                },
+            };
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
+            RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
+            _created.Add(profile);
+            TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(
+                recorded, profile, null, new RecTimelineExportOptions { InterpolateBetweenFrames = true });
+            _created.Add(timeline);
+            var builder = new TimelineRecordedFrameBuilder(FacialCharacterTrackBinding.CollectCharacterTracks(timeline)[0]);
+
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+            int compared = 0;
+            for (double t = 0d; t < 1.99d; t += 0.0037d)
+            {
+                SourceOutputFrame expected = new RecFramePlayer(recorded, t, interpolate: true).AdvanceFrame(0f);
+                SourceOutputFrame actual = builder.Build(t, 0f);
+                bool expectedValid = expected.IsSlotPresent(layer, 0) && expected.IsSlotValid(layer, 0);
+                Assert.That(actual.IsSlotValid(layer, 0), Is.EqualTo(expectedValid), $"t={t:F4} の有効");
+                if (expectedValid)
+                {
+                    Assert.That(actual.GetSlotValues(layer, 0)[RecFixtureWriter.SquintIndex],
+                        Is.EqualTo(expected.GetSlotValues(layer, 0)[RecFixtureWriter.SquintIndex]).Within(1e-4f), $"t={t:F4} の値");
+                    compared++;
+                }
+            }
+
+            Assert.That(compared, Is.GreaterThan(100));
+        }
+
+        /// <summary>Edit プレビュー・AnimationClip 出力の割り当てで、その目に入る目線の値（駆動するトラックが無ければ入力なし = 0）。</summary>
+        private static (float X, float Y) EvaluatePreviewEye(TimelineAsset timeline, bool isLeftEye, double time)
+        {
+            FacialValueTrack track = FindGazeTrack(timeline, RecFixtureWriter.GazeSourceId + (isLeftEye ? ".left" : ".right"))
+                ?? FindGazeTrack(timeline, RecFixtureWriter.GazeSourceId);
+            if (track == null)
+            {
+                return (0f, 0f);
+            }
+
+            foreach (TimelineClip clip in track.GetClips())
+            {
+                if (time >= clip.start && time <= clip.end && clip.asset is FacialValueClip value)
+                {
+                    float local = (float)(time - clip.start);
+                    return (value.Axes[0].Evaluate(local), value.Axes[1].Evaluate(local));
+                }
+            }
+
+            return (0f, 0f);
+        }
+
+        private static FacialValueTrack FindGazeTrack(TimelineAsset timeline, string channelSubId)
+        {
+            foreach (TrackAsset track in timeline.GetOutputTracks())
+            {
+                if (track is FacialValueTrack value && value.ChannelSubId == channelSubId)
+                {
+                    return value;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>目線の入力として効く xy（エントリが無い・無効なら入力なし = 0）。</summary>
