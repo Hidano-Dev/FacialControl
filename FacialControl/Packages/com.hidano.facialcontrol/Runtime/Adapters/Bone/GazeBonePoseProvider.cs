@@ -86,14 +86,15 @@ namespace Hidano.FacialControl.Adapters.Bone
                 if (cfg == null) continue;
                 var leftSource = bindings[i].LeftSource ?? bindings[i].Source;
                 var rightSource = bindings[i].RightSource ?? bindings[i].Source;
+                bool drivesBoth = bindings[i].DrivesBothEyes;
                 bool biasOnly = leftSource == null && rightSource == null;
-                if (biasOnly && (expressionWeights == null || !GazeExpressionBias.HasEntries(cfg))) continue;
+                if (biasOnly && !drivesBoth && (expressionWeights == null || !GazeExpressionBias.HasEntries(cfg))) continue;
 
-                if (leftSource != null || biasOnly)
+                if (leftSource != null || biasOnly || drivesBoth)
                 {
                     TryAddEye(list, cfg, leftSource, eyeResolver.Resolve(cfg.leftEyeBonePath, isLeftEye: true), isLeftEye: true);
                 }
-                if (rightSource != null || biasOnly)
+                if (rightSource != null || biasOnly || drivesBoth)
                 {
                     TryAddEye(list, cfg, rightSource, eyeResolver.Resolve(cfg.rightEyeBonePath, isLeftEye: false), isLeftEye: false);
                 }

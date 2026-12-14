@@ -398,7 +398,35 @@ namespace Hidano.FacialControl.Adapters.Playable
             _sourceOutputReplaySource = source;
             _sourceOutputReplaySnapshot = snapshot;
             _sourceOutputReplayFrame = null;
+
+            // 記録した目線の channel を、今の目線の入力源の有無にかかわらず駆動できるよう provider を作り直す。
+            if (snapshot.GazeChannels.Count > 0)
+            {
+                SetupGazeBoneProvider();
+            }
+
             return true;
+        }
+
+        // 記録の再生中に、記録の開始時の設定に含まれる目線の channel か。
+        private bool IsReplayedGazeChannel(string channelId)
+        {
+            DownstreamConfigSnapshot snapshot = _sourceOutputReplaySnapshot;
+            if (snapshot == null || channelId == null)
+            {
+                return false;
+            }
+
+            var channels = snapshot.GazeChannels;
+            for (int i = 0; i < channels.Count; i++)
+            {
+                if (string.Equals(channels[i].ChannelId, channelId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>記録の再生を止めてライブの出力に戻す。再生していなければ何もしない。</summary>
@@ -410,11 +438,21 @@ namespace Hidano.FacialControl.Adapters.Playable
                 return;
             }
 
+            DownstreamConfigSnapshot snapshot = _sourceOutputReplaySnapshot;
             _sourceOutputReplaySource = null;
             _sourceOutputReplaySnapshot = null;
             _sourceOutputReplayFrame = null;
             _layerUseCase?.StopSourceOutputReplay();
-            _gazeBoneProvider?.SetReplay(null, null);
+            if (snapshot != null && snapshot.GazeChannels.Count > 0 && _isInitialized)
+            {
+                // 再生のためだけに駆動していた目を外し、ライブの目線の provider に戻す。
+                SetupGazeBoneProvider();
+            }
+            else
+            {
+                _gazeBoneProvider?.SetReplay(null, null);
+            }
+
             source.OnReplayStopped();
         }
 
@@ -427,6 +465,14 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
 
             SourceOutputFrame frame = source.AdvanceFrame(deltaTime);
+
+            // AdvanceFrame の中（完了通知のハンドラー等）で再生が止められた・別の再生に替えられたら、
+            // 戻ってきたフレームは適用しない（止めた後の目線を記録のフレームに固定しないため）。
+            if (!ReferenceEquals(_sourceOutputReplaySource, source))
+            {
+                return;
+            }
+
             if (frame != null)
             {
                 _layerUseCase.ApplyRecordedFrame(frame);
@@ -962,21 +1008,24 @@ namespace Hidano.FacialControl.Adapters.Playable
                     continue;
                 }
 
+                // 記録の再生中（HID-582）は、記録した channel を今の入力源の有無にかかわらず両目とも駆動する
+                // （キャプチャ機器をつながずに保存済みテイクを再生しても、記録の目線で目を回す）。
+                bool replayTarget = IsReplayedGazeChannel(channel.id);
                 if (!GazeChannelResolver.TryResolve(
                         channel,
                         _inputSourceRegistry,
                         out ResolvedGazeInputSources resolved))
                 {
                     // 目線の入力源が無くても、目線バイアス (HID-532) を持つ channel は y = 0 からバイアス分だけ下げる。
-                    if (GazeExpressionBias.HasEntries(channel))
+                    if (replayTarget || GazeExpressionBias.HasEntries(channel))
                     {
-                        gazeBoneBindings.Add(new GazeBoneBinding(channel, null, null));
+                        gazeBoneBindings.Add(new GazeBoneBinding(channel, null, null, replayTarget));
                     }
 
                     continue;
                 }
 
-                gazeBoneBindings.Add(new GazeBoneBinding(channel, resolved.LeftSource, resolved.RightSource));
+                gazeBoneBindings.Add(new GazeBoneBinding(channel, resolved.LeftSource, resolved.RightSource, replayTarget));
             }
 
             if (gazeBoneBindings.Count == 0)
