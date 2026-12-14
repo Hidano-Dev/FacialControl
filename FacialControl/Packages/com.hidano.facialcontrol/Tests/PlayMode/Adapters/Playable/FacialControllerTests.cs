@@ -254,39 +254,16 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, TimelineSinkId), Is.False);
         }
 
-        [Test]
-        public void TryBindLayerInputSource_TriggerSource_ObservedUntilUnbind()
-        {
-            var profile = CreateProfile();
-            var controller = CreateInitializedController(profile, out _);
-            var trigger = new FakeTriggerSource(TimelineSinkId, profile);
-            var observer = new RecordingInputObserver();
-            controller.InputObservationBus.Subscribe(observer);
-
-            Assert.That(controller.TryBindLayerInputSource(EmotionLayer, TimelineSinkId, trigger), Is.True);
-            trigger.TriggerOn("smile");
-
-            Assert.That(observer.TriggerOns, Is.EqualTo(new[] { (TimelineSinkId, "smile") }),
-                "後付け接続した系2 入力源のトリガーが観測バスへ届くこと");
-
-            Assert.That(controller.UnbindLayerInputSource(EmotionLayer, TimelineSinkId), Is.True);
-            trigger.TriggerOff("smile");
-
-            Assert.That(observer.TriggerOffs, Is.Empty, "解放後は観測されないこと");
-        }
-
         // ================================================================
         // 状態入力源（系2）の登録 / 解除
         // ================================================================
 
         [Test]
-        public void TryRegisterLayerStateSource_Registered_ObservedButNotBoundToLayer()
+        public void TryRegisterLayerStateSource_Registered_NotBoundToLayerAndUnregistersOnce()
         {
             var profile = CreateProfile();
             var controller = CreateInitializedController(profile, out _);
             var stateSource = new FakeTriggerSource(TimelineStateId, profile);
-            var observer = new RecordingInputObserver();
-            controller.InputObservationBus.Subscribe(observer);
 
             bool registered = controller.TryRegisterLayerStateSource(EmotionLayer, TimelineStateId, stateSource);
 
@@ -294,15 +271,9 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             Assert.That(controller.IsLayerInputSourceBound(EmotionLayer, TimelineStateId), Is.False,
                 "状態入力源はレイヤー入力源（Aggregator）には接続されないこと");
 
-            stateSource.TriggerOn("smile");
-            Assert.That(observer.TriggerOns, Is.EqualTo(new[] { (TimelineStateId, "smile") }),
-                "登録した状態入力源のトリガーが観測バスへ届くこと");
-
             bool unregistered = controller.UnregisterLayerStateSource(EmotionLayer, TimelineStateId);
-            stateSource.TriggerOff("smile");
 
             Assert.That(unregistered, Is.True);
-            Assert.That(observer.TriggerOffs, Is.Empty, "解除後は観測されないこと");
             Assert.That(controller.UnregisterLayerStateSource(EmotionLayer, TimelineStateId), Is.False,
                 "二重解除は false");
         }
@@ -431,20 +402,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
                     profile: profile)
             {
             }
-        }
-
-        private sealed class RecordingInputObserver : IFacialInputObserver
-        {
-            public List<(string sourceId, string expressionId)> TriggerOns { get; } = new List<(string, string)>();
-            public List<(string sourceId, string expressionId)> TriggerOffs { get; } = new List<(string, string)>();
-
-            public void OnTriggerOn(string sourceId, string expressionId) => TriggerOns.Add((sourceId, expressionId));
-            public void OnTriggerOff(string sourceId, string expressionId) => TriggerOffs.Add((sourceId, expressionId));
-            public void OnAnalogSample(string sourceId, ReadOnlySpan<float> axes) { }
-            public void OnValueProviderSample(string sourceId, in ValueProviderSample sample) { }
-            public void OnExpressionActivated(string sourceId, string expressionId) { }
-            public void OnExpressionDeactivated(string sourceId, string expressionId) { }
-            public void OnLayerWeightSample(string layerName, float weight) { }
         }
     }
 }

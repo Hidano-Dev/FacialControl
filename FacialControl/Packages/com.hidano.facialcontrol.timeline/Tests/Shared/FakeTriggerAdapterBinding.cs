@@ -11,7 +11,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
     /// trigger 入力源を <c>{slug}:trigger</c> に登録する Fake binding（slug 既定 <c>kbd</c>）。
     /// </summary>
     /// <remarks>
-    /// REC 再生の trigger 注入（<c>RecTriggerInjector</c>）は、記録の source id と同じ id の trigger 入力源を registry から引いて直接駆動する。
+    /// 等価性テストの旧ハーネスは、記録の source id と同じ id の trigger 入力源を registry から引いて直接駆動する。
     /// InputSystem と同じく最大スタック深度 <see cref="ExpressionTriggerInputSourceBase.DefaultMaxStackDepth"/>・LastWins で作る。テストアセンブリの型だが <c>[SerializeReference]</c> で
     /// Profile SO の AdapterBindings に保存できるよう <see cref="SerializableAttribute"/> を付ける。
     /// </remarks>

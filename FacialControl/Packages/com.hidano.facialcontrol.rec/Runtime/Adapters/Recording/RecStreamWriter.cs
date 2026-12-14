@@ -105,7 +105,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 int segmentBytes = (int)Math.Min(int.MaxValue / 2, Math.Max(MinSegmentByteCapacity, (long)Math.Max(0, maxRecordBytes) * RecordsPerSegmentHint));
                 if (_queue == null || _segmentByteCapacity < segmentBytes)
                 {
-                    _queue = new RecEventChunkQueue(SegmentEntryCapacity, InitialSegments, 1, segmentBytes);
+                    _queue = new RecEventChunkQueue(SegmentEntryCapacity, InitialSegments, segmentBytes);
                     _segmentByteCapacity = segmentBytes;
                 }
 

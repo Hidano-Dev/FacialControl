@@ -9,7 +9,6 @@ using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
-using Hidano.FacialControl.Rec.Adapters.Playback;
 using Hidano.FacialControl.Rec.Adapters.Recording;
 using Hidano.FacialControl.Rec.Application.UseCases;
 using Hidano.FacialControl.Rec.Domain.Interfaces;
@@ -423,7 +422,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         public bool StartPlayback(double startOffsetSeconds)
         {
             // 録画停止などの副作用より前に弾く。
-            if (!RecPlaybackScheduler.IsValidStartOffset(startOffsetSeconds))
+            if (double.IsNaN(startOffsetSeconds) || double.IsInfinity(startOffsetSeconds) || startOffsetSeconds < 0d)
             {
                 UnityEngine.Debug.LogWarning($"REC playback start was ignored because startOffsetSeconds ({startOffsetSeconds}) must be a finite, non-negative number.");
                 return false;

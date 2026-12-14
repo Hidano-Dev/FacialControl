@@ -72,38 +72,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
-        public void RecLoadResult_DeduplicatesMissingExpressionIds()
-        {
-            var timeline = new RecTimeline(RecBaselineState.Empty, Array.Empty<RecEvent>(), Array.Empty<string>(), new[] { "smile" }, 0d);
-            var result = new RecLoadResult(timeline, new[] { "smile", "blink", "smile" });
-            Assert.That(result.HasMissingExpressionIds, Is.True);
-            Assert.That(result.MissingExpressionIds.ToArray(), Is.EqualTo(new[] { "smile", "blink" }));
-        }
-
-        [Test]
-        public void RecValidation_FindMissingExpressionIds_ReturnsDistinctMissingIdsFromTimelineAndBaseline()
-        {
-            var profile = new FacialProfile("1.0.0", layers: new[] { new LayerDefinition("emotion", 0, ExclusionMode.Blend) }, expressions: new[] { new Expression("smile", "Smile", "emotion"), new Expression("blink", "Blink", "emotion") });
-            var baseline = new RecBaselineState(new[] { new RecBaselineState.TriggerEntry("input:trigger", new[] { "smile", "missing-baseline", "missing-timeline" }) }, null, null, new[] { "missing-expression-baseline" });
-            var timeline = new RecTimeline(baseline, new[] { RecEvent.CreateTriggerOn(0.1d, 0, 0), RecEvent.CreateTriggerOff(0.2d, 0, 2), RecEvent.CreateTriggerOn(0.3d, 0, 2) }, new[] { "input:trigger" }, new[] { "smile", "blink", "missing-timeline" }, 0.3d);
-            Assert.That(RecValidation.FindMissingExpressionIds(timeline, profile), Is.EqualTo(new[] { "missing-timeline", "missing-baseline", "missing-expression-baseline" }));
-        }
-
-        [Test]
-        public void RecValidation_FindMissingExpressionIds_WithMatchingProfile_ReturnsEmpty()
-        {
-            var profile = new FacialProfile("1.0.0", layers: new[] { new LayerDefinition("emotion", 0, ExclusionMode.Blend) }, expressions: new[] { new Expression("smile", "Smile", "emotion") });
-            var timeline = new RecTimeline(RecBaselineState.Empty, new[] { RecEvent.CreateTriggerOn(0.1d, 0, 0) }, new[] { "input:trigger" }, new[] { "smile" }, 0.1d);
-            Assert.That(RecValidation.FindMissingExpressionIds(timeline, profile), Is.Empty);
-        }
-
-        [Test]
-        public void RecValidation_FindMissingExpressionIds_WithNullTimeline_DoesNotThrow()
-        {
-            Assert.That(RecValidation.FindMissingExpressionIds(null, new FacialProfile("1.0.0")), Is.Empty);
-        }
-
-        [Test]
         public void Interfaces_ExposeExpectedContracts()
         {
             Assert.That(typeof(IRecClock).GetProperty(nameof(IRecClock.ElapsedSeconds)), Is.Not.Null);
@@ -111,13 +79,6 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(typeof(IRecRecordSink).GetMethod(nameof(IRecRecordSink.Open)), Is.Not.Null);
             Assert.That(typeof(IRecRecordSink).GetMethod(nameof(IRecRecordSink.AppendRecords)), Is.Not.Null);
             Assert.That(typeof(IRecRecordSink).GetMethod(nameof(IRecRecordSink.Complete)), Is.Not.Null);
-            Assert.That(typeof(IInjectionPort).GetMethod(nameof(IInjectionPort.CanBeginInjection)), Is.Not.Null);
-            Assert.That(typeof(IInjectionPort).GetMethod(nameof(IInjectionPort.TryBeginInjection)), Is.Not.Null);
-            Assert.That(typeof(ITriggerInjectionPort).GetMethod(nameof(ITriggerInjectionPort.InjectTriggerOn)), Is.Not.Null);
-            Assert.That(typeof(ITriggerInjectionPort).GetMethod(nameof(ITriggerInjectionPort.InjectTriggerOff)), Is.Not.Null);
-            Assert.That(typeof(IInjectionPort).GetMethod(nameof(IInjectionPort.EndInjection)), Is.Not.Null);
-            Assert.That(typeof(IInjectionPort).GetMethod(nameof(IInjectionPort.TryBeginInjection)), Is.Not.Null);
-            Assert.That(typeof(IAnalogInjectionPort).GetMethod(nameof(IAnalogInjectionPort.InjectAnalogSample)), Is.Not.Null);
         }
 
         [Test]

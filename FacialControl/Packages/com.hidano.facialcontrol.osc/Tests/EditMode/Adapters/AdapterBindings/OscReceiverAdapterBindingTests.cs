@@ -637,46 +637,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.AdapterBindings
             }
         }
 
-        [Test]
-        public void OnStart_FakeRegistry_RegisteredTypesAreOnlyCatalogObservedTypes()
-        {
-            var registry = new FakeInputSourceRegistry();
-            var binding = new OscReceiverAdapterBinding
-            {
-                Slug = "osc",
-                Port = AllocatePort(),
-            };
-            var host = new GameObject("OscFakeRegistryTests");
-
-            try
-            {
-                binding.OnStart(CreateContext(registry, host, blendShapeNames: new[] { "smile" }));
-                // gaze の入力源は対応表を適用したときに登録されるので、その経路も通す。
-                OscIndexedFrameMessages.ApplyLayout(
-                    binding,
-                    new SenderIdentity(Guid.NewGuid(), 1000L),
-                    new[] { "smile" },
-                    new[] { new OscFrameLayoutGazeChannel("eye") });
-
-                Assert.That(registry.RegisteredIds, Does.Contain("osc:eye"));
-                var allowedTypes = new[] { typeof(OscInputSource), typeof(GazeVector2InputSource) };
-                Assert.That(registry.RegisterCallCount, Is.GreaterThan(0));
-                Assert.That(registry.ReplaceCallCount, Is.EqualTo(0));
-                Assert.That(registry.RegisteredSources, Is.Not.Empty);
-                foreach (IInputSource source in registry.RegisteredSources)
-                {
-                    CollectionAssert.Contains(allowedTypes, source.GetType(),
-                        $"登録型 {source.GetType().FullName} は観測対象型ではありません。");
-                    Assert.That(source, Is.Not.TypeOf<OscFloatAnalogSource>());
-                }
-            }
-            finally
-            {
-                binding.Dispose();
-                UnityEngine.Object.DestroyImmediate(host);
-            }
-        }
-
         private static AdapterBuildContext CreateContext(
             IInputSourceRegistry registry,
             GameObject host,

@@ -42,8 +42,6 @@ namespace Hidano.FacialControl.Application.UseCases
         private float[] _layerInterWeights;
         private LayerBlender.LayerInput[] _layerInputScratch;
         private LayerBlender.LayerInput[] _filteredLayerInputs;
-        private ILayerWeightObserver _weightObserver;
-        private float[] _lastNotifiedLayerWeights;
         private bool _liveWeightsSuspended;
         private bool _layerNamesAreUnique;
         // プロファイルで inputSources を宣言したレイヤーは、そのレイヤー自体を
@@ -273,8 +271,6 @@ namespace Hidano.FacialControl.Application.UseCases
                 EndCaptureFrame(captureFrame);
             }
 
-            NotifyWeightChanges();
-
             int activeCount = 0;
             for (int l = 0; l < layerSpan.Length; l++)
             {
@@ -474,7 +470,6 @@ namespace Hidano.FacialControl.Application.UseCases
             for (int l = 0; l < _layerInterWeights.Length; l++)
             {
                 _layerInterWeights[l] = 1f;
-                _lastNotifiedLayerWeights[l] = 1f;
             }
         }
 
@@ -484,7 +479,6 @@ namespace Hidano.FacialControl.Application.UseCases
             if (layerIdx < 0) return false;
             float clamped = Clamp01(weight);
             _layerInterWeights[layerIdx] = clamped;
-            _lastNotifiedLayerWeights[layerIdx] = clamped;
             return true;
         }
 
@@ -512,19 +506,6 @@ namespace Hidano.FacialControl.Application.UseCases
             for (int l = 0; l < layers.Length; l++)
                 if (layers[l].Name == layerName) return l;
             return -1;
-        }
-
-        /// <summary>
-        /// 消費点で確定したレイヤー weight の観測者を設定する。
-        /// 接続時は現在の実効値を前回通知値へ同期し、接続そのものでは通知しない。
-        /// </summary>
-        public void SetWeightObserver(ILayerWeightObserver observer)
-        {
-            _weightObserver = observer;
-            if (observer != null)
-            {
-                SyncLastNotifiedWeights();
-            }
         }
 
         /// <summary>
@@ -1173,59 +1154,6 @@ namespace Hidano.FacialControl.Application.UseCases
                 _aggregator.SetSourceOutputCapture(_captureFrame, _expressionSuppression);
             }
             ReleaseLayerSlotSources(previousSlotSources);
-
-            _lastNotifiedLayerWeights = layerCount == 0 ? Array.Empty<float>() : new float[layerCount];
-            InitializeUnobservedWeights(_lastNotifiedLayerWeights);
-            if (_weightObserver != null)
-            {
-                SyncLastNotifiedWeights();
-            }
-        }
-
-        private void NotifyWeightChanges()
-        {
-            if (_weightObserver == null)
-            {
-                return;
-            }
-
-            var layerSpan = _profile.Layers.Span;
-            for (int l = 0; l < layerSpan.Length; l++)
-            {
-                float layerWeight = _layerInterWeights[l];
-                if (WeightsDiffer(layerWeight, _lastNotifiedLayerWeights[l]))
-                {
-                    _lastNotifiedLayerWeights[l] = layerWeight;
-                    _weightObserver.OnLayerWeightSample(layerSpan[l].Name, layerWeight);
-                }
-            }
-        }
-
-        private void SyncLastNotifiedWeights()
-        {
-            if (_registry == null)
-            {
-                return;
-            }
-
-            var layerSpan = _profile.Layers.Span;
-            for (int l = 0; l < layerSpan.Length; l++)
-            {
-                _lastNotifiedLayerWeights[l] = _layerInterWeights[l];
-            }
-        }
-
-        private static void InitializeUnobservedWeights(float[] weights)
-        {
-            for (int i = 0; i < weights.Length; i++)
-            {
-                weights[i] = float.NaN;
-            }
-        }
-
-        private static bool WeightsDiffer(float current, float previous)
-        {
-            return BitConverter.SingleToInt32Bits(current) != BitConverter.SingleToInt32Bits(previous);
         }
 
         /// <summary>
