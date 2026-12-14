@@ -1,0 +1,266 @@
+using System;
+using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
+using Hidano.FacialControl.Rec.Domain.Models;
+using Hidano.FacialControl.Rec.Domain.Services;
+using Hidano.FacialControl.Testing;
+using NUnit.Framework;
+
+namespace Hidano.FacialControl.Rec.Tests.EditMode
+{
+    /// <summary>
+    /// <c>.fcrec</c> v2（HID-581）の書き出しと読み出しが対になっていることを確かめる。
+    /// </summary>
+    [TestFixture]
+    [SmallTest]
+    public class RecFrameFormatTests : SizedTestFixture
+    {
+        [Test]
+        public void TryRead_RandomFrames_RestoresEveryFrameBitForBit()
+        {
+            byte[] bytes = Record(40, i => 1f / 60f + (i % 3) * 0.001f, i => 1000 + i, out List<string> expected);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            Assert.That(recording.FrameCount, Is.EqualTo(40));
+            Assert.That(recording.HasFooter, Is.True);
+            Assert.That(recording.RecoveredFromTruncatedTail, Is.False);
+            AssertCursorMatches(recording, expected);
+        }
+
+        [Test]
+        public void Encode_UnchangedFrames_WritesNoRecordAndRestoresSameContent()
+        {
+            var counts = new List<int>();
+            byte[] bytes = Record(10, _ => 1f / 30f, _ => 7, out List<string> expected, recordCounts: counts);
+
+            // 同じ seed なら内容は同じ。dt も同じなので、2 フレーム目以降は何も書かない。
+            Assert.That(counts[0], Is.EqualTo(2));
+            for (int i = 1; i < counts.Count; i++)
+            {
+                Assert.That(counts[i], Is.EqualTo(0), $"frame {i}");
+            }
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            Assert.That(recording.FrameCount, Is.EqualTo(10));
+            Assert.That(recording.DurationSeconds, Is.EqualTo(10d * (1f / 30f)).Within(1e-6));
+            AssertCursorMatches(recording, expected);
+        }
+
+        [Test]
+        public void TryRead_WithoutFooter_ReadsUpToLastCompleteFrame()
+        {
+            byte[] complete = Record(12, _ => 0.02f, i => 50 + i, out List<string> expected, withFooter: false);
+
+            // 最後のレコードの途中で切れたファイル（書き出し中のクラッシュ）。
+            byte[] truncated = new byte[complete.Length - 3];
+            Array.Copy(complete, truncated, truncated.Length);
+
+            Assert.That(RecFrameFormat.TryRead(truncated, out RecFrameRecording recording, out string error), Is.True, error);
+            Assert.That(recording.HasFooter, Is.False);
+            Assert.That(recording.RecoveredFromTruncatedTail, Is.True);
+            Assert.That(recording.FrameCount, Is.EqualTo(11));
+            AssertCursorMatches(recording, expected.GetRange(0, 11));
+
+            // Footer が無いだけで、最後まで書けているファイルは全フレームを読む。
+            Assert.That(RecFrameFormat.TryRead(complete, out RecFrameRecording whole, out error), Is.True, error);
+            Assert.That(whole.HasFooter, Is.False);
+            Assert.That(whole.FrameCount, Is.EqualTo(12));
+            AssertCursorMatches(whole, expected);
+        }
+
+        [Test]
+        public void TryRead_HeaderOnly_ReturnsFalse()
+        {
+            Assert.That(RecFrameFormat.TryRead(Header(), out _, out string error), Is.False);
+            Assert.That(error, Is.Not.Empty);
+        }
+
+        [Test]
+        public void TryRead_Version1File_ReturnsLegacyError()
+        {
+            byte[] bytes = Record(1, _ => 0.02f, _ => 1, out _);
+            bytes[4] = 1;
+            bytes[5] = 0;
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Is.EqualTo(RecFrameFormat.LegacyVersionError));
+            Assert.That(error, Does.Contain("version 1"));
+        }
+
+        [Test]
+        public void TryRead_UnknownVersion_ReturnsFalse()
+        {
+            byte[] bytes = Record(1, _ => 0.02f, _ => 1, out _);
+            bytes[4] = 9;
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out _, out string error), Is.False);
+            Assert.That(error, Does.Contain("9"));
+        }
+
+        [Test]
+        public void TryRead_BadMagic_ReturnsFalse()
+        {
+            byte[] bytes = Record(1, _ => 0.02f, _ => 1, out _);
+            bytes[0] = (byte)'X';
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out _, out _), Is.False);
+        }
+
+        [Test]
+        public void TryRead_FooterRecordCountMismatch_ReturnsFalse()
+        {
+            byte[] bytes = Record(2, _ => 0.02f, i => i, out _);
+            bytes[bytes.Length - 4] ^= 0x01;
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out _, out _), Is.False);
+        }
+
+        [Test]
+        public void TryRead_SessionRecord_RestoresSnapshotAndMetadata()
+        {
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame();
+            RecFrameTestData.Fill(frame, 0, 0.02f, 3);
+            byte[] bytes = RecFrameTestData.BuildFile(new[] { frame }, startOffsetSeconds: 1.5d);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            Assert.That(recording.FormatVersion, Is.EqualTo(RecFrameFormat.CurrentFormatVersion));
+            Assert.That(recording.StartedAtUnixMilliseconds, Is.EqualTo(1234L));
+            Assert.That(recording.StartOffsetSeconds, Is.EqualTo(1.5d));
+            Assert.That(recording.LeftEyeBonePath, Is.EqualTo("Armature/Head/LeftEye"));
+            Assert.That(recording.RightEyeBonePath, Is.Null);
+            Assert.That(recording.WallClockSeconds, Is.EqualTo(9.5d));
+
+            DownstreamConfigSnapshot expected = RecFrameTestData.CreateSnapshot();
+            DownstreamConfigSnapshot actual = recording.Snapshot;
+            Assert.That(actual.BlendShapeNames, Is.EqualTo(expected.BlendShapeNames));
+            Assert.That(actual.BaseValues, Is.EqualTo(expected.BaseValues));
+            Assert.That(actual.Layers.Count, Is.EqualTo(2));
+            Assert.That(actual.Layers[1].Name, Is.EqualTo("eye"));
+            Assert.That(actual.Layers[1].Priority, Is.EqualTo(2));
+            Assert.That(actual.Layers[1].ExclusionMode, Is.EqualTo(ExclusionMode.Blend));
+            Assert.That(actual.Expressions.Count, Is.EqualTo(4));
+            Assert.That(actual.Expressions[3].Id, Is.EqualTo("目閉じ"));
+            Assert.That(actual.Expressions[3].Layer, Is.EqualTo("eye"));
+            Assert.That(actual.Expressions[3].OverrideMask, Is.EqualTo(LayerOverrideMask.Bit0 | LayerOverrideMask.Bit1));
+            Assert.That(actual.Expressions[3].SuppressedExpressionIds, Is.EqualTo(new[] { "smile", "angry" }));
+            Assert.That(actual.GazeChannels.Count, Is.EqualTo(1));
+            Assert.That(actual.GazeChannels[0].ChannelId, Is.EqualTo("gaze"));
+            Assert.That(actual.GazeChannels[0].OuterYawAngle, Is.EqualTo(30f));
+            Assert.That(actual.GazeChannels[0].Biases[0].ExpressionId, Is.EqualTo("smile"));
+            Assert.That(actual.GazeChannels[0].Biases[0].Amount, Is.EqualTo(0.2f));
+        }
+
+        [Test]
+        public void TryRead_LayoutChangesMidRecording_RestoresBothLayouts()
+        {
+            byte[] bytes = Record(20, _ => 0.016f, i => 300 + i, out List<string> expected, beforeFill: (frame, i) =>
+            {
+                if (i == 8)
+                {
+                    // Profile の切り替え相当。レイアウトの版が上がり、記録側は id 表を書き直す。
+                    frame.Relayout(3, 2, 4, new[] { "smile", "surprised" });
+                }
+            });
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            RecFrameCursor cursor = recording.CreateCursor();
+            for (int i = 0; i < 20; i++)
+            {
+                Assert.That(cursor.MoveNext(), Is.True, $"frame {i}");
+                Assert.That(cursor.FrameLayoutChanged, Is.EqualTo(i == 0 || i == 8), $"frame {i}");
+                Assert.That(RecFrameTestData.Dump(cursor.Frame), Is.EqualTo(expected[i]), $"frame {i}");
+            }
+
+            Assert.That(cursor.Layout.ExpressionIds, Is.EqualTo(new[] { "smile", "surprised" }));
+            Assert.That(cursor.MoveNext(), Is.False);
+        }
+
+        [Test]
+        public void SeekTo_EarlierAndLaterFrames_RestoresSameContentAsSequentialRead()
+        {
+            byte[] bytes = Record(15, _ => 0.01f, i => 900 + i, out List<string> expected);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            RecFrameCursor cursor = recording.CreateCursor();
+
+            Assert.That(cursor.SeekTo(9), Is.True);
+            Assert.That(cursor.FrameIndex, Is.EqualTo(9));
+            Assert.That(RecFrameTestData.Dump(cursor.Frame), Is.EqualTo(expected[9]));
+
+            Assert.That(cursor.SeekTo(3), Is.True);
+            Assert.That(cursor.FrameIndex, Is.EqualTo(3));
+            Assert.That(RecFrameTestData.Dump(cursor.Frame), Is.EqualTo(expected[3]));
+
+            Assert.That(cursor.SeekTo(15), Is.False);
+        }
+
+        /// <summary>
+        /// 1 つのフレームを記録点と同じく毎フレーム埋め直してエンコードし、ファイルのバイト列と各フレームの内容を返す。
+        /// </summary>
+        private static byte[] Record(
+            int frameCount,
+            Func<int, float> deltaTime,
+            Func<int, int> seed,
+            out List<string> expected,
+            bool withFooter = true,
+            Action<SourceOutputFrame, int> beforeFill = null,
+            List<int> recordCounts = null)
+        {
+            expected = new List<string>();
+            var output = new List<byte>(Header());
+            output.AddRange(Session());
+            uint records = 1;
+            double duration = 0d;
+            var encoder = new RecFrameEncoder();
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame();
+            for (int i = 0; i < frameCount; i++)
+            {
+                beforeFill?.Invoke(frame, i);
+                RecFrameTestData.Fill(frame, i, deltaTime(i), seed(i));
+                expected.Add(RecFrameTestData.Dump(frame));
+                output.AddRange(encoder.Encode(frame, out int count).ToArray());
+                recordCounts?.Add(count);
+                records += (uint)count;
+                duration += frame.DeltaTime;
+            }
+
+            if (withFooter)
+            {
+                var footer = new byte[RecFrameFormat.FooterRecordSize];
+                RecFrameFormat.WriteFooterRecord(footer, frameCount, duration, 9.5d, records);
+                output.AddRange(footer);
+            }
+
+            return output.ToArray();
+        }
+
+        private static void AssertCursorMatches(RecFrameRecording recording, IReadOnlyList<string> expected)
+        {
+            RecFrameCursor cursor = recording.CreateCursor();
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.That(cursor.MoveNext(), Is.True, $"frame {i}");
+                Assert.That(cursor.FrameIndex, Is.EqualTo(i));
+                Assert.That(RecFrameTestData.Dump(cursor.Frame), Is.EqualTo(expected[i]), $"frame {i}");
+            }
+
+            Assert.That(cursor.MoveNext(), Is.False);
+        }
+
+        private static byte[] Header()
+        {
+            var header = new byte[RecFrameFormat.HeaderSize];
+            RecFrameFormat.WriteHeader(header, 1234L);
+            return header;
+        }
+
+        private static byte[] Session()
+        {
+            var writer = new RecByteWriter();
+            RecFrameFormat.WriteSessionRecord(writer, RecFrameTestData.CreateSnapshot(), 0d, "Armature/Head/LeftEye", null);
+            return writer.WrittenSpan.ToArray();
+        }
+    }
+}
