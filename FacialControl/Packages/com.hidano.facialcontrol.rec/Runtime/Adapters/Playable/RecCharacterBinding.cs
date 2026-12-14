@@ -37,7 +37,13 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         [Tooltip("記録タイムスタンプに加算する開始オフセット（秒、0 以上）。録画長にも加算されるため、再生時はこの秒数の先頭待ちが入る。次の録画開始から反映される。")]
         private double _recordingStartOffsetSeconds;
 
+        [SerializeField]
+        [Tooltip("再生でフレームの間を補間する。オフなら記録のフレームの値で保つ（同じフレームレートなら記録時と同じ出力になる）。")]
+        private bool _interpolatePlayback;
+
         private RecordingUseCase _recordingUseCase;
+        private RecFramePlayer _player;
+        private FacialController _playbackController;
         private FacialController _recordingController;
         private RecStreamWriter _streamWriter;
         private RecFrameRecording _loadedRecording;
@@ -58,12 +64,25 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         public RecordingState RecordingState => _recordingUseCase?.State ?? RecordingState.Idle;
 
         /// <summary>
-        /// 再生の状態。<c>.fcrec</c> v2 の再生は HID-582 で作るので、今は常に <see cref="RecPlaybackState.Idle"/>。
+        /// 再生の状態。再生中は <see cref="RecPlaybackState.Playing"/>、最後まで進んだ後（<see cref="StopPlayback"/> まで
+        /// 最後のフレームを保ち、ライブの出力は止めたまま）は <see cref="RecPlaybackState.Completed"/>。
         /// </summary>
-        public RecPlaybackState PlaybackState => RecPlaybackState.Idle;
+        public RecPlaybackState PlaybackState
+        {
+            get
+            {
+                if (_player == null)
+                {
+                    return RecPlaybackState.Idle;
+                }
+
+                return _player.IsCompleted ? RecPlaybackState.Completed : RecPlaybackState.Playing;
+            }
+        }
 
         /// <summary>
-        /// 録画中は記録したフレームの dt の合計（<see cref="RecordingStartOffsetSeconds"/> を含む）。それ以外は 0。
+        /// 録画中は記録したフレームの dt の合計（<see cref="RecordingStartOffsetSeconds"/> を含む）。
+        /// 再生中は再生の経過時間（開始位置を含む）。それ以外は 0。
         /// </summary>
         public double ElapsedSeconds
         {
@@ -74,8 +93,23 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                     return _recordingUseCase.ElapsedSeconds;
                 }
 
+                if (_player != null)
+                {
+                    return _player.ElapsedSeconds;
+                }
+
                 return 0d;
             }
+        }
+
+        /// <summary>
+        /// 再生でフレームの間を補間するか。false（既定）なら記録のフレームの値で保つ（同じフレームレートならビット単位で一致する）。
+        /// <see cref="StartPlayback(double)"/> 時に読まれる。
+        /// </summary>
+        public bool InterpolatePlayback
+        {
+            get => _interpolatePlayback;
+            set => _interpolatePlayback = value;
         }
 
         /// <summary>
@@ -98,10 +132,11 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
 
         public string LoadedRecordingPath => _loadedRecordingPath;
 
-        /// <summary>再生が最後まで進んだときに発火する。<c>.fcrec</c> v2 の再生（HID-582）までは発火しない。</summary>
-#pragma warning disable CS0067
+        /// <summary>
+        /// 再生が最後まで進んだときに 1 回発火する。発火後も <see cref="StopPlayback"/> まで最後のフレームを保ち、
+        /// ライブの出力は止めたまま。
+        /// </summary>
         public event Action Completed;
-#pragma warning restore CS0067
 
         public FacialController FacialController
         {
@@ -375,8 +410,15 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         /// 録画の先頭から <paramref name="startOffsetSeconds"/> 秒の位置から再生する。
         /// </summary>
         /// <remarks>
-        /// <c>.fcrec</c> v2（入力源ごとの出力。HID-581）の再生は、記録した出力を Aggregator の同じ記録点へ流す形で HID-582 が作る。
-        /// それまでは警告して false を返す。負値・NaN・無限大は警告して false を返す。
+        /// <para>
+        /// 読み込んだ <c>.fcrec</c> v2（入力源ごとの出力。HID-581）を、FacialController の合成の同じ点へ流して再生する（HID-582）。
+        /// 下流（合成・OverrideMask・抑止・目線のボーン）は録画の開始時の設定で計算し直し、今の Profile は読まない。
+        /// 再生は次の LateUpdate（フレーム境界）から始まる。ライブの入力源は差し替えず回したまま、出力だけを止める。
+        /// </para>
+        /// <para>
+        /// 最後まで進むと <see cref="Completed"/> を発火し、<see cref="StopPlayback"/> まで最後のフレームを保つ。
+        /// 負値・NaN・無限大、未読み込みは警告して false を返す。
+        /// </para>
         /// </remarks>
         public bool StartPlayback(double startOffsetSeconds)
         {
@@ -387,18 +429,80 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                 return false;
             }
 
-            if (!TryEnsureReady(out _, out _))
+            if (!TryEnsureReady(out FacialController controller, out _))
             {
                 return false;
             }
 
             StopRecording();
-            UnityEngine.Debug.LogWarning("REC playback of .fcrec v2 recordings is not available yet (HID-582).");
-            return false;
+            StopPlayback();
+
+            RecFrameRecording recording = _loadedRecording;
+            if (recording == null)
+            {
+                UnityEngine.Debug.LogWarning("REC playback was ignored because no recording has been loaded. Call LoadRecording first.");
+                return false;
+            }
+
+            if (controller.IsReplayingSourceOutput)
+            {
+                UnityEngine.Debug.LogWarning("REC playback was ignored because the FacialController is already replaying a recording.");
+                return false;
+            }
+
+            var player = new RecFramePlayer(recording, startOffsetSeconds, _interpolatePlayback);
+            player.Completed += OnPlayerCompleted;
+            player.Stopped += OnPlayerStopped;
+            _player = player;
+            _playbackController = controller;
+            if (!controller.TryStartSourceOutputReplay(recording.Snapshot, player))
+            {
+                UnityEngine.Debug.LogWarning("REC playback start was ignored because the FacialController could not start replaying.");
+                DetachPlayer();
+                return false;
+            }
+
+            return true;
         }
 
+        /// <summary>再生を止めてライブの出力に戻す。再生していなければ何もしない。</summary>
         public void StopPlayback()
         {
+            RecFramePlayer player = _player;
+            if (player == null)
+            {
+                return;
+            }
+
+            FacialController controller = _playbackController;
+            DetachPlayer();
+            if (controller != null && !player.IsStopped)
+            {
+                controller.StopSourceOutputReplay();
+            }
+        }
+
+        private void DetachPlayer()
+        {
+            if (_player != null)
+            {
+                _player.Completed -= OnPlayerCompleted;
+                _player.Stopped -= OnPlayerStopped;
+            }
+
+            _player = null;
+            _playbackController = null;
+        }
+
+        private void OnPlayerCompleted()
+        {
+            Completed?.Invoke();
+        }
+
+        // FacialController の再初期化・無効化・破棄で再生が止められたとき。
+        private void OnPlayerStopped()
+        {
+            DetachPlayer();
         }
 
         /// <summary>
