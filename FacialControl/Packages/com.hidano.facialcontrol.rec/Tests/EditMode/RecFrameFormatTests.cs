@@ -195,6 +195,90 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void TryRead_StateSourcesMakeWorkBeyondLimit_ReturnsFalseWithReason()
+        {
+            // Layout だけなら 1 フレーム 2 要素だが、フレームが状態入力源を 60,000 宣言している（1 フレーム 60,002 要素）。
+            // 200 万フレームで約 1,200 億 > 上限。
+            byte[] bytes = FileWithLayoutAndFrames(1, 1, 0, 0, 2_000_000, stateSourceCount: 60000);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("expand"));
+        }
+
+        [Test]
+        public void TryRead_StateSourcesAtWorkLimit_IsAcceptedAndOneMoreFrameIsRejected()
+        {
+            // 1 レイヤー × 1 入力源 × 7,190 BlendShape と状態入力源 1,000（Expression 0）: 1 フレーム 1 + 1 + 7,190 + 1,000 = 8,192 要素。
+            const long framesAtLimit = RecFrameFormat.MaxTotalFrameElements / 8192;
+            byte[] atLimit = FileWithLayoutAndFrames(1, 1, 7190, 0, framesAtLimit, stateSourceCount: 1000);
+            byte[] beyond = FileWithLayoutAndFrames(1, 1, 7190, 0, framesAtLimit + 1, stateSourceCount: 1000);
+
+            Assert.That(RecFrameFormat.TryRead(atLimit, out _, out string error), Is.True, error);
+            Assert.That(RecFrameFormat.TryRead(beyond, out _, out string beyondError), Is.False);
+            Assert.That(beyondError, Does.Contain("expand"));
+        }
+
+        [Test]
+        public void TryRead_SessionArrayCountBeyondPayload_ReturnsFalseBeforeAllocating()
+        {
+            // Session の BlendShape 名の数を、残りの本体に収まらない数（1 要素は最小 4 byte）で宣言する。
+            var output = new List<byte>(Header());
+            var writer = new RecByteWriter();
+            int start = writer.BeginRecord(RecFrameFormat.SessionRecordKind);
+            writer.WriteDouble(0d);
+            writer.WriteString(null);
+            writer.WriteString(null);
+            writer.WriteInt32(30); // 本体の長さ以下だが、30 × 4 byte は残りの 40 byte に収まらない
+            for (int i = 0; i < 40; i++)
+            {
+                writer.WriteByte(0);
+            }
+
+            writer.EndRecord(start);
+            output.AddRange(writer.WrittenSpan.ToArray());
+
+            Assert.That(RecFrameFormat.TryRead(output.ToArray(), out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("do not fit the session record"));
+        }
+
+        [Test]
+        public void TryRead_SessionGazeBiasCountBeyondPayload_ReturnsFalseBeforeAllocating()
+        {
+            // 目線の channel の bias の数（1 要素は最小 8 byte）を、残りの本体に収まらない数で宣言する。
+            var output = new List<byte>(Header());
+            var writer = new RecByteWriter();
+            int start = writer.BeginRecord(RecFrameFormat.SessionRecordKind);
+            writer.WriteDouble(0d);
+            writer.WriteString(null);
+            writer.WriteString(null);
+            writer.WriteInt32(0); // BlendShape 名
+            writer.WriteInt32(0); // 基準値
+            writer.WriteInt32(0); // レイヤー
+            writer.WriteInt32(0); // Expression
+            writer.WriteInt32(1); // 目線の channel
+            writer.WriteString("gaze");
+            for (int i = 0; i < 4; i++)
+            {
+                writer.WriteSingle(10f);
+            }
+
+            writer.WriteInt32(10); // bias の数（10 × 8 byte。本体は 16 byte だけ）
+            for (int i = 0; i < 16; i++)
+            {
+                writer.WriteByte(0);
+            }
+
+            writer.EndRecord(start);
+            output.AddRange(writer.WrittenSpan.ToArray());
+
+            Assert.That(RecFrameFormat.TryRead(output.ToArray(), out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("do not fit the session record"));
+        }
+
+        [Test]
         public void TryRead_LargeButRealisticLayout_IsAccepted()
         {
             // 10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情は読める。
@@ -364,14 +448,28 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         /// 書かれなかったフレームは変化なしとして展開される。
         /// </summary>
         private static byte[] FileWithLayoutAndFrames(
-            int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount, long footerFrameCount)
+            int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount, long footerFrameCount, int stateSourceCount = 0)
         {
             var output = new List<byte>(FileWithLayout(layerCount, slotsPerLayer, blendShapeCount, expressionCount));
             var writer = new RecByteWriter();
             int start = writer.BeginRecord(RecFrameFormat.FrameRecordKind);
             writer.WriteInt64(0);
             writer.WriteSingle(1f / 60f);
-            writer.WriteByte(0);
+            if (stateSourceCount > 0)
+            {
+                // 状態入力源のセクション（RecFrameState.SectionStateSources）。Expression 0 なので各入力源は active の数（0）だけ。
+                writer.WriteByte(1 << 2);
+                writer.WriteUInt16((ushort)stateSourceCount);
+                for (int i = 0; i < stateSourceCount; i++)
+                {
+                    writer.WriteUInt16(0);
+                }
+            }
+            else
+            {
+                writer.WriteByte(0);
+            }
+
             writer.EndRecord(start);
             output.AddRange(writer.WrittenSpan.ToArray());
 

@@ -101,6 +101,9 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
         public int GazeCount { get; private set; }
 
+        /// <summary>最後に書いた・読んだフレームの状態入力源の数。</summary>
+        public int StateSourceCount => _stateCount;
+
         /// <summary>最後に書いた・読んだフレームの番号。</summary>
         public long FrameIndex { get; private set; } = -1;
 
