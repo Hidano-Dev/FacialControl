@@ -15,7 +15,8 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// </summary>
     /// <remarks>
     /// <para>
-    /// フレーム n の時刻は、それより前のフレームの dt の合計（フレーム 0 が 0 秒）。録画の長さは全フレームの dt の合計。
+    /// フレーム n の時刻は、フレーム 1..n の dt の合計（フレーム 0 が 0 秒。各フレームの dt は直前のフレームから進んだ時間）。
+    /// 録画の長さは全フレームの dt の合計。
     /// カーブは既定で値の保持（<see cref="RecCurveAccumulator"/>）なので、どの時刻で評価しても直前の録画フレームの値になる
     /// （60 Hz のベイクも、各サンプル時刻の直前の録画フレームの値を読む）。
     /// </para>
@@ -176,10 +177,20 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             RecFrameCursor cursor = recording.CreateCursor();
             double time = 0d;
+            double duration = 0d;
             long frameCount = 0;
             while (cursor.MoveNext())
             {
                 SourceOutputFrame frame = cursor.Frame;
+
+                // フレーム n の時刻は、フレーム 1..n の dt の和（フレーム 0 は 0 秒）。dt はそのフレームが直前のフレームから進んだ時間なので、
+                // 録画中のライブ出力のフレーム n はこの時刻に出ている（REC 再生とも同じ数え方。HID-585）。
+                if (frameCount > 0)
+                {
+                    time += frame.DeltaTime;
+                }
+
+                duration += frame.DeltaTime;
                 float t = (float)time;
                 int bs = frame.BlendShapeCount;
                 if (cursor.FrameLayoutChanged && snapshotNames.Count != bs)
@@ -240,13 +251,12 @@ namespace Hidano.FacialControl.Timeline.Editor
                     gaze.Add(t, present ? frame.GetGazeX(g) : 0f, present ? frame.GetGazeY(g) : 0f);
                 }
 
-                time += frame.DeltaTime;
                 frameCount++;
             }
 
             var result = new Result
             {
-                DurationSeconds = time,
+                DurationSeconds = duration,
                 FrameCount = frameCount,
                 LayerWeightTracks = LayerWeightTrackBuilder.Build(layerWeightSamples, interpolate),
             };

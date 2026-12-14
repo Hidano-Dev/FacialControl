@@ -149,9 +149,18 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             cursor = recording.CreateCursor();
             double time = 0d;
+            bool firstFrame = true;
             while (cursor.MoveNext())
             {
                 SourceOutputFrame frame = cursor.Frame;
+
+                // フレーム n の時刻は、フレーム 1..n の dt の和（フレーム 0 は 0 秒）。値トラックと同じ数え方（RecFrameTrackBuilder）。
+                if (!firstFrame)
+                {
+                    time += frame.DeltaTime;
+                }
+
+                firstFrame = false;
                 if (handleMap.Length != frame.ExpressionCount || cursor.FrameLayoutChanged)
                 {
                     handleMap = new int[frame.ExpressionCount];
@@ -274,8 +283,6 @@ namespace Hidano.FacialControl.Timeline.Editor
                     previousFloats.AddRange(currentFloats);
                     hasPrevious = true;
                 }
-
-                time += frame.DeltaTime;
             }
 
             FacialRecordedDownstream result = FacialRecordedDownstream.Create(

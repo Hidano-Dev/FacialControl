@@ -6,7 +6,6 @@ using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
-using Hidano.FacialControl.Rec.Domain.Interfaces;
 using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Timeline.Tests.Shared;
 
@@ -189,33 +188,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             }
 
             return array;
-        }
-    }
-
-    /// <summary>
-    /// ライブ録画の記録クロック。テストが毎フレーム設定するフレームの時刻（REC 再生の経過時間と同じ dt の和）を、
-    /// <c>lead</c> 秒だけ手前にして返す（0 未満にはしない）。
-    /// </summary>
-    internal sealed class LiveFrameClock : IRecClock
-    {
-        private readonly double _leadSeconds;
-        private double _frameTime;
-
-        public LiveFrameClock(double leadSeconds)
-        {
-            _leadSeconds = leadSeconds;
-        }
-
-        public double ElapsedSeconds => Math.Max(0d, _frameTime - _leadSeconds);
-
-        public void Reset()
-        {
-            _frameTime = 0d;
-        }
-
-        public void SetFrameTime(double frameTimeSeconds)
-        {
-            _frameTime = frameTimeSeconds;
         }
     }
 }

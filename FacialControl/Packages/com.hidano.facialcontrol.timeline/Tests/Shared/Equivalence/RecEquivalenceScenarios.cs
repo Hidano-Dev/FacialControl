@@ -9,35 +9,13 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
     /// （<see cref="RecEquivalenceScenarioBuilder.OffGrid"/>）。
     /// </summary>
     /// <remarks>
-    /// 必須のテスト（Small / Medium）が回すのは <see cref="EnabledInSmall"/> / <see cref="EnabledInMedium"/> に載せた名前だけ。
+    /// 必須のテストが回すのは <see cref="EnabledInMedium"/>（Live ⇔ Timeline）/ <see cref="EnabledInLive"/>（Live ⇔ REC 再生）に載せた名前だけ。
     /// 載っていないシナリオは全シナリオの現状調査（Large）で回し、差分レポートに出す。
     /// 既知の差を直す Issue は、自分の差に当たるシナリオをここに足し、必須のテストで一致させる。
     /// </remarks>
     public static class RecEquivalenceScenarios
     {
-        /// <summary>Small 層（遷移計算のみ）の必須テストで回すシナリオ。</summary>
-        public static readonly HashSet<string> EnabledInSmall = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "baseline-hold",
-            // HID-318: Play の表情の値を REC 再生と同じ遷移計算（フレームの位相・再サンプルなし）で作る。
-            "expr-switch-basic",
-            "expr-interrupt",
-            "expr-hold-fallback",
-            "expr-zero-duration",
-            "layer-weight",
-            "baseline-trigger",
-            "random-mix-1",
-            "random-mix-2",
-            "random-mix-3",
-            // HID-299: emotion の子スタックだけを比べる（overlay の出力は Medium で比べる）。
-            "shared-trigger-two-layers",
-            // HID-296: 宣言していない face の表情は emotion のスタックで切り替わる（Export も emotion のトラック）。
-            "expr-layer-undeclared",
-            // HID-293: Blend のレイヤーで最大スタック深度を超えて押す。
-            "blend-stack-overflow",
-        };
-
-        /// <summary>Medium（REC 再生 ⇔ Timeline 再生の全経路）の必須テストで回すシナリオ。</summary>
+        /// <summary>Medium（録画中のライブ出力 ⇔ Export した Timeline の Play の全経路）の必須テストで回すシナリオ。</summary>
         public static readonly HashSet<string> EnabledInMedium = new HashSet<string>(StringComparer.Ordinal)
         {
             "analog-ramp",

@@ -3,6 +3,7 @@ using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Rec.Domain.Models;
+using Hidano.FacialControl.Rec.Domain.Services;
 using Hidano.FacialControl.Testing;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Adapters.Session;
@@ -131,6 +132,73 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             SourceOutputFrame frame = new TimelineRecordedFrameBuilder(character).Build(0.5d, Dt);
 
             Assert.That(frame.IsSlotValid(RecFixtureWriter.EmotionLayerIndex, 0), Is.False, "ミュートしたトラックの入力源は値を出さない");
+        }
+
+        /// <summary>
+        /// 可変フレームレートの記録で、Play が時刻 T_k（録画のフレーム 1..k の dt の和。フレーム 0 は 0 秒）に組み立てるフレームは、
+        /// 録画のフレーム k（値トラックの値と付随情報の両方）。録画中のライブ出力のフレーム k はその時刻に出ている（HID-585）。
+        /// </summary>
+        [Test]
+        public void FrameBuilder_VariableFrameDeltas_BuildsRecordedFrameKAtSumOfDeltasOneToK()
+        {
+            float[] deltas = { 0.05f, 0.0125f, 0.03f, 0.0071f, 0.0213f, 0.04f, 0.0167f };
+            var recording = new RecFixtureWriter.Recording();
+            byte[] bytes = RecFixtureWriter.Build(
+                RecFixtureWriter.CreateSnapshot(recording),
+                recording.LeftEyeBonePath,
+                recording.RightEyeBonePath,
+                visit =>
+                {
+                    int bs = recording.BlendShapeCount;
+                    var frame = new SourceOutputFrame(RecFixtureWriter.Layers.Length, 2, bs, new[] { RecFixtureWriter.TriggerExpressionId });
+                    frame.SetGazeLayout(new[] { RecFixtureWriter.GazeChannelId, RecFixtureWriter.GazeChannelId }, new[] { true, false });
+                    var values = new float[bs];
+                    var mask = new bool[bs];
+                    for (int n = 0; n < deltas.Length; n++)
+                    {
+                        frame.BeginRestoredFrame(n, deltas[n]);
+                        for (int l = 0; l < RecFixtureWriter.Layers.Length; l++)
+                        {
+                            frame.SetLayerState(l, 1f, true);
+                        }
+
+                        values[RecFixtureWriter.SquintIndex] = FrameValue(n);
+                        mask[RecFixtureWriter.SquintIndex] = true;
+                        frame.RestoreSlot(
+                            RecFixtureWriter.EmotionLayerIndex, 0, RecFixtureWriter.AnalogSlotId, InputSourceType.ValueProvider, true, values, mask, false, default);
+                        frame.RestoreSlotExpressionWeights(
+                            RecFixtureWriter.EmotionLayerIndex, 0, true, new[] { true }, new[] { FrameValue(n) }, new[] { FrameValue(n) });
+                        visit(frame);
+                    }
+                });
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recorded, out string error), Is.True, error);
+
+            var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
+            RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
+            _created.Add(profile);
+            TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(recorded, profile, null, null);
+            _created.Add(timeline);
+            var builder = new TimelineRecordedFrameBuilder(FacialCharacterTrackBinding.CollectCharacterTracks(timeline)[0]);
+
+            double time = 0d;
+            for (int k = 0; k < deltas.Length; k++)
+            {
+                if (k > 0)
+                {
+                    time += deltas[k];
+                }
+
+                SourceOutputFrame built = builder.Build(time, k > 0 ? deltas[k] : 0f);
+                int layer = RecFixtureWriter.EmotionLayerIndex;
+                Assert.That(built.GetSlotValues(layer, 0)[RecFixtureWriter.SquintIndex], Is.EqualTo(FrameValue(k)), $"frame {k} t={time} の値");
+                Assert.That(built.TryGetSlotExpressionWeight(layer, 0, 0, out float weight), Is.True, $"frame {k}");
+                Assert.That(weight, Is.EqualTo(FrameValue(k)), $"frame {k} t={time} の付随情報");
+            }
+        }
+
+        private static float FrameValue(int frame)
+        {
+            return 0.1f * (frame + 1);
         }
 
         [Test]
