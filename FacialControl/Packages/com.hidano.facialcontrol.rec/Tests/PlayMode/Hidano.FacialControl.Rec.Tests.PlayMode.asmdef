@@ -9,6 +9,7 @@
         "Hidano.FacialControl.Domain",
         "Hidano.FacialControl.Application",
         "Hidano.FacialControl.Adapters",
+        "Hidano.FacialControl.Tests.Shared",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "Hidano.FacialControl.Testing"

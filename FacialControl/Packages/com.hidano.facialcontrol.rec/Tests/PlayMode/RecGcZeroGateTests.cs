@@ -6,12 +6,21 @@ using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Rec.Application.UseCases;
 using Hidano.FacialControl.Rec.Domain.Interfaces;
 using Hidano.FacialControl.Rec.Domain.Models;
+using Hidano.FacialControl.Tests.Shared;
 using NUnit.Framework;
-using Unity.Profiling;
 
 using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Rec.Tests.PlayMode
 {
+    /// <summary>
+    /// REC の録画・再生・観測バスの毎フレーム経路が GC 確保しないことを固定する。
+    /// </summary>
+    /// <remarks>
+    /// 計測は「GC Allocated In Frame」の <c>CurrentValue</c> 差分（<see cref="ManagedAllocationProbe"/>）。
+    /// 旧実装の <c>GC.Alloc</c> マーカーの <c>LastValue</c> は完了済みフレームの値しか返さず、
+    /// 同期 [Test] の窓内の確保を検出できなかった（HID-577）。
+    /// 計測器が確保を検出できることは <see cref="AllocationProbe_DeliberateAllocationInWindow_IsDetected"/> で自己検証する。
+    /// </remarks>
     [TestFixture]
     [MediumTest]
     public sealed class RecGcZeroGateTests : SizedTestFixture
@@ -20,6 +29,21 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         private const int MeasurementFrames = 120;
         private const float DeltaTime = 1f / 60f;
         private const int LargeBlendShapeCount = 300;
+        private static object s_allocationSink;
+
+        [Test]
+        public void AllocationProbe_DeliberateAllocationInWindow_IsDetected()
+        {
+            long large = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () => s_allocationSink = new byte[256], iterations: MeasurementFrames, warmupIterations: 0);
+            long small = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () => s_allocationSink = new object(), iterations: 1, warmupIterations: 0);
+            s_allocationSink = null;
+
+            Assert.That(large, Is.GreaterThanOrEqualTo(256L * MeasurementFrames),
+                "計測器が窓内の確保を検出できない（空振りの 0 ゲートになっている）。");
+            Assert.That(small, Is.GreaterThan(0L), "1 オブジェクトの小さな確保も検出できること");
+        }
 
         [Test]
         public void RecordingUseCase_SteadyState_AfterWarmup_AllocatesZeroGC()
@@ -47,15 +71,17 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 PublishRecordingFrame(useCase, clock, axes, i);
             }
 
-            ForceFullCollection();
-            using var recorder = StartGcRecorder();
+            int measured = 0;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () =>
+                {
+                    PublishRecordingFrame(useCase, clock, axes, WarmupFrames + measured);
+                    measured++;
+                },
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
 
-            for (int i = 0; i < MeasurementFrames; i++)
-            {
-                PublishRecordingFrame(useCase, clock, axes, WarmupFrames + i);
-            }
-
-            Assert.That(recorder.LastValue, Is.EqualTo(0L),
+            Assert.That(allocated, Is.EqualTo(0L),
                 "RecordingUseCase steady-state hot path must not allocate GC.");
 
             useCase.StopRecording();
@@ -91,16 +117,18 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 PublishLargeValueProviderFrame(observationBus, clock, values, mask, i);
             }
 
-            ForceFullCollection();
-            using var recorder = StartGcRecorder();
+            int measured = 0;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () =>
+                {
+                    values[0] = measured;
+                    PublishLargeValueProviderFrame(observationBus, clock, values, mask, WarmupFrames + measured);
+                    measured++;
+                },
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
 
-            for (int i = 0; i < MeasurementFrames; i++)
-            {
-                values[0] = i;
-                PublishLargeValueProviderFrame(observationBus, clock, values, mask, WarmupFrames + i);
-            }
-
-            Assert.That(recorder.LastValue, Is.EqualTo(0L),
+            Assert.That(allocated, Is.EqualTo(0L),
                 "RecordingUseCase large value-provider steady-state hot path must not allocate GC.");
 
             useCase.StopRecording();
@@ -128,15 +156,17 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 PublishWeightFrame(useCase, clock, layers, i);
             }
 
-            ForceFullCollection();
-            using var recorder = StartGcRecorder();
+            int measured = 0;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () =>
+                {
+                    PublishWeightFrame(useCase, clock, layers, WarmupFrames + measured);
+                    measured++;
+                },
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
 
-            for (int i = 0; i < MeasurementFrames; i++)
-            {
-                PublishWeightFrame(useCase, clock, layers, WarmupFrames + i);
-            }
-
-            Assert.That(recorder.LastValue, Is.EqualTo(0L),
+            Assert.That(allocated, Is.EqualTo(0L),
                 "RecordingUseCase weight steady-state hot path must not allocate GC.");
 
             useCase.StopRecording();
@@ -158,15 +188,17 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 useCase.Tick(DeltaTime);
             }
 
-            ForceFullCollection();
-            using var recorder = StartGcRecorder();
+            int measured = 0;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () =>
+                {
+                    useCase.Tick(DeltaTime);
+                    measured++;
+                },
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
 
-            for (int i = 0; i < MeasurementFrames; i++)
-            {
-                useCase.Tick(DeltaTime);
-            }
-
-            Assert.That(recorder.LastValue, Is.EqualTo(0L),
+            Assert.That(allocated, Is.EqualTo(0L),
                 "PlaybackUseCase steady-state Tick path must not allocate GC.");
         }
 
@@ -188,15 +220,17 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 useCase.Tick(DeltaTime);
             }
 
-            ForceFullCollection();
-            using var recorder = StartGcRecorder();
+            int measured = 0;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () =>
+                {
+                    useCase.Tick(DeltaTime);
+                    measured++;
+                },
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
 
-            for (int i = 0; i < MeasurementFrames; i++)
-            {
-                useCase.Tick(DeltaTime);
-            }
-
-            Assert.That(recorder.LastValue, Is.EqualTo(0L),
+            Assert.That(allocated, Is.EqualTo(0L),
                 "PlaybackUseCase large value-provider steady-state Tick path must not allocate GC.");
         }
 
@@ -224,15 +258,17 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 useCase.Tick(DeltaTime);
             }
 
-            ForceFullCollection();
-            using var recorder = StartGcRecorder();
+            int measured = 0;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () =>
+                {
+                    useCase.Tick(DeltaTime);
+                    measured++;
+                },
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
 
-            for (int i = 0; i < MeasurementFrames; i++)
-            {
-                useCase.Tick(DeltaTime);
-            }
-
-            Assert.That(recorder.LastValue, Is.EqualTo(0L),
+            Assert.That(allocated, Is.EqualTo(0L),
                 "PlaybackUseCase weight steady-state Tick path must not allocate GC.");
         }
 
@@ -249,17 +285,19 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 bus.PublishAnalogSample("input:gaze", axes);
             }
 
-            ForceFullCollection();
-            using var recorder = StartGcRecorder();
+            int measured = 0;
+            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                () =>
+                {
+                    bus.OnTriggerOn("input:trigger", "smile");
+                    bus.OnTriggerOff("input:trigger", "smile");
+                    bus.PublishAnalogSample("input:gaze", axes);
+                    measured++;
+                },
+                iterations: MeasurementFrames,
+                warmupIterations: 1);
 
-            for (int i = 0; i < MeasurementFrames; i++)
-            {
-                bus.OnTriggerOn("input:trigger", "smile");
-                bus.OnTriggerOff("input:trigger", "smile");
-                bus.PublishAnalogSample("input:gaze", axes);
-            }
-
-            Assert.That(recorder.LastValue, Is.EqualTo(0L),
+            Assert.That(allocated, Is.EqualTo(0L),
                 "FacialInputObservationBus publish hot path must stay zero-alloc when no observers are attached.");
         }
 
@@ -431,23 +469,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 "1.0.0",
                 Array.Empty<Hidano.FacialControl.Domain.Models.LayerDefinition>(),
                 Array.Empty<Hidano.FacialControl.Domain.Models.Expression>());
-        }
-
-        private static ProfilerRecorder StartGcRecorder()
-        {
-            return ProfilerRecorder.StartNew(
-                ProfilerCategory.Memory,
-                "GC.Alloc",
-                1,
-                ProfilerRecorderOptions.SumAllSamplesInFrame
-                | ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
-        }
-
-        private static void ForceFullCollection()
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
         }
 
         private sealed class ManualRecClock : IRecClock
