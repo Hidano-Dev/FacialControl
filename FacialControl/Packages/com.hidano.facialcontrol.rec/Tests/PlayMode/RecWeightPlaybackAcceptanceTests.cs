@@ -68,6 +68,8 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             DeleteGeneratedRecordingAssets();
         }
 
+        [Ignore("HID-582 で v2 再生に作り替える")]
+
         [UnityTest]
         public IEnumerator RecordAndPlay_LayerWeights_ReproducesFromFrameZeroBlocksLiveWritesAndKeepsWeightsAfterStop()
         {
@@ -126,6 +128,8 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             yield return null;
             Assert.That(renderer.GetBlendShapeWeight(0), Is.LessThan(end[0] - 1f), "live writes must apply again after playback stops");
         }
+
+        [Ignore("HID-582 で v2 再生に作り替える")]
 
         [UnityTest]
         public IEnumerator StartPlaybackWithOffset_AfterWeightChange_EstablishesFoldedWeightsAtFrameZero()

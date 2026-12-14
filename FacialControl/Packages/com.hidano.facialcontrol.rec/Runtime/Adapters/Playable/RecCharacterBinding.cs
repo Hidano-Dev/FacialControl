@@ -37,17 +37,10 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         [Tooltip("記録タイムスタンプに加算する開始オフセット（秒、0 以上）。録画長にも加算されるため、再生時はこの秒数の先頭待ちが入る。次の録画開始から反映される。")]
         private double _recordingStartOffsetSeconds;
 
-        private FacialController _runtimeController;
-        private IInputSourceRegistry _sessionRegistry;
-        private PlaybackUseCase _playbackUseCase;
-        private RecAnalogInjector _analogInjector;
-        private RecTriggerInjector _triggerInjector;
-        private RecExpressionInjector _expressionInjector;
-        private RecValueProviderInjector _valueProviderInjector;
-        private RecWeightInjector _weightInjector;
         private RecordingUseCase _recordingUseCase;
+        private FacialController _recordingController;
         private RecStreamWriter _streamWriter;
-        private RecTimeline _loadedTimeline;
+        private RecFrameRecording _loadedRecording;
         private string _loadedRecordingName;
         private string _loadedRecordingPath;
         private string _lastRecordingName;
@@ -64,11 +57,13 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
 
         public RecordingState RecordingState => _recordingUseCase?.State ?? RecordingState.Idle;
 
-        public RecPlaybackState PlaybackState => _playbackUseCase?.State ?? RecPlaybackState.Idle;
+        /// <summary>
+        /// 再生の状態。<c>.fcrec</c> v2 の再生は HID-582 で作るので、今は常に <see cref="RecPlaybackState.Idle"/>。
+        /// </summary>
+        public RecPlaybackState PlaybackState => RecPlaybackState.Idle;
 
         /// <summary>
-        /// 録画中は記録タイムスタンプの現在値（<see cref="RecordingStartOffsetSeconds"/> を含む）、
-        /// 再生中は再生位置の秒数を返す。
+        /// 録画中は記録したフレームの dt の合計（<see cref="RecordingStartOffsetSeconds"/> を含む）。それ以外は 0。
         /// </summary>
         public double ElapsedSeconds
         {
@@ -79,9 +74,14 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                     return _recordingUseCase.ElapsedSeconds;
                 }
 
-                return _playbackUseCase?.ElapsedSeconds ?? 0d;
+                return 0d;
             }
         }
+
+        /// <summary>
+        /// 直近に <see cref="LoadRecording"/> で読み込んだ録画（<c>.fcrec</c> v2）。読み込んでいなければ null。
+        /// </summary>
+        public RecFrameRecording LoadedRecording => _loadedRecording;
 
         /// <summary>
         /// 直近の録画で実際に保存したテイク名（同名衝突時の連番付与後）。<see cref="LoadRecording"/> にそのまま渡せる。
@@ -98,7 +98,10 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
 
         public string LoadedRecordingPath => _loadedRecordingPath;
 
+        /// <summary>再生が最後まで進んだときに発火する。<c>.fcrec</c> v2 の再生（HID-582）までは発火しない。</summary>
+#pragma warning disable CS0067
         public event Action Completed;
+#pragma warning restore CS0067
 
         public FacialController FacialController
         {
@@ -107,10 +110,10 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         }
 
         /// <summary>
-        /// 記録に使うクロック。null（既定）なら <see cref="RecStopwatchClock"/> を使う。
-        /// 外部タイムコード等に同期させたいときに差し替える。<see cref="StartRecording"/> 時に読まれ、
-        /// 録画中に差し替えても次の録画から反映される。録画開始ごとに <see cref="IRecClock.Reset"/> が呼ばれるため、
-        /// 同時に録画する複数の binding で 1 つのインスタンスを共有しないこと。契約は <see cref="IRecClock"/> を参照。
+        /// 実時刻での録画の長さ（ファイルのメタデータ）を測る時計。null（既定）なら <see cref="RecStopwatchClock"/> を使う。
+        /// 記録の時刻そのものはフレーム番号とそのフレームの dt で持つ（HID-581）ので、この時計は再生に影響しない。
+        /// <see cref="StartRecording"/> 時に読まれ、録画開始ごとに <see cref="IRecClock.Reset"/> が呼ばれるため、
+        /// 同時に録画する複数の binding で 1 つのインスタンスを共有しないこと。
         /// </summary>
         public IRecClock RecordingClock { get; set; }
 
@@ -197,10 +200,9 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                 return false;
             }
 
-            IWeightInjectionGate weightGate = controller.WeightInjectionGate;
-            if (weightGate != null && !weightGate.LayerNamesAreUnique)
+            if (controller.IsCapturingSourceOutput)
             {
-                UnityEngine.Debug.LogWarning("REC recording was ignored because the profile has duplicate layer names.");
+                UnityEngine.Debug.LogWarning("REC recording was ignored because the FacialController is already capturing its source output.");
                 return false;
             }
 
@@ -216,43 +218,36 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
 
             _requestedRecordingName = resolvedRecordingName;
 
+            // 目線ボーンのパス（Animator のルート相対）をメタデータとして記録する。Export 側は Generic のモデルで
+            // Avatar から目線ボーンを引けないことがあるため、録画時に解決したボーンをパスで渡す（HID-192）。
+            controller.GetGazeEyeBonePaths(out string leftEyeBonePath, out string rightEyeBonePath);
+
             // 出力先の予約（同名衝突時の連番付与）とファイルのオープンは RecStreamWriter がライタースレッドで行う。
             // 結果（実際のパス / オープン失敗）は Update と StopRecording で SyncRecordingOutput が拾う。
-            RecBaselineState baseline = RecBaselineCapture.Capture(
-                controller.InputSourceRegistry,
-                controller.ExpressionActivationGate,
-                weightGate,
-                controller.BlendShapeCount);
-            // 値提供型の BlendShape index と名前の対応を記録する（Export がメッシュの推測なしに名前で保存できるように）。
-            // 初期化済みの controller の SkinnedMeshRenderers は、BlendShape 並びを作ったのと同じ renderer。
-            IReadOnlyList<string> hostBlendShapeNames = RecBaselineCapture.SelectHostBlendShapeNames(
-                FacialController.CollectBlendShapeNames(controller.SkinnedMeshRenderers),
-                controller.BlendShapeCount);
-            if (hostBlendShapeNames != null)
-            {
-                baseline = baseline.WithBlendShapeNames(hostBlendShapeNames);
-            }
-
-            // 目線ボーンのパス（Animator のルート相対）を記録する。Export 側は Generic のモデルで Avatar から目線ボーンを
-            // 引けないことがあるため、録画時に解決したボーンをパスで渡す（HID-192）。録画中の変更は想定しない。
-            controller.GetGazeEyeBonePaths(out string leftEyeBonePath, out string rightEyeBonePath);
-            baseline = baseline.WithGazeEyeBonePaths(leftEyeBonePath, rightEyeBonePath);
-
             _requestedRecordingPath = requestedFilePath;
             _recordingStartedUtc = DateTime.UtcNow;
-            GetQueueCapacities(controller.BlendShapeCount, out int floatCapacity, out int byteCapacity);
-            _streamWriter = new RecStreamWriter(
-                requestedFilePath,
-                segmentCapacity: 64,
-                initialSegments: 4,
-                axisFloatCapacityPerSegment: floatCapacity,
-                byteCapacityPerSegment: byteCapacity);
+            _streamWriter = new RecStreamWriter(requestedFilePath);
             _recordingUseCase = new RecordingUseCase(
-                controller.InputObservationBus,
-                RecordingClock ?? new RecStopwatchClock(),
                 _streamWriter,
-                ResolveStartOffsetSeconds());
-            _recordingUseCase.StartRecording(baseline, controller.BlendShapeCount);
+                RecordingClock ?? new RecStopwatchClock(),
+                ResolveStartOffsetSeconds(),
+                leftEyeBonePath,
+                rightEyeBonePath);
+
+            // 入力源ごとの出力の記録点（HID-580）につなぐ。記録は次の LateUpdate（フレーム境界）から始まる。
+            if (!controller.TryStartSourceOutputCapture(_recordingUseCase))
+            {
+                UnityEngine.Debug.LogWarning("REC recording start was ignored because the FacialController could not start capturing its source output.");
+                _recordingUseCase.Dispose();
+                _recordingUseCase = null;
+                _streamWriter.Dispose();
+                _streamWriter = null;
+                _requestedRecordingName = null;
+                _requestedRecordingPath = null;
+                return false;
+            }
+
+            _recordingController = controller;
             return true;
         }
 
@@ -295,18 +290,16 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                 return false;
             }
 
-            if (!RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result))
+            if (!RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording))
             {
                 DiscardLoadedRecording();
                 return false;
             }
 
-            EnsurePlaybackSession(controller);
-
-            _loadedTimeline = result.Timeline;
+            _loadedRecording = recording;
             _loadedRecordingName = recordingName;
             _loadedRecordingPath = filePath;
-            return _playbackUseCase.Load(_loadedTimeline, profile) != null;
+            return true;
         }
 
         /// <summary>
@@ -380,10 +373,11 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
 
         /// <summary>
         /// 録画の先頭から <paramref name="startOffsetSeconds"/> 秒の位置から再生する。
-        /// 開始位置より前のイベントは瞬時に畳み込んで状態を再構築する（トリガーは最終的な on/off、アナログは各入力源の最後の値）。
-        /// 開始位置で遷移途中だった表情は遷移の進行度までは再現せず、その時点の目標状態から始まる。
-        /// 録画長以上を指定すると最終状態を適用して即座に完了する。負値・NaN・無限大は警告して false を返す。
         /// </summary>
+        /// <remarks>
+        /// <c>.fcrec</c> v2（入力源ごとの出力。HID-581）の再生は、記録した出力を Aggregator の同じ記録点へ流す形で HID-582 が作る。
+        /// それまでは警告して false を返す。負値・NaN・無限大は警告して false を返す。
+        /// </remarks>
         public bool StartPlayback(double startOffsetSeconds)
         {
             // 録画停止などの副作用より前に弾く。
@@ -393,28 +387,18 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                 return false;
             }
 
-            if (!TryEnsureReady(out FacialController controller, out FacialProfile profile))
+            if (!TryEnsureReady(out _, out _))
             {
                 return false;
             }
 
             StopRecording();
-            EnsurePlaybackSession(controller);
-
-            if (_loadedTimeline != null)
-            {
-                if (_playbackUseCase.Load(_loadedTimeline, profile) == null)
-                {
-                    return false;
-                }
-            }
-
-            return _playbackUseCase.StartPlayback(startOffsetSeconds);
+            UnityEngine.Debug.LogWarning("REC playback of .fcrec v2 recordings is not available yet (HID-582).");
+            return false;
         }
 
         public void StopPlayback()
         {
-            _playbackUseCase?.StopPlayback();
         }
 
         /// <summary>
@@ -440,10 +424,9 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         /// </summary>
         private void DiscardLoadedRecording()
         {
-            _loadedTimeline = null;
+            _loadedRecording = null;
             _loadedRecordingName = null;
             _loadedRecordingPath = null;
-            DisposePlaybackSession();
         }
 
         private void Update()
@@ -453,13 +436,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
             {
                 DisposeRecordingSession();
             }
-
-            if (_playbackUseCase == null || _playbackUseCase.State != RecPlaybackState.Playing)
-            {
-                return;
-            }
-
-            _playbackUseCase.Tick(Time.deltaTime);
         }
 
         private void OnValidate()
@@ -478,7 +454,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         private void OnDestroy()
         {
             StopSession();
-            DisposePlaybackSession();
         }
 
         private double ResolveStartOffsetSeconds()
@@ -500,76 +475,23 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
             StopPlayback();
         }
 
-        private void EnsurePlaybackSession(FacialController controller)
-        {
-            if (controller == null)
-            {
-                return;
-            }
-
-            // controller が同じでも InitializeWithProfile 等で再初期化されると InputSourceRegistry が別インスタンスになる。
-            // 注入体は構築時の registry を掴むため、registry が変わったらセッションを作り直す
-            // （旧 registry へ置換して現行入力を遮断できない / 停止時に旧 source を復元してしまう）。
-            if (ReferenceEquals(_runtimeController, controller)
-                && ReferenceEquals(_sessionRegistry, controller.InputSourceRegistry)
-                && _playbackUseCase != null
-                && _analogInjector != null
-                && _triggerInjector != null
-                && _weightInjector != null)
-            {
-                return;
-            }
-
-            DisposePlaybackSession();
-
-            _runtimeController = controller;
-            _sessionRegistry = controller.InputSourceRegistry;
-            _analogInjector = new RecAnalogInjector(controller.InputSourceRegistry);
-            _triggerInjector = new RecTriggerInjector(
-                id => controller.TryGetExpressionTriggerSourceById(id, out ExpressionTriggerInputSourceBase source)
-                    ? source
-                    : null,
-                () => CollectTriggerSources(controller.InputSourceRegistry));
-            _expressionInjector = new RecExpressionInjector(() => controller.ExpressionActivationGate);
-            _valueProviderInjector = new RecValueProviderInjector(
-                controller.InputSourceRegistry,
-                () => controller.BlendShapeCount);
-            _weightInjector = new RecWeightInjector(() => controller.WeightInjectionGate);
-            _playbackUseCase = new PlaybackUseCase(
-                _weightInjector,
-                _triggerInjector,
-                _expressionInjector,
-                _analogInjector,
-                _valueProviderInjector);
-            _playbackUseCase.Completed += HandlePlaybackCompleted;
-        }
-
-        private void DisposePlaybackSession()
-        {
-            if (_playbackUseCase != null)
-            {
-                _playbackUseCase.Completed -= HandlePlaybackCompleted;
-                _playbackUseCase.StopPlayback();
-                _playbackUseCase = null;
-            }
-
-            _analogInjector = null;
-            _triggerInjector = null;
-            _expressionInjector = null;
-            _valueProviderInjector = null;
-            _weightInjector = null;
-            _runtimeController = null;
-            _sessionRegistry = null;
-        }
-
         private void DisposeRecordingSession()
         {
             if (_recordingUseCase != null)
             {
+                // 記録点を先に止める（フレーム境界。止めると OnCaptureStopped で Footer が書かれる）。
+                // FacialController の再初期化・無効化で既に止まっていれば、録画もそこで終わっている。
+                if (_recordingController != null && _recordingController.IsCapturingSourceOutput && _recordingUseCase.IsRecording)
+                {
+                    _recordingController.StopSourceOutputCapture();
+                }
+
                 _recordingUseCase.StopRecording();
                 _recordingUseCase.Dispose();
                 _recordingUseCase = null;
             }
+
+            _recordingController = null;
 
             if (_streamWriter != null)
             {
@@ -614,11 +536,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
             return true;
         }
 
-        private void HandlePlaybackCompleted()
-        {
-            Completed?.Invoke();
-        }
-
         private bool TryEnsureReady(out FacialController controller, out FacialProfile profile)
         {
             controller = _facialController != null
@@ -640,18 +557,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                 return false;
             }
 
-            if (controller.InputObservationBus == null)
-            {
-                UnityEngine.Debug.LogWarning("REC operation was ignored because the FacialController input observation bus was unavailable.");
-                return false;
-            }
-
-            if (controller.InputSourceRegistry == null)
-            {
-                UnityEngine.Debug.LogWarning("REC operation was ignored because the FacialController input source registry was unavailable.");
-                return false;
-            }
-
             profile = controller.CurrentProfile.Value;
             return true;
         }
@@ -665,34 +570,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
             }
 
             return controller.gameObject.name;
-        }
-
-        private static void GetQueueCapacities(int blendShapeCount, out int floatCapacity, out int byteCapacity)
-        {
-            int safeCount = Math.Max(0, blendShapeCount);
-            int maskByteCount = (safeCount + 7) / 8;
-            floatCapacity = Math.Max(128, checked(4 * safeCount));
-            byteCapacity = Math.Max(64, checked(4 * maskByteCount));
-        }
-
-        private static IReadOnlyList<ExpressionTriggerInputSourceBase> CollectTriggerSources(IInputSourceRegistry registry)
-        {
-            var triggerSources = new List<ExpressionTriggerInputSourceBase>();
-            IReadOnlyList<string> registeredIds = registry.RegisteredIds ?? Array.Empty<string>();
-            for (int i = 0; i < registeredIds.Count; i++)
-            {
-                if (!registry.TryResolve(registeredIds[i], out IInputSource source))
-                {
-                    continue;
-                }
-
-                if (source is ExpressionTriggerInputSourceBase triggerSource)
-                {
-                    triggerSources.Add(triggerSource);
-                }
-            }
-
-            return triggerSources;
         }
     }
 }

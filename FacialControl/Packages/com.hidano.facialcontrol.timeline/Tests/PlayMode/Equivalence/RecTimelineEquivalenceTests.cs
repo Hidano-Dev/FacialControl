@@ -49,6 +49,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// Unity Test Framework は <c>[UnityTest]</c> と <c>[TestCaseSource]</c> の併用に対応しない（IEnumerator を返す通常のテストとして
         /// 組まれて失敗する）ため、1 テストの中でシナリオを順に回し、不一致をまとめて報告する。
         /// </remarks>
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
         [UnityTest]
         public IEnumerator EnabledScenarios_TimelineMatchesRecPlaybackEveryFrame()
         {
@@ -92,6 +93,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         /// <summary>同じシナリオの REC 再生を 2 回記録すると、全フレームが一致する（正解側が決定的であること）。</summary>
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
         [UnityTest]
         public IEnumerator Harness_RecPlaybackTwice_IsDeterministic()
         {

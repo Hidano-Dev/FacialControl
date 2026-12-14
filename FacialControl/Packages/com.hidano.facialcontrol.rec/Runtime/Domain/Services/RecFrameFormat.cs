@@ -1,0 +1,656 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
+using Hidano.FacialControl.Rec.Domain.Models;
+
+namespace Hidano.FacialControl.Rec.Domain.Services
+{
+    /// <summary>
+    /// REC の記録ファイル <c>.fcrec</c> の形式 v2（HID-581）。入力源ごとの出力をフレーム単位で持つ。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// REC は入力源ごとの出力で記録する（HID-576 の案 A-2）。1 フレームの中身は <see cref="SourceOutputFrame"/>
+    /// （HID-580 の記録点が埋める）そのもので、前のフレームから変わった部分だけを書く（<see cref="RecFrameState"/>）。
+    /// </para>
+    /// <para>
+    /// 時刻は「フレーム番号 + そのフレームの dt」で持つ。実時刻（壁時計）は Footer のメタデータとしてだけ残す
+    /// （HID-576 の 2/3 の T1〜T3: 記録と再生で時計を混ぜない）。
+    /// </para>
+    /// <para>
+    /// v1（操作のイベント列）は読まない（HID-576 の決定 3）。v1 のファイルを開くと、読めない理由が分かるエラーになる。
+    /// </para>
+    /// <para>
+    /// ファイルの構成（すべてリトルエンディアン）:
+    /// <list type="bullet">
+    /// <item>Header（16 byte）: "FREC"、版（uint16 = 2）、flags（uint16 = 0）、録画開始の実時刻（Unix ミリ秒、int64）</item>
+    /// <item>レコードの並び: 種類（1 byte）+ 本体の長さ（int32）+ 本体</item>
+    /// <item>
+    /// 先頭は Session（1 回だけ）: 開始オフセット秒・目線ボーンのパス・記録開始時の設定のスナップショット
+    /// （<see cref="DownstreamConfigSnapshot"/>）
+    /// </item>
+    /// <item>Layout: レイアウトが変わったフレームの直前。そのフレームの Frame が必ず続く</item>
+    /// <item>Frame: フレーム番号・dt・差分。変化が無く dt も同じフレームは書かない</item>
+    /// <item>Footer（最後に 1 回）: フレーム数・dt の合計・実時刻の録画長・レコード数</item>
+    /// </list>
+    /// </para>
+    /// <para>
+    /// Footer が無いファイル（録画中に落ちた等）は、最後の完全なフレームまで読む。
+    /// </para>
+    /// </remarks>
+    public static class RecFrameFormat
+    {
+        /// <summary>今の形式の版。</summary>
+        public const ushort CurrentFormatVersion = 2;
+
+        /// <summary>読まなくなった旧形式（操作のイベント列）の版。</summary>
+        public const ushort LegacyFormatVersion = 1;
+
+        public const int HeaderSize = 16;
+
+        /// <summary>レコードの枠（種類 1 byte + 長さ int32）の大きさ。</summary>
+        public const int RecordHeaderSize = 5;
+
+        public const byte SessionRecordKind = 1;
+        public const byte LayoutRecordKind = 2;
+        public const byte FrameRecordKind = 3;
+        public const byte FooterRecordKind = 0x7F;
+
+        private const int FooterPayloadSize = 8 + 8 + 8 + 4;
+
+        /// <summary>Footer のレコードの大きさ（枠を含む）。</summary>
+        public const int FooterRecordSize = RecordHeaderSize + FooterPayloadSize;
+
+        private const byte MagicF = (byte)'F';
+        private const byte MagicR = (byte)'R';
+        private const byte MagicE = (byte)'E';
+        private const byte MagicC = (byte)'C';
+
+        /// <summary>v1 のファイルを開いたときのエラー。</summary>
+        public const string LegacyVersionError =
+            "This .fcrec file is format version 1, which is no longer supported. "
+            + "REC v2 records each input source's output per frame (HID-581) and cannot read the old event-based takes. "
+            + "Re-record the take with the current version.";
+
+        // ================================================================
+        // 書く
+        // ================================================================
+
+        /// <summary>Header を書く。</summary>
+        public static int WriteHeader(Span<byte> destination, long startedAtUnixMilliseconds)
+        {
+            if (destination.Length < HeaderSize)
+            {
+                throw new ArgumentException("Destination is too small for the REC header.", nameof(destination));
+            }
+
+            destination[0] = MagicF;
+            destination[1] = MagicR;
+            destination[2] = MagicE;
+            destination[3] = MagicC;
+            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(4, 2), CurrentFormatVersion);
+            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(6, 2), 0);
+            BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(8, 8), startedAtUnixMilliseconds);
+            return HeaderSize;
+        }
+
+        /// <summary>Session のレコードを書く（録画の開始時に 1 回。確保を伴う）。</summary>
+        public static void WriteSessionRecord(
+            RecByteWriter writer,
+            DownstreamConfigSnapshot snapshot,
+            double startOffsetSeconds,
+            string leftEyeBonePath,
+            string rightEyeBonePath)
+        {
+            if (writer == null) throw new ArgumentNullException(nameof(writer));
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+
+            int start = writer.BeginRecord(SessionRecordKind);
+            writer.WriteDouble(startOffsetSeconds);
+            writer.WriteString(leftEyeBonePath);
+            writer.WriteString(rightEyeBonePath);
+
+            WriteStrings(writer, snapshot.BlendShapeNames);
+            writer.WriteInt32(snapshot.BaseValues.Count);
+            for (int i = 0; i < snapshot.BaseValues.Count; i++)
+            {
+                writer.WriteSingle(snapshot.BaseValues[i]);
+            }
+
+            writer.WriteInt32(snapshot.Layers.Count);
+            for (int i = 0; i < snapshot.Layers.Count; i++)
+            {
+                LayerConfigSnapshot layer = snapshot.Layers[i];
+                writer.WriteString(layer.Name);
+                writer.WriteInt32(layer.Priority);
+                writer.WriteByte((byte)layer.ExclusionMode);
+            }
+
+            writer.WriteInt32(snapshot.Expressions.Count);
+            for (int i = 0; i < snapshot.Expressions.Count; i++)
+            {
+                ExpressionConfigSnapshot expression = snapshot.Expressions[i];
+                writer.WriteBool(expression != null);
+                if (expression == null)
+                {
+                    continue;
+                }
+
+                writer.WriteString(expression.Id);
+                writer.WriteString(expression.Layer);
+                writer.WriteInt32((int)expression.OverrideMask);
+                WriteStrings(writer, expression.SuppressedExpressionIds);
+            }
+
+            writer.WriteInt32(snapshot.GazeChannels.Count);
+            for (int i = 0; i < snapshot.GazeChannels.Count; i++)
+            {
+                GazeChannelConfigSnapshot channel = snapshot.GazeChannels[i];
+                writer.WriteString(channel.ChannelId);
+                writer.WriteSingle(channel.LookUpAngle);
+                writer.WriteSingle(channel.LookDownAngle);
+                writer.WriteSingle(channel.OuterYawAngle);
+                writer.WriteSingle(channel.InnerYawAngle);
+                writer.WriteInt32(channel.Biases.Count);
+                for (int b = 0; b < channel.Biases.Count; b++)
+                {
+                    writer.WriteString(channel.Biases[b].ExpressionId);
+                    writer.WriteSingle(channel.Biases[b].Amount);
+                }
+            }
+
+            writer.EndRecord(start);
+        }
+
+        /// <summary><paramref name="frame"/> の今のレイアウトを Layout のレコードにして書く。</summary>
+        public static void WriteLayoutRecord(RecByteWriter writer, SourceOutputFrame frame)
+        {
+            if (writer == null) throw new ArgumentNullException(nameof(writer));
+            if (frame == null) throw new ArgumentNullException(nameof(frame));
+
+            int slots = frame.LayerCount * frame.SlotsPerLayer;
+            if (slots > ushort.MaxValue || frame.ExpressionCount > ushort.MaxValue)
+            {
+                throw new InvalidOperationException(
+                    $"REC v2 records at most {ushort.MaxValue} slots and expressions (slots: {slots}, expressions: {frame.ExpressionCount}).");
+            }
+
+            int start = writer.BeginRecord(LayoutRecordKind);
+            writer.WriteInt64(frame.FrameIndex);
+            writer.WriteInt32(frame.LayerCount);
+            writer.WriteInt32(frame.SlotsPerLayer);
+            writer.WriteInt32(frame.BlendShapeCount);
+            writer.WriteInt32(frame.ExpressionCount);
+            for (int i = 0; i < frame.ExpressionCount; i++)
+            {
+                writer.WriteString(frame.GetExpressionId(i));
+            }
+
+            writer.WriteInt32(frame.GazeCount);
+            for (int i = 0; i < frame.GazeCount; i++)
+            {
+                writer.WriteString(frame.GetGazeChannelId(i));
+                writer.WriteBool(frame.IsGazeLeftEye(i));
+            }
+
+            writer.EndRecord(start);
+        }
+
+        /// <summary>Footer のレコードを書く（確保しない）。</summary>
+        public static int WriteFooterRecord(
+            Span<byte> destination,
+            long frameCount,
+            double durationSeconds,
+            double wallClockSeconds,
+            uint recordCount)
+        {
+            if (destination.Length < FooterRecordSize)
+            {
+                throw new ArgumentException("Destination is too small for the REC footer.", nameof(destination));
+            }
+
+            destination[0] = FooterRecordKind;
+            BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(1, 4), FooterPayloadSize);
+            BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(5, 8), frameCount);
+            BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(13, 8), BitConverter.DoubleToInt64Bits(durationSeconds));
+            BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(21, 8), BitConverter.DoubleToInt64Bits(wallClockSeconds));
+            BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(29, 4), recordCount);
+            return FooterRecordSize;
+        }
+
+        /// <summary>
+        /// <paramref name="frame"/> のレイアウトで、1 フレームのレコード（Layout + Frame）が取り得る大きさの見込み。
+        /// 全スロットの全成分が変わり、状態入力源は <paramref name="stateSourceCount"/> 個とする（スロットの id 文字列は含まない）。
+        /// </summary>
+        public static int EstimateMaxFrameRecordSize(SourceOutputFrame frame, int stateSourceCount = 4)
+        {
+            if (frame == null) throw new ArgumentNullException(nameof(frame));
+
+            long bs = frame.BlendShapeCount;
+            long e = frame.ExpressionCount;
+            long slots = (long)frame.LayerCount * frame.SlotsPerLayer;
+            long bitsE = (e + 7) / 8;
+            long size = RecordHeaderSize + 8 + 4 + 1;
+            size += frame.LayerCount * 5L;
+            size += 2 + (2 * e);
+            size += 2 + (stateSourceCount * (bitsE + (4 * e) + 2 + (2 * e)));
+            size += frame.GazeCount * 9L;
+            size += 2 + (slots * (2 + 1 + 1 + (4 * bs) + ((bs + 7) / 8) + 1 + (4 * bs) + 1 + bitsE + (8 * e) + 2 + (2 * e)));
+            return (int)Math.Min(int.MaxValue / 2, size);
+        }
+
+        // ================================================================
+        // 読む
+        // ================================================================
+
+        /// <summary>
+        /// <c>.fcrec</c> v2 を読む。v1 は <see cref="LegacyVersionError"/> で失敗する。
+        /// Footer が無ければ最後の完全なフレームまで読み、<see cref="RecFrameRecording.RecoveredFromTruncatedTail"/> を立てる。
+        /// </summary>
+        public static bool TryRead(ReadOnlySpan<byte> source, out RecFrameRecording recording, out string error)
+        {
+            recording = null;
+            error = null;
+
+            if (source.Length < HeaderSize)
+            {
+                error = "REC data is shorter than the header.";
+                return false;
+            }
+
+            if (source[0] != MagicF || source[1] != MagicR || source[2] != MagicE || source[3] != MagicC)
+            {
+                error = "REC data does not start with the FREC magic.";
+                return false;
+            }
+
+            ushort formatVersion = BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(4, 2));
+            if (formatVersion == LegacyFormatVersion)
+            {
+                error = LegacyVersionError;
+                return false;
+            }
+
+            if (formatVersion != CurrentFormatVersion)
+            {
+                error = $"Unsupported REC format version {formatVersion}. Expected {CurrentFormatVersion}.";
+                return false;
+            }
+
+            ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(source.Slice(6, 2));
+            if (flags != 0)
+            {
+                error = $"Unsupported REC header flags 0x{flags:X4}.";
+                return false;
+            }
+
+            long startedAtUnixMilliseconds = BinaryPrimitives.ReadInt64LittleEndian(source.Slice(8, 8));
+            byte[] data = source.ToArray();
+            var strings = new RecStringTable();
+            var records = new List<RecFrameRecording.Record>();
+            var state = new RecFrameState();
+
+            bool hasSession = false;
+            double startOffsetSeconds = 0d;
+            string leftEyeBonePath = null;
+            string rightEyeBonePath = null;
+            DownstreamConfigSnapshot snapshot = null;
+            RecFrameLayout pendingLayout = null;
+            int pendingLayoutOffset = 0;
+            int pendingLayoutLength = 0;
+            bool hasLayout = false;
+            long lastFrameIndex = -1;
+            float lastDeltaTime = 0f;
+            double durationSeconds = 0d;
+            bool hasFooter = false;
+            bool truncated = false;
+            long footerFrameCount = 0;
+            double footerDurationSeconds = 0d;
+            double wallClockSeconds = 0d;
+            uint recordCount = 0;
+
+            int position = HeaderSize;
+            try
+            {
+                while (position < data.Length)
+                {
+                    if (data.Length - position < RecordHeaderSize)
+                    {
+                        truncated = true;
+                        break;
+                    }
+
+                    byte kind = data[position];
+                    int payloadLength = BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>(data, position + 1, 4));
+                    if (payloadLength < 0)
+                    {
+                        throw new RecFormatException($"Record length {payloadLength} is invalid.");
+                    }
+
+                    int payloadOffset = position + RecordHeaderSize;
+                    if (data.Length - payloadOffset < payloadLength)
+                    {
+                        truncated = true;
+                        break;
+                    }
+
+                    var payload = new ReadOnlySpan<byte>(data, payloadOffset, payloadLength);
+                    switch (kind)
+                    {
+                        case SessionRecordKind:
+                            if (hasSession)
+                            {
+                                throw new RecFormatException("The session record appears more than once.");
+                            }
+
+                            snapshot = ReadSession(payload, payloadOffset, strings, out startOffsetSeconds,
+                                out leftEyeBonePath, out rightEyeBonePath);
+                            hasSession = true;
+                            recordCount++;
+                            break;
+
+                        case LayoutRecordKind:
+                            RequireSession(hasSession);
+                            if (pendingLayout != null)
+                            {
+                                throw new RecFormatException("Two layout records appear without a frame record between them.");
+                            }
+
+                            pendingLayout = ReadLayout(payload, payloadOffset, strings);
+                            if (pendingLayout.FrameIndex <= lastFrameIndex)
+                            {
+                                throw new RecFormatException($"Layout frame index {pendingLayout.FrameIndex} does not advance.");
+                            }
+
+                            pendingLayoutOffset = payloadOffset;
+                            pendingLayoutLength = payloadLength;
+                            recordCount++;
+                            break;
+
+                        case FrameRecordKind:
+                        {
+                            RequireSession(hasSession);
+                            RecFrameState.ReadFrameHeader(payload, out long frameIndex, out float deltaTime);
+                            if (frameIndex <= lastFrameIndex)
+                            {
+                                throw new RecFormatException($"Frame index {frameIndex} does not advance (previous {lastFrameIndex}).");
+                            }
+
+                            if (lastFrameIndex < 0 && frameIndex != 0)
+                            {
+                                throw new RecFormatException($"The first frame record is frame {frameIndex}, not 0.");
+                            }
+
+                            if (pendingLayout != null)
+                            {
+                                if (pendingLayout.FrameIndex != frameIndex)
+                                {
+                                    throw new RecFormatException(
+                                        $"Layout for frame {pendingLayout.FrameIndex} is followed by frame {frameIndex}.");
+                                }
+
+                                state.Reset(
+                                    pendingLayout.LayerCount,
+                                    pendingLayout.SlotsPerLayer,
+                                    pendingLayout.BlendShapeCount,
+                                    pendingLayout.ExpressionIds.Count,
+                                    pendingLayout.GazeChannelIds.Count);
+                                records.Add(new RecFrameRecording.Record(
+                                    LayoutRecordKind, pendingLayout.FrameIndex, pendingLayoutOffset, pendingLayoutLength, pendingLayout));
+                                pendingLayout = null;
+                                hasLayout = true;
+                            }
+                            else if (!hasLayout)
+                            {
+                                throw new RecFormatException("A frame record appears before any layout record.");
+                            }
+
+                            state.ApplyFrameRecord(payload, payloadOffset, strings);
+
+                            // 書かれなかったフレーム（変化なし）は直前の dt で進んでいる。
+                            long skipped = frameIndex - lastFrameIndex - 1;
+                            durationSeconds += skipped * (double)lastDeltaTime;
+                            durationSeconds += deltaTime;
+                            lastDeltaTime = deltaTime;
+                            lastFrameIndex = frameIndex;
+                            records.Add(new RecFrameRecording.Record(FrameRecordKind, frameIndex, payloadOffset, payloadLength, null));
+                            recordCount++;
+                            break;
+                        }
+
+                        case FooterRecordKind:
+                        {
+                            RequireSession(hasSession);
+                            if (payloadLength != FooterPayloadSize)
+                            {
+                                throw new RecFormatException($"Footer length {payloadLength} is invalid.");
+                            }
+
+                            var reader = new RecByteReader(payload, payloadOffset);
+                            footerFrameCount = reader.ReadInt64();
+                            footerDurationSeconds = reader.ReadDouble();
+                            wallClockSeconds = reader.ReadDouble();
+                            uint footerRecordCount = reader.ReadUInt32();
+                            if (footerFrameCount < lastFrameIndex + 1)
+                            {
+                                throw new RecFormatException(
+                                    $"Footer frame count {footerFrameCount} is smaller than the recorded frames ({lastFrameIndex + 1}).");
+                            }
+
+                            if (footerRecordCount != recordCount)
+                            {
+                                throw new RecFormatException(
+                                    $"Footer record count {footerRecordCount} does not match the records read ({recordCount}).");
+                            }
+
+                            if (pendingLayout != null)
+                            {
+                                throw new RecFormatException("A layout record is not followed by its frame record.");
+                            }
+
+                            if (payloadOffset + payloadLength != data.Length)
+                            {
+                                throw new RecFormatException("REC data has trailing bytes after the footer.");
+                            }
+
+                            hasFooter = true;
+                            break;
+                        }
+
+                        default:
+                            throw new RecFormatException($"Unknown REC record kind {kind}.");
+                    }
+
+                    position = payloadOffset + payloadLength;
+                    if (hasFooter)
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (RecFormatException ex)
+            {
+                error = $"REC data is corrupt at byte {position}: {ex.Message}";
+                return false;
+            }
+
+            if (!hasSession)
+            {
+                error = "REC data has no session record.";
+                return false;
+            }
+
+            long frameCount;
+            if (hasFooter)
+            {
+                frameCount = footerFrameCount;
+                durationSeconds = footerDurationSeconds;
+            }
+            else
+            {
+                truncated = true;
+                frameCount = lastFrameIndex + 1;
+            }
+
+            recording = new RecFrameRecording(
+                formatVersion,
+                startedAtUnixMilliseconds,
+                startOffsetSeconds,
+                leftEyeBonePath,
+                rightEyeBonePath,
+                snapshot,
+                frameCount,
+                durationSeconds,
+                wallClockSeconds,
+                hasFooter,
+                truncated,
+                data,
+                records.ToArray(),
+                strings);
+            return true;
+        }
+
+        private static void RequireSession(bool hasSession)
+        {
+            if (!hasSession)
+            {
+                throw new RecFormatException("The first record must be the session record.");
+            }
+        }
+
+        private static DownstreamConfigSnapshot ReadSession(
+            ReadOnlySpan<byte> payload,
+            int payloadOffset,
+            RecStringTable strings,
+            out double startOffsetSeconds,
+            out string leftEyeBonePath,
+            out string rightEyeBonePath)
+        {
+            var reader = new RecByteReader(payload, payloadOffset);
+            startOffsetSeconds = reader.ReadDouble();
+            leftEyeBonePath = reader.ReadString(strings);
+            rightEyeBonePath = reader.ReadString(strings);
+
+            int maxCount = payload.Length;
+            string[] blendShapeNames = ReadStrings(ref reader, strings, maxCount);
+            var baseValues = new float[reader.ReadCount(maxCount)];
+            for (int i = 0; i < baseValues.Length; i++)
+            {
+                baseValues[i] = reader.ReadSingle();
+            }
+
+            var layers = new LayerConfigSnapshot[reader.ReadCount(maxCount)];
+            for (int i = 0; i < layers.Length; i++)
+            {
+                string name = reader.ReadString(strings);
+                int priority = reader.ReadInt32();
+                byte exclusionMode = reader.ReadByte();
+                if (exclusionMode > (byte)ExclusionMode.Blend)
+                {
+                    throw new RecFormatException($"Exclusion mode {exclusionMode} is invalid.");
+                }
+
+                layers[i] = new LayerConfigSnapshot(name, priority, (ExclusionMode)exclusionMode);
+            }
+
+            var expressions = new ExpressionConfigSnapshot[reader.ReadCount(maxCount)];
+            for (int i = 0; i < expressions.Length; i++)
+            {
+                if (!reader.ReadBool())
+                {
+                    continue;
+                }
+
+                string id = reader.ReadString(strings);
+                string layer = reader.ReadString(strings);
+                var overrideMask = (LayerOverrideMask)reader.ReadInt32();
+                string[] suppressed = ReadStrings(ref reader, strings, maxCount);
+                expressions[i] = new ExpressionConfigSnapshot(id, layer, overrideMask, suppressed);
+            }
+
+            var gazeChannels = new GazeChannelConfigSnapshot[reader.ReadCount(maxCount)];
+            for (int i = 0; i < gazeChannels.Length; i++)
+            {
+                string channelId = reader.ReadString(strings);
+                float lookUp = reader.ReadSingle();
+                float lookDown = reader.ReadSingle();
+                float outerYaw = reader.ReadSingle();
+                float innerYaw = reader.ReadSingle();
+                var biases = new GazeBiasConfigSnapshot[reader.ReadCount(maxCount)];
+                for (int b = 0; b < biases.Length; b++)
+                {
+                    string expressionId = reader.ReadString(strings);
+                    float amount = reader.ReadSingle();
+                    biases[b] = new GazeBiasConfigSnapshot(expressionId, amount);
+                }
+
+                gazeChannels[i] = new GazeChannelConfigSnapshot(channelId, lookUp, lookDown, outerYaw, innerYaw, biases);
+            }
+
+            if (reader.Remaining != 0)
+            {
+                throw new RecFormatException($"The session record has {reader.Remaining} trailing bytes.");
+            }
+
+            return new DownstreamConfigSnapshot(blendShapeNames, baseValues, layers, expressions, gazeChannels);
+        }
+
+        private static RecFrameLayout ReadLayout(ReadOnlySpan<byte> payload, int payloadOffset, RecStringTable strings)
+        {
+            var reader = new RecByteReader(payload, payloadOffset);
+            long frameIndex = reader.ReadInt64();
+            int layerCount = reader.ReadCount(ushort.MaxValue);
+            int slotsPerLayer = reader.ReadCount(ushort.MaxValue);
+            int blendShapeCount = reader.ReadCount(payload.Length * 8 + ushort.MaxValue);
+            if ((long)layerCount * slotsPerLayer > ushort.MaxValue)
+            {
+                throw new RecFormatException($"Slot count {layerCount}x{slotsPerLayer} is too large.");
+            }
+
+            var expressionIds = new string[reader.ReadCount(ushort.MaxValue)];
+            for (int i = 0; i < expressionIds.Length; i++)
+            {
+                expressionIds[i] = reader.ReadString(strings);
+            }
+
+            int gazeCount = reader.ReadCount(payload.Length);
+            var gazeChannelIds = new string[gazeCount];
+            var gazeIsLeftEye = new bool[gazeCount];
+            for (int i = 0; i < gazeCount; i++)
+            {
+                gazeChannelIds[i] = reader.ReadString(strings);
+                gazeIsLeftEye[i] = reader.ReadBool();
+            }
+
+            if (reader.Remaining != 0)
+            {
+                throw new RecFormatException($"The layout record has {reader.Remaining} trailing bytes.");
+            }
+
+            return new RecFrameLayout(frameIndex, layerCount, slotsPerLayer, blendShapeCount, expressionIds, gazeChannelIds, gazeIsLeftEye);
+        }
+
+        private static void WriteStrings(RecByteWriter writer, IReadOnlyList<string> values)
+        {
+            int count = values?.Count ?? 0;
+            writer.WriteInt32(count);
+            for (int i = 0; i < count; i++)
+            {
+                writer.WriteString(values[i]);
+            }
+        }
+
+        private static string[] ReadStrings(ref RecByteReader reader, RecStringTable strings, int maxCount)
+        {
+            var values = new string[reader.ReadCount(maxCount)];
+            for (int i = 0; i < values.Length; i++)
+            {
+                values[i] = reader.ReadString(strings);
+            }
+
+            return values;
+        }
+    }
+}

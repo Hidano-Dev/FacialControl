@@ -1,44 +1,50 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Text;
 using System.Threading;
-using Hidano.FacialControl.Domain.Interfaces;
-using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Rec.Domain.Interfaces;
-using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Rec.Domain.Services;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Rec.Adapters.Recording
 {
     /// <summary>
-    /// Streams REC records to disk on a dedicated writer thread.
+    /// <c>.fcrec</c> v2 のレコードを専用スレッドでファイルへ書き出す（HID-581）。
     /// </summary>
-    public sealed class RecStreamWriter : IRecEventSink, IDisposable
+    /// <remarks>
+    /// <para>
+    /// メインスレッドは <see cref="AppendRecords"/> でレコードの byte 列をキュー（<see cref="RecEventChunkQueue"/>。SPSC、
+    /// セグメントを再利用）へ複製するだけで、I/O を待たない。書き出しスレッドが Header・レコード・Footer を書く。
+    /// </para>
+    /// <para>
+    /// 毎フレームのヒープ確保はしない。キューのセグメントは <see cref="Open"/> で 1 フレームの見込みの数倍の大きさで用意し、
+    /// 書き出しが追いつかないときだけ捨てずにセグメントを足す（そのときだけ確保する）。
+    /// </para>
+    /// </remarks>
+    public sealed class RecStreamWriter : IRecRecordSink, IDisposable
     {
-        private const int DefaultSegmentCapacity = 64;
-        private const int DefaultInitialSegments = 4;
-        private const int DefaultAxisFloatCapacityPerSegment = 128;
-        private const int DefaultByteCapacityPerSegment = 64;
+        private const int SegmentEntryCapacity = 64;
+        private const int InitialSegments = 4;
+        private const int MinSegmentByteCapacity = 64 * 1024;
+        private const int RecordsPerSegmentHint = 8;
         private const double ErrorLogThrottleSeconds = 5d;
         private const int ThreadJoinTimeoutMs = 2000;
         private const int OpenWaitTimeoutMs = 5000;
         private const int MaxOpenAttempts = 16;
 
         private readonly string _filePath;
-        private readonly RecEventChunkQueue _queue;
         private readonly Func<string, Stream> _streamFactory;
         private readonly Action _postFinalizeAction;
         private readonly object _gate = new object();
         private readonly ManualResetEventSlim _openAttempted = new ManualResetEventSlim(false);
 
+        private RecEventChunkQueue _queue;
+        private int _segmentByteCapacity;
         private Thread _thread;
-        private RecBaselineState _baseline = RecBaselineState.Empty;
         private long _startedAtUnixMilliseconds;
-        private int _baselineRecordCount;
+        private long _frameCount;
         private double _durationSeconds;
-        private int _runtimeEventCount;
+        private double _wallClockSeconds;
+        private uint _recordCount;
         private volatile bool _accepting;
         private volatile bool _stopRequested;
         private volatile string _outputFilePath;
@@ -49,43 +55,12 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
         private bool _sessionOpen;
         private bool _disposed;
 
-        public RecStreamWriter(
-            string filePath,
-            int segmentCapacity = DefaultSegmentCapacity,
-            int initialSegments = DefaultInitialSegments,
-            int axisFloatCapacityPerSegment = DefaultAxisFloatCapacityPerSegment,
-            int byteCapacityPerSegment = DefaultByteCapacityPerSegment)
-            : this(
-                filePath,
-                segmentCapacity,
-                initialSegments,
-                axisFloatCapacityPerSegment,
-                byteCapacityPerSegment,
-                CreateFileStream,
-                CreatePostFinalizeAction())
+        public RecStreamWriter(string filePath)
+            : this(filePath, CreateFileStream, CreatePostFinalizeAction())
         {
         }
 
-        public RecStreamWriter(
-            string filePath,
-            int segmentCapacity,
-            int initialSegments,
-            int axisFloatCapacityPerSegment,
-            Func<string, Stream> streamFactory,
-            Action postFinalizeAction)
-            : this(filePath, segmentCapacity, initialSegments, axisFloatCapacityPerSegment,
-                DefaultByteCapacityPerSegment, streamFactory, postFinalizeAction)
-        {
-        }
-
-        public RecStreamWriter(
-            string filePath,
-            int segmentCapacity,
-            int initialSegments,
-            int axisFloatCapacityPerSegment,
-            int byteCapacityPerSegment,
-            Func<string, Stream> streamFactory,
-            Action postFinalizeAction)
+        public RecStreamWriter(string filePath, Func<string, Stream> streamFactory, Action postFinalizeAction)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -93,7 +68,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
             }
 
             _filePath = filePath;
-            _queue = new RecEventChunkQueue(segmentCapacity, initialSegments, axisFloatCapacityPerSegment, byteCapacityPerSegment);
             _streamFactory = streamFactory ?? throw new ArgumentNullException(nameof(streamFactory));
             _postFinalizeAction = postFinalizeAction;
         }
@@ -106,11 +80,17 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
 
         /// <summary>
         /// 直近のセッションで出力ファイルを開けなかったか。ライタースレッドが判定するため
-        /// <see cref="Open"/> 直後は false のことがある。true になったセッションではイベントを書き出さない。
+        /// <see cref="Open"/> 直後は false のことがある。true になったセッションではレコードを書き出さない。
         /// </summary>
         public bool HasOutputFailed => _outputFailed;
 
-        public void Open(RecBaselineState baseline)
+        /// <summary>キューが足りずにセグメントを足した回数（書き出しが追いつかなかった目安）。</summary>
+        public int QueueGrowthCount => _queue?.GrowthCount ?? 0;
+
+        /// <summary>書き出しスレッドが、ここまでに積まれたレコードを全て書き終えたか（テスト用）。</summary>
+        public bool IsDrained => _queue == null || _queue.IsEmpty;
+
+        public void Open(int maxRecordBytes)
         {
             ThrowIfDisposed();
 
@@ -122,11 +102,18 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                     return;
                 }
 
-                _baseline = baseline ?? RecBaselineState.Empty;
+                int segmentBytes = (int)Math.Min(int.MaxValue / 2, Math.Max(MinSegmentByteCapacity, (long)Math.Max(0, maxRecordBytes) * RecordsPerSegmentHint));
+                if (_queue == null || _segmentByteCapacity < segmentBytes)
+                {
+                    _queue = new RecEventChunkQueue(SegmentEntryCapacity, InitialSegments, 1, segmentBytes);
+                    _segmentByteCapacity = segmentBytes;
+                }
+
                 _startedAtUnixMilliseconds = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                _baselineRecordCount = CountBaselineRecords(_baseline);
+                _frameCount = 0;
                 _durationSeconds = 0d;
-                _runtimeEventCount = 0;
+                _wallClockSeconds = 0d;
+                _recordCount = 0;
                 _stopRequested = false;
                 _outputFilePath = null;
                 _outputFailed = false;
@@ -139,7 +126,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
 
                 // 出力先の予約（連番付与）とファイルのオープンはライタースレッドで行い、呼び出し元
                 // （通常は Unity メインスレッド）をストレージ I/O 待ちでブロックしない。
-                // 開くまでに届いたイベントはキューに溜まり、オープン後にまとめて書き出される。
+                // 開くまでに届いたレコードはキューに溜まり、オープン後にまとめて書き出される。
                 _thread = new Thread(WriterLoop)
                 {
                     IsBackground = true,
@@ -149,24 +136,18 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
             }
         }
 
-        public void AppendEvent(in RecEvent evt, ReadOnlySpan<float> payload, ReadOnlySpan<byte> maskBytes = default, string idValue = null)
+        public void AppendRecords(ReadOnlySpan<byte> records, int recordCount)
         {
-            if (!_accepting)
+            if (!_accepting || records.IsEmpty || recordCount <= 0)
             {
                 return;
             }
 
-            if (evt.Kind == RecEventKind.IdDefine && string.IsNullOrWhiteSpace(idValue))
-            {
-                Debug.LogError("REC writer ignored an IdDefine record because idValue was null or empty.");
-                return;
-            }
-
-            // payload（float）と mask（byte）はキューの別区画にコピーされ、ライタースレッドが RecBinaryFormat で書き出す。
-            _queue.Enqueue(in evt, payload, maskBytes, idValue);
+            _queue.EnqueueRecord(records);
+            _recordCount += (uint)recordCount;
         }
 
-        public void Complete(double durationSeconds, int eventCount)
+        public void Complete(long frameCount, double durationSeconds, double wallClockSeconds)
         {
             Thread threadToJoin;
             lock (_gate)
@@ -177,9 +158,10 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 }
 
                 _accepting = false;
-                _stopRequested = true;
+                _frameCount = frameCount;
                 _durationSeconds = durationSeconds;
-                _runtimeEventCount = eventCount;
+                _wallClockSeconds = wallClockSeconds;
+                _stopRequested = true;
                 threadToJoin = _thread;
                 _thread = null;
                 _sessionOpen = false;
@@ -203,7 +185,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 return;
             }
 
-            Debug.Log($"REC writer finalized '{_outputFilePath}' with {_baselineRecordCount + eventCount} records. QueueGrowthCount={_queue.GrowthCount}.");
+            Debug.Log($"REC writer finalized '{_outputFilePath}' with {frameCount} frames and {_recordCount} records. QueueGrowthCount={_queue.GrowthCount}.");
             _postFinalizeAction?.Invoke();
         }
 
@@ -214,16 +196,17 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 return;
             }
 
-            Complete(_durationSeconds, _runtimeEventCount);
+            Complete(_frameCount, _durationSeconds, _wallClockSeconds);
             _disposed = true;
         }
 
         private void WriterLoop()
         {
             Stream stream = null;
-            byte[] buffer = new byte[Math.Max(RecBinaryFormat.HeaderSize, RecBinaryFormat.FooterRecordSize)];
+            byte[] buffer = new byte[Math.Max(RecFrameFormat.HeaderSize, RecFrameFormat.FooterRecordSize)];
             DateTime startedAtUtc = DateTime.UtcNow;
             double nextErrorLogSeconds = 0d;
+            RecEventChunkQueue queue = _queue;
 
             try
             {
@@ -252,8 +235,8 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 {
                     try
                     {
-                        WriteHeader(stream, ref buffer);
-                        WriteBaseline(stream, ref buffer);
+                        int headerSize = RecFrameFormat.WriteHeader(buffer, _startedAtUnixMilliseconds);
+                        stream.Write(buffer, 0, headerSize);
                     }
                     catch (Exception ex)
                     {
@@ -263,10 +246,9 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                     }
                 }
 
-                while (!_stopRequested || !_queue.IsEmpty)
+                while (!_stopRequested || !queue.IsEmpty)
                 {
-                    if (!_queue.TryDequeue(out RecEvent evt, out ReadOnlySpan<float> axes,
-                        out ReadOnlySpan<byte> maskBytes, out string idValue))
+                    if (!queue.TryDequeueRecord(out ReadOnlySpan<byte> record))
                     {
                         Thread.Yield();
                         continue;
@@ -279,7 +261,14 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
 
                     try
                     {
-                        WriteRecord(stream, ref buffer, in evt, axes, maskBytes, idValue);
+                        // Stream.Write(ReadOnlySpan) は実装によってプールの配列を借りるので、自前のバッファに写して書く。
+                        if (buffer.Length < record.Length)
+                        {
+                            Array.Resize(ref buffer, Math.Max(record.Length, buffer.Length * 2));
+                        }
+
+                        record.CopyTo(buffer);
+                        stream.Write(buffer, 0, record.Length);
                     }
                     catch (Exception ex)
                     {
@@ -293,7 +282,10 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
                 {
                     try
                     {
-                        WriteFooter(stream, ref buffer, _durationSeconds, checked((uint)(_baselineRecordCount + _runtimeEventCount)));
+                        int footerSize = RecFrameFormat.WriteFooterRecord(
+                            buffer, _frameCount, _durationSeconds, _wallClockSeconds, _recordCount);
+                        stream.Write(buffer, 0, footerSize);
+                        stream.Flush();
                     }
                     catch (Exception ex)
                     {
@@ -305,221 +297,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Recording
             {
                 stream?.Dispose();
             }
-        }
-
-        private void WriteHeader(Stream stream, ref byte[] buffer)
-        {
-            EnsureBufferCapacity(ref buffer, RecBinaryFormat.HeaderSize);
-            int bytesWritten = RecBinaryFormat.WriteHeader(buffer, _startedAtUnixMilliseconds);
-            stream.Write(buffer, 0, bytesWritten);
-        }
-
-        private void WriteBaseline(Stream stream, ref byte[] buffer)
-        {
-            // RecordingUseCase と同じシードで IdDefine を書く（系1の予約 ID を含む）。食い違うと記録側の index が
-            // ずれて読み戻しが失敗する。
-            RecIdTable idTable = RecIdTable.CreateSeeded(_baseline);
-
-            for (int i = 0; i < idTable.SourceIds.Count; i++)
-            {
-                WriteRecord(
-                    stream,
-                    ref buffer,
-                    RecEvent.CreateIdDefine((ushort)i, RecEvent.IdDefinitionKind.Source),
-                    ReadOnlySpan<float>.Empty,
-                    ReadOnlySpan<byte>.Empty,
-                    idTable.SourceIds[i]);
-            }
-
-            for (int i = 0; i < idTable.ExpressionIds.Count; i++)
-            {
-                WriteRecord(
-                    stream,
-                    ref buffer,
-                    RecEvent.CreateIdDefine((ushort)i, RecEvent.IdDefinitionKind.Expression),
-                    ReadOnlySpan<float>.Empty,
-                    ReadOnlySpan<byte>.Empty,
-                    idTable.ExpressionIds[i]);
-            }
-
-            // 値提供型の BlendShape index と名前の対応（Export が BlendShape を名前で保存するために使う）。
-            for (int i = 0; i < _baseline.BlendShapeNames.Count; i++)
-            {
-                WriteRecord(
-                    stream,
-                    ref buffer,
-                    RecEvent.CreateIdDefine(checked((ushort)i), RecEvent.IdDefinitionKind.BlendShape),
-                    ReadOnlySpan<float>.Empty,
-                    ReadOnlySpan<byte>.Empty,
-                    _baseline.BlendShapeNames[i]);
-            }
-
-            // 目線ボーンのパス（Export が Generic のモデルでも目線ボーンを引けるように）。録画中は変わらないので開始時に 1 回だけ書く。
-            if (_baseline.LeftEyeBonePath != null)
-            {
-                WriteRecord(
-                    stream,
-                    ref buffer,
-                    RecEvent.CreateIdDefine(RecIdTable.GazeLeftEyeIndex, RecEvent.IdDefinitionKind.GazeEyeBonePath),
-                    ReadOnlySpan<float>.Empty,
-                    ReadOnlySpan<byte>.Empty,
-                    _baseline.LeftEyeBonePath);
-            }
-
-            if (_baseline.RightEyeBonePath != null)
-            {
-                WriteRecord(
-                    stream,
-                    ref buffer,
-                    RecEvent.CreateIdDefine(RecIdTable.GazeRightEyeIndex, RecEvent.IdDefinitionKind.GazeEyeBonePath),
-                    ReadOnlySpan<float>.Empty,
-                    ReadOnlySpan<byte>.Empty,
-                    _baseline.RightEyeBonePath);
-            }
-
-            for (int i = 0; i < _baseline.TriggerEntries.Count; i++)
-            {
-                RecBaselineState.TriggerEntry entry = _baseline.TriggerEntries[i];
-                ushort sourceIndex = idTable.GetOrAddSourceId(entry.SourceId);
-                for (int j = 0; j < entry.ExpressionIds.Count; j++)
-                {
-                    ushort expressionIndex = idTable.GetOrAddExpressionId(entry.ExpressionIds[j]);
-                    WriteRecord(stream, ref buffer, RecEvent.CreateBaselineTrigger(sourceIndex, expressionIndex),
-                        ReadOnlySpan<float>.Empty, ReadOnlySpan<byte>.Empty, null);
-                }
-            }
-
-            for (int i = 0; i < _baseline.AnalogEntries.Count; i++)
-            {
-                RecBaselineState.AnalogEntry entry = _baseline.AnalogEntries[i];
-                ushort sourceIndex = idTable.GetOrAddSourceId(entry.SourceId);
-                float[] axes = CopyAxes(entry.Axes);
-                WriteRecord(stream, ref buffer, RecEvent.CreateBaselineAnalog(sourceIndex, checked((byte)axes.Length)), axes,
-                    ReadOnlySpan<byte>.Empty, null);
-            }
-
-            for (int i = 0; i < _baseline.ValueProviderEntries.Count; i++)
-            {
-                RecBaselineState.ValueProviderEntry entry = _baseline.ValueProviderEntries[i];
-                ushort sourceIndex = idTable.GetOrAddSourceId(entry.SourceId);
-                float[] values = CopyValues(entry.Values);
-                byte[] maskBytes = CopyMaskBytes(entry.MaskBytes);
-                RecEvent evt = RecEvent.CreateBaselineValueProvider(sourceIndex, entry.IsValid,
-                    checked((ushort)values.Length), checked((ushort)maskBytes.Length), entry.HasCoverage);
-                WriteRecord(stream, ref buffer, in evt, values, maskBytes, null);
-            }
-
-            // 系1の予約 source は CreateSeeded が登録済み。index 0 とは限らない（trigger / analog / VP が先に並ぶ）。
-            ushort expressionSourceIndex = idTable.GetOrAddSourceId(ExpressionActivationSource.ReservedId);
-            for (int i = 0; i < _baseline.ExpressionEntries.Count; i++)
-            {
-                ushort expressionIndex = idTable.GetOrAddExpressionId(_baseline.ExpressionEntries[i]);
-                RecEvent evt = RecEvent.CreateBaselineExpression(expressionSourceIndex, expressionIndex);
-                WriteRecord(stream, ref buffer, in evt, ReadOnlySpan<float>.Empty, ReadOnlySpan<byte>.Empty, null);
-            }
-
-            for (int i = 0; i < idTable.LayerIds.Count; i++)
-            {
-                WriteRecord(stream, ref buffer, RecEvent.CreateIdDefine((ushort)i, RecEvent.IdDefinitionKind.Layer),
-                    ReadOnlySpan<float>.Empty, ReadOnlySpan<byte>.Empty, idTable.LayerIds[i]);
-            }
-
-            for (int i = 0; i < _baseline.LayerWeightEntries.Count; i++)
-            {
-                LayerWeightEntry entry = _baseline.LayerWeightEntries[i];
-                ushort layerIndex = idTable.GetOrAddLayerId(entry.LayerName);
-                RecEvent evt = RecEvent.CreateBaselineLayerWeight(layerIndex);
-                WriteRecord(stream, ref buffer, in evt, new[] { entry.Weight }, ReadOnlySpan<byte>.Empty, null);
-            }
-        }
-
-        private static void WriteRecord(Stream stream, ref byte[] buffer, in RecEvent evt,
-            ReadOnlySpan<float> values, ReadOnlySpan<byte> maskBytes, string idValue)
-        {
-            int requiredCapacity = evt.Kind == RecEventKind.IdDefine
-                ? RecBinaryFormat.GetMaxRecordSize(GetUtf8ByteCount(idValue), 0, 0, 0)
-                : RecBinaryFormat.GetMaxRecordSize(0,
-                    evt.Kind == RecEventKind.AnalogSample || evt.Kind == RecEventKind.BaselineAnalog ? values.Length : 0,
-                    values.Length, maskBytes.Length);
-            EnsureBufferCapacity(ref buffer, requiredCapacity);
-            int bytesWritten = RecBinaryFormat.WriteRecord(buffer, evt, values, maskBytes, idValue);
-            stream.Write(buffer, 0, bytesWritten);
-        }
-
-        private static void WriteFooter(Stream stream, ref byte[] buffer, double durationSeconds, uint recordCount)
-        {
-            EnsureBufferCapacity(ref buffer, RecBinaryFormat.FooterRecordSize);
-            int bytesWritten = RecBinaryFormat.WriteFooter(buffer, durationSeconds, recordCount);
-            stream.Write(buffer, 0, bytesWritten);
-            stream.Flush();
-        }
-
-        private static int CountBaselineRecords(RecBaselineState baseline)
-        {
-            RecIdTable idTable = RecIdTable.CreateSeeded(baseline);
-            int count = idTable.SourceIds.Count + idTable.ExpressionIds.Count + idTable.LayerIds.Count
-                + baseline.BlendShapeNames.Count
-                + (baseline.LeftEyeBonePath != null ? 1 : 0)
-                + (baseline.RightEyeBonePath != null ? 1 : 0);
-
-            for (int i = 0; i < baseline.TriggerEntries.Count; i++)
-            {
-                count += baseline.TriggerEntries[i].ExpressionIds.Count;
-            }
-
-            count += baseline.AnalogEntries.Count;
-            count += baseline.ValueProviderEntries.Count;
-            count += baseline.ExpressionEntries.Count;
-            count += baseline.LayerWeightEntries.Count;
-            return count;
-        }
-
-        private static float[] CopyAxes(IReadOnlyList<float> axes)
-        {
-            var copied = new float[axes.Count];
-            for (int i = 0; i < copied.Length; i++)
-            {
-                copied[i] = axes[i];
-            }
-
-            return copied;
-        }
-
-        private static float[] CopyValues(IReadOnlyList<float> values)
-        {
-            var copied = new float[values.Count];
-            for (int i = 0; i < copied.Length; i++)
-            {
-                copied[i] = values[i];
-            }
-
-            return copied;
-        }
-
-        private static byte[] CopyMaskBytes(IReadOnlyList<byte> maskBytes)
-        {
-            var copied = new byte[maskBytes.Count];
-            for (int i = 0; i < copied.Length; i++)
-            {
-                copied[i] = maskBytes[i];
-            }
-
-            return copied;
-        }
-
-        private static int GetUtf8ByteCount(string value)
-        {
-            return string.IsNullOrEmpty(value) ? 0 : Encoding.UTF8.GetByteCount(value);
-        }
-
-        private static void EnsureBufferCapacity(ref byte[] buffer, int requiredCapacity)
-        {
-            if (buffer.Length >= requiredCapacity)
-            {
-                return;
-            }
-
-            Array.Resize(ref buffer, requiredCapacity);
         }
 
         private Stream TryCreateStream(out string outputFilePath)

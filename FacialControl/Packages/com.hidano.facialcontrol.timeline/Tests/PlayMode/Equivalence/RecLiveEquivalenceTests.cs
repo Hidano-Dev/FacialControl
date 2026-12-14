@@ -50,6 +50,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// 録画中のライブ出力と全フレーム一致する。
         /// </summary>
         /// <remarks><see cref="RecTimelineEquivalenceTests"/> と同じ理由で、1 テストの中でシナリオを順に回し、不一致をまとめて報告する。</remarks>
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
         [UnityTest]
         public IEnumerator EnabledScenarios_RecPlaybackAndTimelineMatchLiveOutputEveryFrame()
         {
@@ -96,6 +97,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// 仕組みの検査: ライブ録画は表情・目線・Analog・値提供型・レイヤー weight のどれも出力に出す（比べる値が空でない）。
         /// また、ライブ出力を 1 フレームずらしたものは REC 再生と不一致と判定される。
         /// </summary>
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
         [UnityTest]
         public IEnumerator Harness_LiveOutputMovesAndOneFrameShiftIsReportedAsMismatch()
         {

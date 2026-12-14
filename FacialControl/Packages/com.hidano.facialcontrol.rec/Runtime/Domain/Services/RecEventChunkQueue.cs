@@ -100,6 +100,30 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         }
 
         /// <summary>
+        /// Producer-thread only. <c>.fcrec</c> v2 の組み立て済みレコード（byte 列）をそのまま積む（HID-581）。
+        /// 捨てずに、足りなければセグメントを足す。<see cref="TryDequeueRecord"/> で取り出す。
+        /// </summary>
+        public void EnqueueRecord(ReadOnlySpan<byte> bytes)
+        {
+            Segment segment = _producerSegment;
+            if (!segment.CanWrite(0, bytes.Length))
+            {
+                segment = MoveProducerToNextSegment(0, bytes.Length);
+            }
+
+            segment.Write(default, ReadOnlySpan<float>.Empty, bytes, null);
+            Volatile.Write(ref segment.PublishedCount, segment.WriteCount);
+        }
+
+        /// <summary>
+        /// Consumer-thread only. <see cref="EnqueueRecord"/> で積んだレコードを取り出す。span は次の取り出しまで有効。
+        /// </summary>
+        public bool TryDequeueRecord(out ReadOnlySpan<byte> bytes)
+        {
+            return TryDequeue(out _, out _, out bytes, out _);
+        }
+
+        /// <summary>
         /// Consumer-thread only. Returns true when an event is available. The returned axes span is valid until the next TryDequeue call.
         /// </summary>
         public bool TryDequeue(out RecEvent evt, out ReadOnlySpan<float> axes, out string idValue)
@@ -219,6 +243,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             private readonly int[] _axisStarts;
             private readonly float[] _axisValues;
             private readonly int[] _byteStarts;
+            private readonly int[] _byteLengths;
             private readonly byte[] _byteValues;
             private readonly string[] _idValues;
 
@@ -228,6 +253,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 _axisStarts = new int[segmentCapacity];
                 _axisValues = new float[floatCapacityPerSegment];
                 _byteStarts = new int[segmentCapacity];
+                _byteLengths = new int[segmentCapacity];
                 _byteValues = new byte[byteCapacityPerSegment];
                 _idValues = new string[segmentCapacity];
             }
@@ -271,6 +297,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
                 _axisStarts[index] = axisStart;
                 _byteStarts[index] = byteStart;
+                _byteLengths[index] = bytes.Length;
                 _events[index] = evt;
                 _idValues[index] = idValue;
                 AxisWriteCount += floats.Length;
@@ -287,9 +314,10 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 floats = evt.PayloadFloatCount == 0
                     ? ReadOnlySpan<float>.Empty
                     : new ReadOnlySpan<float>(_axisValues, _axisStarts[index], evt.PayloadFloatCount);
-                bytes = evt.MaskByteCount == 0
+                int byteLength = _byteLengths[index];
+                bytes = byteLength == 0
                     ? ReadOnlySpan<byte>.Empty
-                    : new ReadOnlySpan<byte>(_byteValues, _byteStarts[index], evt.MaskByteCount);
+                    : new ReadOnlySpan<byte>(_byteValues, _byteStarts[index], byteLength);
                 ReadCount = index + 1;
             }
 

@@ -1,11 +1,14 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using Hidano.FacialControl.Domain.Adapters;
+using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
+using Hidano.FacialControl.Rec.Adapters.Recording;
 using Hidano.FacialControl.Rec.Application.UseCases;
 using Hidano.FacialControl.Rec.Domain.Interfaces;
 using Hidano.FacialControl.Rec.Domain.Models;
+using Hidano.FacialControl.Rec.Domain.Services;
 using Hidano.FacialControl.Tests.Shared;
 using NUnit.Framework;
 
@@ -46,130 +49,123 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         }
 
         [Test]
-        public void RecordingUseCase_SteadyState_AfterWarmup_AllocatesZeroGC()
+        public void RecordingUseCase_WithStreamWriter_SteadyState_AfterWarmup_AllocatesZeroGC()
         {
-            var observationBus = new FacialInputObservationBus();
-            var clock = new ManualRecClock();
-            var sink = new NullRecEventSink();
-            using var useCase = new RecordingUseCase(observationBus, clock, sink);
+            // 記録点から書き出しスレッドのファイル書き込みまで（HID-581）。計測器は全スレッドの確保を数えるので、
+            // 書き出しスレッドの定常状態も 0 であることを含めて固定する。
+            string directory = Path.Combine(Path.GetTempPath(), "FacialControlRecGcZeroGate", Guid.NewGuid().ToString("N"));
+            string filePath = Path.Combine(directory, "gc.fcrec");
+            try
+            {
+                using var writer = new RecStreamWriter(filePath, CreateFileStream, null);
+                using var useCase = new RecordingUseCase(writer, new ManualRecClock());
+                var buffers = new FrameBuffers(LargeBlendShapeCount);
+                SourceOutputFrame frame = CreateSourceOutputFrame(LargeBlendShapeCount);
+                useCase.OnCaptureStarted(CreateSnapshot(), frame);
 
-            RecBaselineState baseline = new RecBaselineState(
-                new[]
+                for (int i = 0; i < WarmupFrames; i++)
                 {
-                    new RecBaselineState.TriggerEntry("input:trigger", new[] { "smile" }),
-                },
-                new[]
+                    CaptureChangingFrame(frame, buffers, i);
+                    useCase.OnFrameCaptured(frame);
+                }
+
+                // ファイルのオープンと Session のレコードの書き出し（確保を伴う）を計測窓の外で済ませる。
+                WaitUntil(() => writer.OutputFilePath != null && writer.IsDrained, "writer never drained the warmup records");
+
+                int measured = 0;
+                long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
+                    () =>
+                    {
+                        CaptureChangingFrame(frame, buffers, WarmupFrames + measured);
+                        useCase.OnFrameCaptured(frame);
+                        measured++;
+                    },
+                    iterations: MeasurementFrames,
+                    warmupIterations: 1);
+
+                // 書き出しスレッドが計測中のレコードを書き終えるまで待ってから、確保が 0 だったかを見る
+                // （待つ間の確保は計測に入らないが、書き出しは計測窓と重なって走っている）。
+                WaitUntil(() => writer.IsDrained, "writer never drained the measured records");
+
+                Assert.That(writer.QueueGrowthCount, Is.EqualTo(0), "キューが足りずにセグメントを足した（確保した）");
+                Assert.That(allocated, Is.EqualTo(0L),
+                    "RecordingUseCase + RecStreamWriter steady-state path must not allocate GC.");
+
+                useCase.StopRecording();
+                Assert.That(writer.HasOutputFailed, Is.False);
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
                 {
-                    new RecBaselineState.AnalogEntry("input:gaze", new[] { 0f, 0f }),
-                });
+                    Directory.Delete(directory, true);
+                }
+            }
+        }
 
-            useCase.StartRecording(baseline);
+        [Test]
+        public void RecordingUseCase_UnchangedFrames_AfterWarmup_AllocatesZeroGC()
+        {
+            var sink = new NullRecRecordSink();
+            using var useCase = new RecordingUseCase(sink, new ManualRecClock());
+            var buffers = new FrameBuffers(LargeBlendShapeCount);
+            SourceOutputFrame frame = CreateSourceOutputFrame(LargeBlendShapeCount);
+            useCase.OnCaptureStarted(CreateSnapshot(), frame);
 
-            float[] axes = { 0.25f, -0.5f };
             for (int i = 0; i < WarmupFrames; i++)
             {
-                PublishRecordingFrame(useCase, clock, axes, i);
+                CaptureChangingFrame(frame, buffers, 0);
+                useCase.OnFrameCaptured(frame);
             }
 
-            int measured = 0;
             long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
                 () =>
                 {
-                    PublishRecordingFrame(useCase, clock, axes, WarmupFrames + measured);
-                    measured++;
+                    CaptureChangingFrame(frame, buffers, 0);
+                    useCase.OnFrameCaptured(frame);
                 },
                 iterations: MeasurementFrames,
                 warmupIterations: 1);
 
             Assert.That(allocated, Is.EqualTo(0L),
-                "RecordingUseCase steady-state hot path must not allocate GC.");
+                "RecordingUseCase must not allocate GC for unchanged frames.");
 
             useCase.StopRecording();
         }
 
         [Test]
-        public void RecordingUseCase_LargeValueProviderSteadyState_AfterWarmup_AllocatesZeroGC()
+        public void RecFrameCursor_MoveNext_SteadyState_AllocatesZeroGC()
         {
-            var observationBus = new FacialInputObservationBus();
-            var clock = new ManualRecClock();
-            var sink = new NullRecEventSink();
-            using var useCase = new RecordingUseCase(observationBus, clock, sink);
-            float[] values = CreateLargeValues();
-            var mask = CreateFullMask();
-
-            RecBaselineState baseline = new RecBaselineState(
-                null,
-                null,
-                new[]
-                {
-                    new RecBaselineState.ValueProviderEntry(
-                        "input:vector",
-                        true,
-                        CreateMaskBytes(),
-                        values),
-                },
-                null);
-
-            useCase.StartRecording(baseline, LargeBlendShapeCount);
-
-            for (int i = 0; i < WarmupFrames; i++)
+            // 記録したファイルをフレームごとに戻す読み出し（HID-582 の再生が毎フレーム呼ぶ）。
+            var sink = new MemoryRecRecordSink();
+            var useCase = new RecordingUseCase(sink, new ManualRecClock());
+            var buffers = new FrameBuffers(LargeBlendShapeCount);
+            SourceOutputFrame frame = CreateSourceOutputFrame(LargeBlendShapeCount);
+            int frameCount = WarmupFrames + MeasurementFrames + 2;
+            useCase.OnCaptureStarted(CreateSnapshot(), frame);
+            for (int i = 0; i < frameCount; i++)
             {
-                PublishLargeValueProviderFrame(observationBus, clock, values, mask, i);
+                CaptureChangingFrame(frame, buffers, i);
+                useCase.OnFrameCaptured(frame);
             }
 
-            int measured = 0;
+            useCase.StopRecording();
+            Assert.That(RecFrameFormat.TryRead(sink.ToFile(), out RecFrameRecording recording, out string error), Is.True, error);
+
+            RecFrameCursor cursor = recording.CreateCursor();
+            for (int i = 0; i < WarmupFrames; i++)
+            {
+                Assert.That(cursor.MoveNext(), Is.True);
+            }
+
+            bool allMoved = true;
             long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
-                () =>
-                {
-                    values[0] = measured;
-                    PublishLargeValueProviderFrame(observationBus, clock, values, mask, WarmupFrames + measured);
-                    measured++;
-                },
+                () => allMoved &= cursor.MoveNext(),
                 iterations: MeasurementFrames,
                 warmupIterations: 1);
 
-            Assert.That(allocated, Is.EqualTo(0L),
-                "RecordingUseCase large value-provider steady-state hot path must not allocate GC.");
-
-            useCase.StopRecording();
-        }
-
-        [Test]
-        public void RecordingUseCase_WeightSteadyState_AfterWarmup_AllocatesZeroGC()
-        {
-            var observationBus = new FacialInputObservationBus();
-            var clock = new ManualRecClock();
-            var sink = new NullRecEventSink();
-            using var useCase = new RecordingUseCase(observationBus, clock, sink);
-
-            // 全レイヤー weight を毎フレーム変化させる（Req 9.5）。
-            // 基準に無いレイヤーは最初の 1 フレームで IdDefine が追記され、以後は定常状態になる。
-            string[] layers = { "emotion", "lipsync", "eyes" };
-            RecBaselineState baseline = new RecBaselineState(
-                null, null, null, null,
-                new[] { new Hidano.FacialControl.Domain.Models.LayerWeightEntry(layers[0], 1f) });
-
-            useCase.StartRecording(baseline);
-
-            for (int i = 0; i < WarmupFrames; i++)
-            {
-                PublishWeightFrame(useCase, clock, layers, i);
-            }
-
-            int measured = 0;
-            long allocated = ManagedAllocationProbe.MeasureAllocatedBytes(
-                () =>
-                {
-                    PublishWeightFrame(useCase, clock, layers, WarmupFrames + measured);
-                    measured++;
-                },
-                iterations: MeasurementFrames,
-                warmupIterations: 1);
-
-            Assert.That(allocated, Is.EqualTo(0L),
-                "RecordingUseCase weight steady-state hot path must not allocate GC.");
-
-            useCase.StopRecording();
+            Assert.That(allMoved, Is.True);
+            Assert.That(allocated, Is.EqualTo(0L), "RecFrameCursor.MoveNext steady state must not allocate GC.");
         }
 
         [Test]
@@ -301,48 +297,108 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 "FacialInputObservationBus publish hot path must stay zero-alloc when no observers are attached.");
         }
 
-        private static void PublishRecordingFrame(
-            RecordingUseCase useCase,
-            ManualRecClock clock,
-            float[] axes,
-            int frameIndex)
+        private static readonly string[] ExpressionIds = { "smile", "angry", "blink" };
+        private const int Layers = 3;
+        private const int SlotsPerLayer = 4;
+
+        private static SourceOutputFrame CreateSourceOutputFrame(int blendShapeCount)
         {
-            clock.SetElapsedSeconds(frameIndex * DeltaTime);
-            useCase.OnTriggerOn("input:trigger", "smile");
-            useCase.OnTriggerOff("input:trigger", "smile");
-            useCase.OnAnalogSample("input:gaze", axes);
+            var frame = new SourceOutputFrame(Layers, SlotsPerLayer, blendShapeCount, ExpressionIds);
+            frame.SetGazeLayout(new[] { "gaze", "gaze" }, new[] { true, false });
+            frame.EnsureStateSourceCapacity(1);
+            return frame;
         }
 
-        private static void PublishWeightFrame(
-            RecordingUseCase useCase,
-            ManualRecClock clock,
-            string[] layers,
-            int frameIndex)
+        private static DownstreamConfigSnapshot CreateSnapshot()
         {
-            clock.SetElapsedSeconds(frameIndex * DeltaTime);
-            float weight = (frameIndex % 100) / 100f;
-            for (int l = 0; l < layers.Length; l++)
+            return new DownstreamConfigSnapshot(
+                null,
+                null,
+                new[]
+                {
+                    new LayerConfigSnapshot("emotion", 0, ExclusionMode.LastWins),
+                    new LayerConfigSnapshot("lipsync", 1, ExclusionMode.Blend),
+                    new LayerConfigSnapshot("eye", 2, ExclusionMode.Blend),
+                },
+                new[]
+                {
+                    new ExpressionConfigSnapshot("smile", "emotion", LayerOverrideMask.None, null),
+                    new ExpressionConfigSnapshot("angry", "emotion", LayerOverrideMask.None, null),
+                    new ExpressionConfigSnapshot("blink", "eye", LayerOverrideMask.None, null),
+                },
+                null);
+        }
+
+        /// <summary>記録点と同じく毎フレーム全スロットを埋める。値は <paramref name="step"/> ごとに変わる（確保しない）。</summary>
+        private static void CaptureChangingFrame(SourceOutputFrame frame, FrameBuffers buffers, int step)
+        {
+            frame.BeginFrame(DeltaTime);
+            for (int k = 0; k < buffers.Values.Length; k++)
             {
-                useCase.OnLayerWeightSample(layers[l], weight);
+                buffers.Values[k] = ((k + step) % 100) / 100f;
+                buffers.Mask[k] = ((k + step) & 3) != 0;
+            }
+
+            buffers.Handled[0] = true;
+            buffers.Weights[0] = (step % 10) / 10f;
+            buffers.Suppressed[0] = buffers.Weights[0];
+            buffers.Active[0] = step % ExpressionIds.Length;
+
+            for (int l = 0; l < Layers; l++)
+            {
+                frame.SetLayerState(l, 1f - (step % 7) / 10f, true);
+                for (int s = 0; s < SlotsPerLayer; s++)
+                {
+                    frame.RestoreSlot(l, s, SlotIds[s], s == 0 ? InputSourceType.ExpressionTrigger : InputSourceType.ValueProvider,
+                        true, buffers.Values, buffers.Mask, s == 1, buffers.Values);
+                    frame.RestoreSlotExpressionWeights(l, s, s == 0, buffers.Handled, buffers.Weights, buffers.Suppressed);
+                    frame.RestoreSlotActiveExpressions(l, s, s == 0 ? buffers.Active : ReadOnlySpan<int>.Empty);
+                }
+            }
+
+            frame.RestoreSystem1Activated(buffers.Active);
+            frame.RestoreStateSource(0, buffers.Handled, buffers.Weights, buffers.Active);
+            frame.SetStateSourceCount(1);
+            frame.CaptureGaze(0, true, (step % 20) / 20f, -0.25f);
+            frame.CaptureGaze(1, true, -(step % 20) / 20f, -0.25f);
+        }
+
+        private static readonly string[] SlotIds = { "expression", "ifm", "lipsync", "osc" };
+
+        private sealed class FrameBuffers
+        {
+            public readonly float[] Values;
+            public readonly bool[] Mask;
+            public readonly bool[] Handled = new bool[3];
+            public readonly float[] Weights = new float[3];
+            public readonly float[] Suppressed = new float[3];
+            public readonly int[] Active = new int[1];
+
+            public FrameBuffers(int blendShapeCount)
+            {
+                Values = new float[blendShapeCount];
+                Mask = new bool[blendShapeCount];
             }
         }
 
-        private static void PublishLargeValueProviderFrame(
-            FacialInputObservationBus observationBus,
-            ManualRecClock clock,
-            float[] values,
-            BitArray mask,
-            int frameIndex)
+        private static void WaitUntil(Func<bool> condition, string message)
         {
-            clock.SetElapsedSeconds(frameIndex * DeltaTime);
-            var sample = new ValueProviderSample(
-                true,
-                false,
-                true,
-                true,
-                values,
-                mask);
-            observationBus.PublishValueProviderSample("input:vector", in sample);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            while (!condition())
+            {
+                if (stopwatch.ElapsedMilliseconds > 5000)
+                {
+                    Assert.Fail(message);
+                }
+
+                System.Threading.Thread.Sleep(1);
+            }
+        }
+
+        private static Stream CreateFileStream(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         }
 
         private static RecTimeline CreatePlaybackTimeline(int frameCount)
@@ -447,11 +503,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             return values;
         }
 
-        private static BitArray CreateFullMask()
-        {
-            return new BitArray(LargeBlendShapeCount, true);
-        }
-
         private static byte[] CreateMaskBytes()
         {
             var mask = new byte[(LargeBlendShapeCount + 7) / 8];
@@ -486,18 +537,57 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             }
         }
 
-        private sealed class NullRecEventSink : IRecEventSink
+        private sealed class NullRecRecordSink : IRecRecordSink
         {
-            public void Open(RecBaselineState baseline)
+            public void Open(int maxRecordBytes)
             {
             }
 
-            public void AppendEvent(in RecEvent evt, ReadOnlySpan<float> payload, ReadOnlySpan<byte> maskBytes = default, string idValue = null)
+            public void AppendRecords(ReadOnlySpan<byte> records, int recordCount)
             {
             }
 
-            public void Complete(double durationSeconds, int eventCount)
+            public void Complete(long frameCount, double durationSeconds, double wallClockSeconds)
             {
+            }
+        }
+
+        private sealed class MemoryRecRecordSink : IRecRecordSink
+        {
+            private readonly List<byte> _bytes = new List<byte>();
+            private uint _recordCount;
+            private long _frameCount;
+            private double _duration;
+
+            public void Open(int maxRecordBytes)
+            {
+                _bytes.Clear();
+                _recordCount = 0;
+            }
+
+            public void AppendRecords(ReadOnlySpan<byte> records, int recordCount)
+            {
+                _bytes.AddRange(records.ToArray());
+                _recordCount += (uint)recordCount;
+            }
+
+            public void Complete(long frameCount, double durationSeconds, double wallClockSeconds)
+            {
+                _frameCount = frameCount;
+                _duration = durationSeconds;
+            }
+
+            public byte[] ToFile()
+            {
+                var file = new List<byte>();
+                var header = new byte[RecFrameFormat.HeaderSize];
+                RecFrameFormat.WriteHeader(header, 0L);
+                file.AddRange(header);
+                file.AddRange(_bytes);
+                var footer = new byte[RecFrameFormat.FooterRecordSize];
+                RecFrameFormat.WriteFooterRecord(footer, _frameCount, _duration, 0d, _recordCount);
+                file.AddRange(footer);
+                return file.ToArray();
             }
         }
 
