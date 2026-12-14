@@ -314,5 +314,122 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             Assert.AreEqual(0L, allocated, "記録中の毎フレーム処理はヒープ確保をしない");
             useCase.Dispose();
         }
+
+        /// <summary>
+        /// 下流（レイヤー合成と、その先で表情の適用度・active な表情を読む処理）が入力源から読む付随情報の一覧。
+        /// 値と validity（<see cref="IInputSource.TryWriteValues"/>）のほかに、記録はこれらを残す（HID-584）。
+        /// </summary>
+        private static readonly string[] SideInformationReadByDownstream =
+        {
+            nameof(IInputSource.Type),
+            nameof(IInputSource.ContributeMask),
+            nameof(IBlendCoverageSource.ProvidesBlendCoverage),
+            nameof(IBlendCoverageSource.WriteBlendCoverage),
+            nameof(IExpressionWeightSource.TryGetExpressionWeight),
+            nameof(ISuppressionAwareExpressionWeightSource.TryGetSuppressedExpressionWeight),
+            nameof(IActiveExpressionIdSource.ActiveExpressionIds),
+        };
+
+        /// <summary>入力源の本体（Tick・値と validity・形と id）。付随情報には数えない。</summary>
+        private static readonly string[] SourceCoreMembers =
+        {
+            nameof(IInputSource.Id),
+            nameof(IInputSource.BlendShapeCount),
+            nameof(IInputSource.Tick),
+            nameof(IInputSource.TryWriteValues),
+        };
+
+        /// <summary>読まれたメンバーの名前を残す、付随情報をすべて出す入力源。</summary>
+        private sealed class SideInformationSpySource : IInputSource, IBlendCoverageSource,
+            ISuppressionAwareExpressionWeightSource, IActiveExpressionIdSource
+        {
+            private readonly BitArray _mask = new BitArray(new[] { true, true, false });
+            private readonly string[] _active = { "smile" };
+
+            public readonly HashSet<string> Read = new HashSet<string>(StringComparer.Ordinal);
+
+            public string Id { get { Read.Add(nameof(Id)); return "spy"; } }
+            public InputSourceType Type { get { Read.Add(nameof(Type)); return InputSourceType.ExpressionTrigger; } }
+            public int BlendShapeCount { get { Read.Add(nameof(BlendShapeCount)); return BlendShapeNames.Length; } }
+            public BitArray ContributeMask { get { Read.Add(nameof(ContributeMask)); return _mask; } }
+            public bool ProvidesBlendCoverage { get { Read.Add(nameof(ProvidesBlendCoverage)); return true; } }
+            public IReadOnlyList<string> ActiveExpressionIds { get { Read.Add(nameof(ActiveExpressionIds)); return _active; } }
+
+            public void Tick(float deltaTime) => Read.Add(nameof(Tick));
+
+            public bool TryWriteValues(Span<float> output)
+            {
+                Read.Add(nameof(TryWriteValues));
+                output[0] = 0.5f;
+                output[1] = 0.25f;
+                return true;
+            }
+
+            public void WriteBlendCoverage(Span<float> coverage)
+            {
+                Read.Add(nameof(WriteBlendCoverage));
+                coverage.Fill(0.5f);
+            }
+
+            public bool TryGetExpressionWeight(string expressionId, out float weight)
+            {
+                Read.Add(nameof(TryGetExpressionWeight));
+                weight = expressionId == "smile" ? 0.5f : 0f;
+                return expressionId == "smile";
+            }
+
+            public bool TryGetSuppressedExpressionWeight(string expressionId, ExpressionSuppressionState suppression, out float weight)
+            {
+                Read.Add(nameof(TryGetSuppressedExpressionWeight));
+                return TryGetExpressionWeight(expressionId, out weight);
+            }
+        }
+
+        private static HashSet<string> SideInformationReadIn(SideInformationSpySource spy)
+        {
+            var side = new HashSet<string>(spy.Read, StringComparer.Ordinal);
+            side.ExceptWith(SourceCoreMembers);
+            return side;
+        }
+
+        [Test]
+        public void UpdateWeights_Capturing_RecordsEverySideInformationThatLiveDownstreamReads()
+        {
+            var profile = BuildProfile();
+
+            // ライブ: 記録なしで合成し、下流の問い合わせ（表情の適用度）も通す。
+            var liveSpy = new SideInformationSpySource();
+            var live = new LayerUseCase(profile, new ExpressionUseCase(profile), BlendShapeNames,
+                new List<(int, IInputSource)> { (0, liveSpy) });
+            live.UpdateWeights(0.016f);
+            live.UpdateWeights(0.016f);
+            live.TryGetExpressionWeight("smile", out _);
+            live.Dispose();
+
+            // 記録: 同じ入力源の付随情報を記録点がすべて読んで残す。
+            var capturedSpy = new SideInformationSpySource();
+            var capturing = new LayerUseCase(profile, new ExpressionUseCase(profile), BlendShapeNames,
+                new List<(int, IInputSource)> { (0, capturedSpy) });
+            SourceOutputFrame frame = capturing.StartSourceOutputCapture();
+            capturing.UpdateWeights(0.016f);
+
+            HashSet<string> liveSide = SideInformationReadIn(liveSpy);
+            HashSet<string> capturedSide = SideInformationReadIn(capturedSpy);
+            Assert.That(liveSide, Is.SubsetOf(SideInformationReadByDownstream),
+                "下流が一覧に無い付随情報を入力源から読んでいる。一覧と記録（SourceOutputFrame）に足すこと");
+            Assert.That(capturedSide, Is.EquivalentTo(SideInformationReadByDownstream),
+                "記録点は一覧の付随情報をすべて読んで残す");
+
+            int smile = frame.FindExpressionHandle("smile");
+            Assert.IsTrue(frame.IsSlotValid(0, 1));
+            Assert.AreEqual(InputSourceType.ExpressionTrigger, frame.GetSlotType(0, 1));
+            CollectionAssert.AreEqual(new[] { true, true, false }, frame.GetSlotContributeMask(0, 1).ToArray());
+            Assert.IsTrue(frame.SlotProvidesCoverage(0, 1));
+            Assert.IsTrue(frame.TryGetSlotExpressionWeight(0, 1, smile, out float weight));
+            Assert.AreEqual(0.5f, weight, 1e-6f);
+            Assert.AreEqual(1, frame.GetSlotActiveExpressionCount(0, 1));
+            Assert.AreEqual(smile, frame.GetSlotActiveExpressionHandle(0, 1, 0));
+            capturing.Dispose();
+        }
     }
 }
