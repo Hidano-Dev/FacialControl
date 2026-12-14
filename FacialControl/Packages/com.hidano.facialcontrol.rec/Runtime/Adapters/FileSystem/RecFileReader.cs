@@ -48,42 +48,6 @@ namespace Hidano.FacialControl.Rec.Adapters.FileSystem
             return true;
         }
 
-        /// <summary>
-        /// 旧形式 v1（操作のイベント列）を読む。録画は v2 で保存するので、REC の録画・再生では使わない。
-        /// v1 を前提にした Timeline / AnimationClip への書き出し（HID-583 で v2 に作り替える）のためだけに残している。
-        /// </summary>
-        public static bool TryRead(string filePath, out RecBinaryFormat.ReadResult result)
-        {
-            return TryRead(filePath, out result, out _);
-        }
-
-        /// <summary>
-        /// <see cref="TryRead(string, out RecBinaryFormat.ReadResult)"/> と同じく読み込み、読んだバイト列も返す
-        /// （読み込んだ REC の同一性を内容から判定する用途。読めなかったときは null）。
-        /// </summary>
-        public static bool TryRead(string filePath, out RecBinaryFormat.ReadResult result, out byte[] bytes)
-        {
-            result = null;
-            if (!TryReadBytes(filePath, out bytes))
-            {
-                return false;
-            }
-
-            if (!RecBinaryFormat.TryRead(bytes, out result, out string error))
-            {
-                Debug.LogError($"REC load failed for '{filePath}': {error}");
-                bytes = null;
-                return false;
-            }
-
-            if (result.RecoveredFromTruncatedTail)
-            {
-                Debug.LogWarning($"REC load recovered a truncated tail for '{filePath}'.");
-            }
-
-            return true;
-        }
-
         private static bool TryReadBytes(string filePath, out byte[] bytes)
         {
             bytes = null;

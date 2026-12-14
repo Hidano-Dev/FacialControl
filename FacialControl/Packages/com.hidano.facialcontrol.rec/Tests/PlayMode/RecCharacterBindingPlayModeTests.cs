@@ -13,7 +13,6 @@ using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
-using Hidano.FacialControl.Rec.Adapters.Playback;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
 using Hidano.FacialControl.Rec.Adapters.Playable;
 using Hidano.FacialControl.Rec.Adapters.Recording;
@@ -255,16 +254,14 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator StartRecording_SameNameTwice_KeepsBothFilesUnderDistinctPaths()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             Assert.That(binding.StartRecording("same"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             string firstPath = binding.LastRecordingPath;
             byte[] firstBytes = File.ReadAllBytes(firstPath);
 
             Assert.That(binding.StartRecording("same"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             string secondPath = binding.LastRecordingPath;
             yield return null;
@@ -279,14 +276,12 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator GetRecordingNames_AfterRecordingTakes_ListsSavedTakesThatCanBeLoaded()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             Assert.That(binding.StartRecording("listed-a"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
 
             Assert.That(binding.StartRecording("listed-b"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             yield return null;
 
@@ -301,7 +296,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator GetRecordingNames_WhileRecording_ExcludesTheTakeInProgress()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _);
 
             Assert.That(binding.StartRecording("in-progress"), Is.True);
 
@@ -323,14 +318,12 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator LoadRecording_WithoutName_LoadsTheTakeThatWasJustRecorded()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             Assert.That(binding.StartRecording("reload"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
 
             Assert.That(binding.StartRecording("reload"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             yield return null;
 
@@ -342,7 +335,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         public IEnumerator StartRecording_WithInjectedClockAndStartOffset_WritesOffsetAndWallClockMetadata()
         {
             // v2（HID-581）の時刻はフレーム番号と dt。注入した時計は実時刻での録画の長さ（メタデータ）にだけ使う。
-            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _);
             var clock = new ManualRecClock();
             binding.RecordingClock = clock;
             binding.RecordingStartOffsetSeconds = 10d;
@@ -367,7 +360,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator StartRecording_WithoutInjectedClockOrOffset_RecordsFramesFromZero()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _);
 
             Assert.That(binding.RecordingClock, Is.Null);
             Assert.That(binding.RecordingStartOffsetSeconds, Is.EqualTo(0d));
@@ -388,7 +381,7 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [Test]
         public void RecordingStartOffsetSeconds_InvalidValue_ThrowsAndKeepsPreviousValue()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _);
             binding.RecordingStartOffsetSeconds = 2d;
 
             Assert.Throws<ArgumentOutOfRangeException>(() => binding.RecordingStartOffsetSeconds = -1d);
@@ -425,11 +418,10 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator Record_WithExplicitName_TakesPrecedenceOverRecordingName()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             binding.RecordingName = "ignored";
             binding.Record("explicit");
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             yield return null;
 
@@ -442,14 +434,12 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_AfterRecordingNameCollision_LoadsTheNumberedTakeJustRecorded()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             binding.RecordingName = "repeat";
             binding.Record();
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             binding.Record();
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             yield return null;
 
@@ -463,14 +453,12 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_WhileRecording_StopsAndLoadsTheTakeInProgress()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             binding.RecordingName = "in-progress";
             binding.Record();
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             binding.Record();
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
 
             binding.Load();
             yield return null;
@@ -508,12 +496,11 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_WithEmptyRecordingName_LoadsTheTakeThatWasJustRecorded()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             binding.RecordingName = null;
             Assert.That(binding.RecordingName, Is.Empty);
             Assert.That(binding.StartRecording("latest"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             yield return null;
 
@@ -525,10 +512,9 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator StartRecording_WhenOutputFileCannotBeCreated_StopsRecordingAndKeepsPreviousTake()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out _);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);
 
             Assert.That(binding.StartRecording("kept"), Is.True);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
             binding.StopRecording();
             string keptPath = binding.LastRecordingPath;
 
@@ -553,12 +539,10 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator OnDisable_WhileRecording_FinalizesTheRecordingFile()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out FakeAnalogSource analogSource);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out FakeAnalogSource analogSource);
 
             Assert.That(binding.StartRecording("disable-stop"), Is.True);
             analogSource.Publish(0.1f, -0.2f);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
-            bus.PublishAnalog(analogSource.Id, 0.1f, -0.2f);
 
             _gameObject.SetActive(false);
             yield return null;
@@ -571,12 +555,10 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         [UnityTest]
         public IEnumerator OnDestroy_WhileRecording_FinalizesTheRecordingFile()
         {
-            SetupHarness(out _, out RecCharacterBinding binding, out FakeObservationBus bus, out _, out TestTriggerSource triggerSource, out FakeAnalogSource analogSource);
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out FakeAnalogSource analogSource);
 
             Assert.That(binding.StartRecording("destroy-stop"), Is.True);
             analogSource.Publish(0.35f, -0.15f);
-            bus.PublishTriggerOn(triggerSource.Id, "smile");
-            bus.PublishAnalog(analogSource.Id, 0.35f, -0.15f);
 
             GameObject host = _gameObject;
             _gameObject = null;
@@ -660,81 +642,9 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             Assert.That(binding.PlaybackState, Is.EqualTo(RecPlaybackState.Idle));
         }
 
-        [UnityTest]
-        public IEnumerator AnalogInjector_EndInjection_WithoutOriginal_UnregistersInjectedSource()
-        {
-            SetupHarness(out _, out _, out _, out FakeInputSourceRegistry registry, out _, out _);
-
-            var injector = new RecAnalogInjector(registry);
-            RecBaselineState baseline = CreateAnalogOnlyBaseline("input:orphan", 0.4f, -0.2f);
-
-            Assert.That(injector.TryBeginInjection(baseline), Is.True);
-            yield return null;
-
-            Assert.That(registry.TryResolve("input:orphan", out IInputSource injectedSource), Is.True);
-            Assert.That(injectedSource, Is.InstanceOf<IInjectedInputSource>());
-
-            injector.EndInjection();
-            yield return null;
-
-            Assert.That(registry.TryResolve("input:orphan", out _), Is.False);
-        }
-
-        [UnityTest]
-        public IEnumerator AnalogInjector_TryBeginInjection_WhenAnotherInjectedSourceAlreadyOccupiesId_LogsWarningAndSkips()
-        {
-            SetupHarness(out _, out _, out _, out FakeInputSourceRegistry registry, out _, out _);
-
-            var occupiedSource = new StubInjectedInputSource("input:occupied", replacedSource: null);
-            registry.AddSource(occupiedSource);
-
-            var injector = new RecAnalogInjector(registry);
-            RecBaselineState baseline = CreateAnalogOnlyBaseline("input:occupied", 0.6f, -0.3f);
-
-            LogAssert.Expect(
-                LogType.Warning,
-                new Regex("analog.*'input:occupied'"));
-
-            Assert.That(injector.TryBeginInjection(baseline), Is.True);
-            yield return null;
-
-            Assert.That(registry.TryResolve("input:occupied", out IInputSource resolvedSource), Is.True);
-            Assert.That(resolvedSource, Is.SameAs(occupiedSource));
-        }
-
-        [UnityTest]
-        public IEnumerator AnalogInjector_EndInjection_WhenCurrentEntryWasReplaced_PreservesLaterOccupant()
-        {
-            SetupHarness(out _, out _, out _, out FakeInputSourceRegistry registry, out _, out _);
-
-            var originalSource = new FakeAnalogSource("input:analog", 2);
-            registry.AddSource(originalSource);
-
-            var injectorA = new RecAnalogInjector(registry);
-            RecBaselineState baseline = CreateAnalogOnlyBaseline("input:analog", 0.1f, -0.4f);
-
-            Assert.That(injectorA.TryBeginInjection(baseline), Is.True);
-            Assert.That(registry.TryResolve("input:analog", out IInputSource injectorASource), Is.True);
-            Assert.That(injectorASource, Is.InstanceOf<IInjectedInputSource>());
-
-            var injectorBSource = new StubInjectedInputSource("input:analog", originalSource);
-            registry.Replace(AdapterSlug.Parse("input"), "analog", injectorBSource);
-
-            LogAssert.Expect(
-                LogType.Warning,
-                new Regex("analog.*'input:analog'"));
-
-            injectorA.EndInjection();
-            yield return null;
-
-            Assert.That(registry.TryResolve("input:analog", out IInputSource resolvedSource), Is.True);
-            Assert.That(resolvedSource, Is.SameAs(injectorBSource));
-        }
-
         private void SetupHarness(
             out FacialController controller,
             out RecCharacterBinding binding,
-            out FakeObservationBus bus,
             out FakeInputSourceRegistry registry,
             out TestTriggerSource triggerSource,
             out FakeAnalogSource analogSource)
@@ -751,18 +661,14 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             controller.CharacterSO = _characterSo;
 
             FacialProfile profile = CreateProfile();
-            bus = new FakeObservationBus();
             registry = new FakeInputSourceRegistry();
             triggerSource = new TestTriggerSource("input:trigger");
             analogSource = new FakeAnalogSource("input:gaze", 2);
             registry.AddSource(triggerSource);
             registry.AddSource(analogSource);
 
-            // 4 ポート注入は all-or-nothing の事前検査で系1（ExpressionActivationGate）と値提供型（BlendShapeCount > 0）
-            // の準備も要求するため、初期化済みコントローラと同じ面を揃える。
+            // 初期化済みコントローラと同じ面（系1 と LayerUseCase）を揃える。
             var expressionUseCase = new ExpressionUseCase(profile);
-            expressionUseCase.SetActivationObserver(bus);
-            // 5 ポート確立は weight gate（FacialController.WeightInjectionGate = LayerUseCase）の解決も要求する。
             var layerUseCase = new LayerUseCase(profile, expressionUseCase, new[] { "Smile" });
 
             SetControllerPrivateField(controller, "_isInitialized", true);
@@ -770,53 +676,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             SetControllerPrivateField(controller, "_blendShapeNames", new[] { "Smile" });
             SetControllerPrivateField(controller, "_expressionUseCase", expressionUseCase);
             SetControllerPrivateField(controller, "_layerUseCase", layerUseCase);
-            SetControllerPrivateField(controller, "_inputObservationBus", bus);
-            SetControllerPrivateField(controller, "_inputSourceRegistry", registry);
-        }
-
-        private void SetupFullCoverageHarness(
-            out FacialController controller,
-            out RecCharacterBinding binding,
-            out FakeObservationBus bus,
-            out FakeInputSourceRegistry registry,
-            out FakeValueProvider valueProvider,
-            out Expression expression)
-        {
-            _gameObject = new GameObject("RecCharacterBindingFullCoverageHost");
-            _gameObject.AddComponent<Animator>();
-
-            controller = _gameObject.AddComponent<FacialController>();
-            binding = _gameObject.AddComponent<RecCharacterBinding>();
-            binding.FacialController = controller;
-
-            _characterSo = ScriptableObject.CreateInstance<TestCharacterProfileSO>();
-            _characterSo.name = TestAssetName;
-            controller.CharacterSO = _characterSo;
-
-            var profile = new FacialProfile(
-                "1.0.0",
-                new[] { new LayerDefinition("emotion", 0, ExclusionMode.LastWins) },
-                new[] { new Expression("smile", "Smile", "emotion") });
-            expression = profile.FindExpressionById("smile").Value;
-            bus = new FakeObservationBus();
-            registry = new FakeInputSourceRegistry();
-            valueProvider = new FakeValueProvider("input:values", 1);
-            registry.AddSource(valueProvider);
-
-            var expressionUseCase = new ExpressionUseCase(profile);
-            expressionUseCase.SetActivationObserver(bus);
-            var layerUseCase = new LayerUseCase(
-                profile,
-                expressionUseCase,
-                new[] { "Smile" },
-                new[] { (layerIdx: 0, source: (IInputSource)valueProvider) });
-
-            SetControllerPrivateField(controller, "_isInitialized", true);
-            SetControllerPrivateField(controller, "_currentProfile", (FacialProfile?)profile);
-            SetControllerPrivateField(controller, "_blendShapeNames", new[] { "Smile" });
-            SetControllerPrivateField(controller, "_expressionUseCase", expressionUseCase);
-            SetControllerPrivateField(controller, "_layerUseCase", layerUseCase);
-            SetControllerPrivateField(controller, "_inputObservationBus", bus);
             SetControllerPrivateField(controller, "_inputSourceRegistry", registry);
         }
 
@@ -853,13 +712,11 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                         new[] { new BlendShapeMapping("Smile", 1f) }),
                 });
             smile = profile.FindExpressionById("smile").Value;
-            var bus = new FakeObservationBus();
             registry = new FakeInputSourceRegistry();
             valueProvider = new FakeValueProvider("input:values", ReplayBlendShapeNames.Length);
             registry.AddSource(valueProvider);
 
             var expressionUseCase = new ExpressionUseCase(profile);
-            expressionUseCase.SetActivationObserver(bus);
             var layerUseCase = new LayerUseCase(
                 profile,
                 expressionUseCase,
@@ -871,7 +728,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             SetControllerPrivateField(controller, "_blendShapeNames", ReplayBlendShapeNames);
             SetControllerPrivateField(controller, "_expressionUseCase", expressionUseCase);
             SetControllerPrivateField(controller, "_layerUseCase", layerUseCase);
-            SetControllerPrivateField(controller, "_inputObservationBus", bus);
             SetControllerPrivateField(controller, "_inputSourceRegistry", registry);
         }
 
@@ -943,16 +799,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
                 new[] { new Expression("smile", "Smile", "emotion") });
         }
 
-        private static RecBaselineState CreateAnalogOnlyBaseline(string sourceId, params float[] axes)
-        {
-            return new RecBaselineState(
-                Array.Empty<RecBaselineState.TriggerEntry>(),
-                new[]
-                {
-                    new RecBaselineState.AnalogEntry(sourceId, axes),
-                });
-        }
-
         /// <summary>
         /// FacialController の初期化済み状態を公開 API だけで再現する手段（CharacterSO からの実初期化を
         /// 伴わない差し替え）が無いため、テスト準備としてのみ private フィールドを注入する。assert は公開 API の観測結果に限る。
@@ -962,68 +808,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
             FieldInfo field = typeof(FacialController).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
             Assert.That(field, Is.Not.Null, $"Missing private field '{fieldName}'.");
             field.SetValue(controller, value);
-        }
-
-        private sealed class FakeObservationBus : Hidano.FacialControl.Domain.Adapters.IFacialInputObservationBus
-        {
-            private Hidano.FacialControl.Domain.Adapters.IFacialInputObserver _observer;
-
-            public bool HasObservers => _observer != null;
-
-            public void Subscribe(Hidano.FacialControl.Domain.Adapters.IFacialInputObserver observer)
-            {
-                _observer = observer;
-            }
-
-            public void Unsubscribe(Hidano.FacialControl.Domain.Adapters.IFacialInputObserver observer)
-            {
-                if (ReferenceEquals(_observer, observer))
-                {
-                    _observer = null;
-                }
-            }
-
-            public void OnTriggerOn(string sourceId, string expressionId)
-            {
-                _observer?.OnTriggerOn(sourceId, expressionId);
-            }
-
-            public void OnTriggerOff(string sourceId, string expressionId)
-            {
-                _observer?.OnTriggerOff(sourceId, expressionId);
-            }
-
-            public void PublishAnalogSample(string sourceId, ReadOnlySpan<float> axes)
-            {
-                _observer?.OnAnalogSample(sourceId, axes);
-            }
-
-            public void PublishValueProviderSample(string sourceId, in ValueProviderSample sample)
-            {
-                _observer?.OnValueProviderSample(sourceId, in sample);
-            }
-
-            public void OnExpressionActivated(string sourceId, string expressionId)
-            {
-                _observer?.OnExpressionActivated(sourceId, expressionId);
-            }
-
-            public void OnExpressionDeactivated(string sourceId, string expressionId)
-            {
-                _observer?.OnExpressionDeactivated(sourceId, expressionId);
-            }
-
-            public void OnLayerWeightSample(string layerName, float weight) { _observer?.OnLayerWeightSample(layerName, weight); }
-
-            public void PublishTriggerOn(string sourceId, string expressionId)
-            {
-                OnTriggerOn(sourceId, expressionId);
-            }
-
-            public void PublishAnalog(string sourceId, params float[] axes)
-            {
-                PublishAnalogSample(sourceId, axes);
-            }
         }
 
         private sealed class FakeInputSourceRegistry : IInputSourceRegistry
@@ -1237,34 +1021,6 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
 
                 _values.AsSpan().CopyTo(output);
                 return true;
-            }
-        }
-
-        private sealed class StubInjectedInputSource : IInputSource, IInjectedInputSource
-        {
-            public StubInjectedInputSource(string id, IInputSource replacedSource)
-            {
-                Id = id;
-                ReplacedSource = replacedSource;
-            }
-
-            public string Id { get; }
-
-            public InputSourceType Type => InputSourceType.ValueProvider;
-
-            public int BlendShapeCount => 0;
-
-            public BitArray ContributeMask { get; } = new BitArray(0);
-
-            public IInputSource ReplacedSource { get; }
-
-            public void Tick(float deltaTime)
-            {
-            }
-
-            public bool TryWriteValues(Span<float> output)
-            {
-                return false;
             }
         }
 

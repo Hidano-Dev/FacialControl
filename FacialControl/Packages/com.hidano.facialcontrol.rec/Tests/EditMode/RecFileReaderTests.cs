@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Generic;
+using System.Buffers.Binary;
 using System.IO;
 using System.Text.RegularExpressions;
+using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
 using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Rec.Domain.Services;
@@ -35,102 +36,61 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
-        public void TryRead_ValidFile_ReturnsTimeline()
+        public void TryReadRecording_ValidFile_ReturnsRecordingAndBytes()
         {
-            RecTimeline expected = CreateTimeline();
-            string filePath = WriteRecordingFile(RecBinaryFormat.Serialize(expected, 123L));
+            byte[] expected = RecFrameTestData.BuildFile(CreateFrames(3));
+            string filePath = WriteRecordingFile(expected);
 
-            bool success = RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result);
+            bool success = RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording, out byte[] bytes);
 
             Assert.That(success, Is.True);
-            Assert.That(result, Is.Not.Null);
-            Assert.That(result.HasFooter, Is.True);
-            Assert.That(result.RecoveredFromTruncatedTail, Is.False);
-            Assert.That(result.Timeline.SourceIds, Is.EqualTo(expected.SourceIds));
-            Assert.That(result.Timeline.ExpressionIds, Is.EqualTo(expected.ExpressionIds));
-            Assert.That(result.Timeline.Events, Is.EqualTo(expected.Events));
-            Assert.That(result.Timeline.GetAnalogAxes(1), Is.EqualTo(expected.GetAnalogAxes(1)));
+            Assert.That(recording, Is.Not.Null);
+            Assert.That(recording.FrameCount, Is.EqualTo(3));
+            Assert.That(recording.RecoveredFromTruncatedTail, Is.False);
+            Assert.That(bytes, Is.EqualTo(expected));
         }
 
         [Test]
-        public void TryRead_TruncatedFile_LogsWarningAndRecoversTimeline()
+        public void TryReadRecording_FileWithoutFooter_LogsWarningAndRecovers()
         {
-            RecTimeline expected = CreateTimeline();
-            byte[] bytes = RecBinaryFormat.Serialize(expected, 123L);
-            Array.Resize(ref bytes, bytes.Length - 2);
-            string filePath = WriteRecordingFile(bytes);
+            string filePath = WriteRecordingFile(RecFrameTestData.BuildFile(CreateFrames(3), withFooter: false));
 
             LogAssert.Expect(LogType.Warning, new Regex("truncated"));
 
-            bool success = RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result);
+            bool success = RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording);
 
             Assert.That(success, Is.True);
-            Assert.That(result, Is.Not.Null);
-            Assert.That(result.HasFooter, Is.False);
-            Assert.That(result.RecoveredFromTruncatedTail, Is.True);
-            Assert.That(result.Timeline.Events, Is.EqualTo(expected.Events));
+            Assert.That(recording.RecoveredFromTruncatedTail, Is.True);
         }
 
         [Test]
-        public void TryRead_MissingFile_LogsErrorAndReturnsFalse()
+        public void TryReadRecording_MissingFile_LogsErrorAndReturnsFalse()
         {
             string filePath = Path.Combine(_tempDirectory, "missing.fcrec");
 
             LogAssert.Expect(LogType.Error, new Regex("REC load failed"));
 
-            bool success = RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result);
+            bool success = RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording, out byte[] bytes);
 
             Assert.That(success, Is.False);
-            Assert.That(result, Is.Null);
+            Assert.That(recording, Is.Null);
+            Assert.That(bytes, Is.Null);
         }
 
         [Test]
-        public void TryRead_UnsupportedVersion_LogsErrorAndReturnsFalse()
+        public void TryReadRecording_Version1File_LogsLegacyErrorAndReturnsFalse()
         {
-            byte[] bytes = RecBinaryFormat.Serialize(CreateTimeline(), 123L);
-            bytes[4] = 2;
-            bytes[5] = 0;
+            byte[] bytes = RecFrameTestData.BuildFile(CreateFrames(1));
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(4, 2), RecFrameFormat.LegacyFormatVersion);
             string filePath = WriteRecordingFile(bytes);
 
-            LogAssert.Expect(LogType.Error, new Regex("REC load failed.*version"));
+            LogAssert.Expect(LogType.Error, new Regex("format version 1"));
 
-            bool success = RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result);
-
-            Assert.That(success, Is.False);
-            Assert.That(result, Is.Null);
-        }
-
-        [Test]
-        public void TryRead_FileWithoutFullInputBaselineFlag_LogsErrorAndReturnsFalse()
-        {
-            byte[] bytes = RecBinaryFormat.Serialize(CreateTimeline(), 123L);
-            bytes[6] = 0;
-            bytes[7] = 0;
-            string filePath = WriteRecordingFile(bytes);
-
-            LogAssert.Expect(LogType.Error, new Regex("FullInputBaseline"));
-
-            bool success = RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result);
+            bool success = RecFileReader.TryReadRecording(filePath, out RecFrameRecording recording, out byte[] read);
 
             Assert.That(success, Is.False);
-            Assert.That(result, Is.Null);
-        }
-
-        [Test]
-        public void TryRead_FileWithoutWeightBaselineFlag_LogsErrorAndReturnsFalse()
-        {
-            // rec-weight-coverage 以前の構造（bit0 のみ）のファイルはレコード内容に関わらず読込拒否する。
-            byte[] bytes = RecBinaryFormat.Serialize(CreateTimeline(), 123L);
-            bytes[6] = (byte)RecHeaderFlags.FullInputBaseline;
-            bytes[7] = 0;
-            string filePath = WriteRecordingFile(bytes);
-
-            LogAssert.Expect(LogType.Error, new Regex("WeightBaseline"));
-
-            bool success = RecFileReader.TryRead(filePath, out RecBinaryFormat.ReadResult result);
-
-            Assert.That(success, Is.False);
-            Assert.That(result, Is.Null);
+            Assert.That(recording, Is.Null);
+            Assert.That(read, Is.Null);
         }
 
         private string WriteRecordingFile(byte[] bytes)
@@ -140,35 +100,16 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             return filePath;
         }
 
-        private static RecTimeline CreateTimeline()
+        private static SourceOutputFrame[] CreateFrames(int count)
         {
-            var baseline = new RecBaselineState(
-                new[]
-                {
-                    new RecBaselineState.TriggerEntry("input:trigger", new[] { "smile" }),
-                },
-                new[]
-                {
-                    new RecBaselineState.AnalogEntry("input:gaze", new[] { 0.25f, -0.75f }),
-                });
-
-            RecEvent[] events =
+            var frames = new SourceOutputFrame[count];
+            for (int i = 0; i < count; i++)
             {
-                RecEvent.CreateTriggerOn(0.1d, 0, 0),
-                RecEvent.CreateAnalogSample(0.25d, 1, 2),
-            };
+                frames[i] = RecFrameTestData.CreateFrame();
+                RecFrameTestData.Fill(frames[i], i, 1f / 60f, i + 1);
+            }
 
-            return new RecTimeline(
-                baseline,
-                events,
-                new[] { "input:trigger", "input:gaze" },
-                new[] { "smile" },
-                0.25d,
-                new IReadOnlyList<float>[]
-                {
-                    Array.Empty<float>(),
-                    new[] { -0.1f, 0.2f },
-                });
+            return frames;
         }
     }
 }

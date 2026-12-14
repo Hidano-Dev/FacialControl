@@ -1,6 +1,5 @@
 using System;
 using System.Threading;
-using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Rec.Domain.Services;
 using NUnit.Framework;
 
@@ -12,96 +11,92 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
     public class RecEventChunkQueueTests : SizedTestFixture
     {
         [Test]
-        public void TryDequeue_ReturnsEventsInFifoOrderAcrossSegments()
+        public void TryDequeueRecord_ReturnsRecordsInFifoOrderAcrossSegments()
         {
-            var queue = new RecEventChunkQueue(segmentCapacity: 2, initialSegments: 2, axisFloatCapacityPerSegment: 4);
+            var queue = new RecEventChunkQueue(segmentCapacity: 2, initialSegments: 2, byteCapacityPerSegment: 8);
 
-            RecEvent first = RecEvent.CreateTriggerOn(0.1d, 0, 0);
-            RecEvent second = RecEvent.CreateAnalogSample(0.2d, 1, 2);
-            RecEvent third = RecEvent.CreateTriggerOff(0.3d, 0, 0);
+            queue.EnqueueRecord(new byte[] { 1, 2 });
+            queue.EnqueueRecord(ReadOnlySpan<byte>.Empty);
+            queue.EnqueueRecord(new byte[] { 3, 4, 5 });
 
-            queue.Enqueue(in first, ReadOnlySpan<float>.Empty);
-            queue.Enqueue(in second, stackalloc float[] { 0.25f, -0.5f });
-            queue.Enqueue(in third, ReadOnlySpan<float>.Empty);
-
-            Assert.That(queue.TryDequeue(out RecEvent dequeuedFirst, out ReadOnlySpan<float> firstAxes, out string firstIdValue), Is.True);
-            Assert.That(dequeuedFirst, Is.EqualTo(first));
-            Assert.That(firstAxes.Length, Is.Zero);
-            Assert.That(firstIdValue, Is.Null);
-
-            Assert.That(queue.TryDequeue(out RecEvent dequeuedSecond, out ReadOnlySpan<float> secondAxes, out string secondIdValue), Is.True);
-            Assert.That(dequeuedSecond, Is.EqualTo(second));
-            Assert.That(secondAxes.ToArray(), Is.EqualTo(new[] { 0.25f, -0.5f }));
-            Assert.That(secondIdValue, Is.Null);
-
-            Assert.That(queue.TryDequeue(out RecEvent dequeuedThird, out ReadOnlySpan<float> thirdAxes, out string thirdIdValue), Is.True);
-            Assert.That(dequeuedThird, Is.EqualTo(third));
-            Assert.That(thirdAxes.Length, Is.Zero);
-            Assert.That(thirdIdValue, Is.Null);
+            Assert.That(queue.TryDequeueRecord(out ReadOnlySpan<byte> first), Is.True);
+            Assert.That(first.ToArray(), Is.EqualTo(new byte[] { 1, 2 }));
+            Assert.That(queue.TryDequeueRecord(out ReadOnlySpan<byte> second), Is.True);
+            Assert.That(second.Length, Is.Zero);
+            Assert.That(queue.TryDequeueRecord(out ReadOnlySpan<byte> third), Is.True);
+            Assert.That(third.ToArray(), Is.EqualTo(new byte[] { 3, 4, 5 }));
             Assert.That(queue.IsEmpty, Is.True);
+            Assert.That(queue.TryDequeueRecord(out _), Is.False);
         }
 
         [Test]
-        public void Enqueue_WhenQueueSaturates_GrowsWithoutDroppingEvents()
+        public void EnqueueRecord_WhenQueueSaturates_GrowsWithoutDroppingRecords()
         {
-            var queue = new RecEventChunkQueue(segmentCapacity: 1, initialSegments: 1, axisFloatCapacityPerSegment: 2);
-            RecEvent[] expected =
-            {
-                RecEvent.CreateTriggerOn(0.1d, 0, 0),
-                RecEvent.CreateTriggerOff(0.2d, 0, 0),
-                RecEvent.CreateTriggerOn(0.3d, 0, 1),
-                RecEvent.CreateTriggerOff(0.4d, 0, 1),
-            };
+            var queue = new RecEventChunkQueue(segmentCapacity: 1, initialSegments: 1, byteCapacityPerSegment: 4);
 
-            foreach (ref readonly RecEvent evt in expected.AsSpan())
+            for (byte i = 0; i < 4; i++)
             {
-                queue.Enqueue(in evt, ReadOnlySpan<float>.Empty);
+                queue.EnqueueRecord(new[] { i });
             }
 
             Assert.That(queue.GrowthCount, Is.EqualTo(3));
 
-            for (int i = 0; i < expected.Length; i++)
+            for (byte i = 0; i < 4; i++)
             {
-                Assert.That(queue.TryDequeue(out RecEvent actual, out ReadOnlySpan<float> axes, out string idValue), Is.True);
-                Assert.That(actual, Is.EqualTo(expected[i]));
-                Assert.That(axes.Length, Is.Zero);
-                Assert.That(idValue, Is.Null);
+                Assert.That(queue.TryDequeueRecord(out ReadOnlySpan<byte> record), Is.True);
+                Assert.That(record.ToArray(), Is.EqualTo(new[] { i }));
             }
 
             Assert.That(queue.IsEmpty, Is.True);
         }
 
         [Test]
-        public void ProducerConsumerThreads_PreserveAllEvents()
+        public void EnqueueRecord_WhenSingleRecordExceedsSegmentCapacity_UsesDedicatedSegment()
         {
-            const int eventCount = 512;
-            var queue = new RecEventChunkQueue(segmentCapacity: 8, initialSegments: 2, axisFloatCapacityPerSegment: 16);
-            var consumedEvents = new RecEvent[eventCount];
-            var consumedAxes = new float[eventCount][];
+            var queue = new RecEventChunkQueue(segmentCapacity: 4, initialSegments: 1, byteCapacityPerSegment: 2);
+
+            queue.EnqueueRecord(new byte[] { 9, 8, 7, 6 });
+
+            Assert.That(queue.GrowthCount, Is.EqualTo(1));
+            Assert.That(queue.TryDequeueRecord(out ReadOnlySpan<byte> record), Is.True);
+            Assert.That(record.ToArray(), Is.EqualTo(new byte[] { 9, 8, 7, 6 }));
+        }
+
+        [Test]
+        public void EnqueueRecord_WhenRecordsFitConfiguredCapacity_DoesNotGrow()
+        {
+            var queue = new RecEventChunkQueue(segmentCapacity: 2, initialSegments: 1, byteCapacityPerSegment: 4);
+
+            queue.EnqueueRecord(new byte[] { 1, 2 });
+            queue.EnqueueRecord(new byte[] { 3, 4 });
+
+            Assert.That(queue.GrowthCount, Is.Zero);
+        }
+
+        [Test]
+        public void ProducerConsumerThreads_PreserveAllRecords()
+        {
+            const int recordCount = 512;
+            var queue = new RecEventChunkQueue(segmentCapacity: 8, initialSegments: 2, byteCapacityPerSegment: 32);
+            var consumed = new byte[recordCount][];
             var producerStarted = new ManualResetEventSlim(false);
             Exception producerException = null;
             Exception consumerException = null;
 
-            Thread producer = new Thread(() =>
+            var producer = new Thread(() =>
             {
                 try
                 {
                     producerStarted.Set();
-                    for (int i = 0; i < eventCount; i++)
+                    for (int i = 0; i < recordCount; i++)
                     {
-                        if ((i & 1) == 0)
+                        Span<byte> record = stackalloc byte[1 + (i % 3)];
+                        for (int b = 0; b < record.Length; b++)
                         {
-                            RecEvent evt = RecEvent.CreateTriggerOn(i * 0.01d, 0, (ushort)(i % 7));
-                            queue.Enqueue(in evt, ReadOnlySpan<float>.Empty);
+                            record[b] = (byte)(i + b);
                         }
-                        else
-                        {
-                            RecEvent evt = RecEvent.CreateAnalogSample(i * 0.01d, 1, 2);
-                            Span<float> axes = stackalloc float[2];
-                            axes[0] = i;
-                            axes[1] = -i;
-                            queue.Enqueue(in evt, axes);
-                        }
+
+                        queue.EnqueueRecord(record);
                     }
                 }
                 catch (Exception ex)
@@ -110,23 +105,21 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
                 }
             });
 
-            Thread consumer = new Thread(() =>
+            var consumer = new Thread(() =>
             {
                 try
                 {
                     producerStarted.Wait();
-
                     int index = 0;
-                    while (index < eventCount)
+                    while (index < recordCount)
                     {
-                        if (!queue.TryDequeue(out RecEvent evt, out ReadOnlySpan<float> axes, out _))
+                        if (!queue.TryDequeueRecord(out ReadOnlySpan<byte> record))
                         {
                             Thread.Yield();
                             continue;
                         }
 
-                        consumedEvents[index] = evt;
-                        consumedAxes[index] = axes.ToArray();
+                        consumed[index] = record.ToArray();
                         index++;
                     }
                 }
@@ -145,78 +138,14 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(consumerException, Is.Null);
             Assert.That(queue.IsEmpty, Is.True);
 
-            for (int i = 0; i < eventCount; i++)
+            for (int i = 0; i < recordCount; i++)
             {
-                if ((i & 1) == 0)
+                Assert.That(consumed[i].Length, Is.EqualTo(1 + (i % 3)), $"record {i}");
+                for (int b = 0; b < consumed[i].Length; b++)
                 {
-                    Assert.That(consumedEvents[i], Is.EqualTo(RecEvent.CreateTriggerOn(i * 0.01d, 0, (ushort)(i % 7))));
-                    Assert.That(consumedAxes[i], Is.Empty);
-                }
-                else
-                {
-                    Assert.That(consumedEvents[i], Is.EqualTo(RecEvent.CreateAnalogSample(i * 0.01d, 1, 2)));
-                    Assert.That(consumedAxes[i], Is.EqualTo(new[] { (float)i, (float)-i }));
+                    Assert.That(consumed[i][b], Is.EqualTo((byte)(i + b)), $"record {i} byte {b}");
                 }
             }
-        }
-
-        [Test]
-        public void TryDequeue_ReturnsFloatAndBytePayloadsInFifoOrder()
-        {
-            var queue = new RecEventChunkQueue(segmentCapacity: 2, initialSegments: 1,
-                floatCapacityPerSegment: 4, byteCapacityPerSegment: 4);
-            RecEvent first = RecEvent.CreateValueProviderSample(0.1d, 0,
-                RecValueProviderFlags.IsValid | RecValueProviderFlags.HasMask | RecValueProviderFlags.HasValues,
-                valueCount: 2, maskByteCount: 2);
-            RecEvent second = RecEvent.CreateValueProviderSample(0.2d, 1,
-                RecValueProviderFlags.HasMask, valueCount: 0, maskByteCount: 1);
-
-            queue.Enqueue(in first, stackalloc float[] { 0.25f, -0.5f }, stackalloc byte[] { 0x05, 0x80 });
-            queue.Enqueue(in second, ReadOnlySpan<float>.Empty, stackalloc byte[] { 0x02 });
-
-            Assert.That(queue.TryDequeue(out RecEvent actualFirst, out ReadOnlySpan<float> firstFloats,
-                out ReadOnlySpan<byte> firstBytes, out _), Is.True);
-            Assert.That(actualFirst, Is.EqualTo(first));
-            Assert.That(firstFloats.ToArray(), Is.EqualTo(new[] { 0.25f, -0.5f }));
-            Assert.That(firstBytes.ToArray(), Is.EqualTo(new byte[] { 0x05, 0x80 }));
-
-            Assert.That(queue.TryDequeue(out RecEvent actualSecond, out ReadOnlySpan<float> secondFloats,
-                out ReadOnlySpan<byte> secondBytes, out _), Is.True);
-            Assert.That(actualSecond, Is.EqualTo(second));
-            Assert.That(secondFloats.Length, Is.Zero);
-            Assert.That(secondBytes.ToArray(), Is.EqualTo(new byte[] { 0x02 }));
-        }
-
-        [Test]
-        public void Enqueue_WhenSingleRecordExceedsSegmentPayloadCapacity_UsesDedicatedSegment()
-        {
-            var queue = new RecEventChunkQueue(segmentCapacity: 4, initialSegments: 1,
-                floatCapacityPerSegment: 2, byteCapacityPerSegment: 1);
-            RecEvent evt = RecEvent.CreateValueProviderSample(0.1d, 0,
-                RecValueProviderFlags.HasMask | RecValueProviderFlags.HasValues,
-                valueCount: 3, maskByteCount: 2);
-
-            queue.Enqueue(in evt, stackalloc float[] { 1f, 2f, 3f }, stackalloc byte[] { 0x01, 0x04 });
-            Assert.That(queue.GrowthCount, Is.EqualTo(1));
-            Assert.That(queue.TryDequeue(out RecEvent actual, out ReadOnlySpan<float> floats,
-                out ReadOnlySpan<byte> bytes, out _), Is.True);
-            Assert.That(actual, Is.EqualTo(evt));
-            Assert.That(floats.ToArray(), Is.EqualTo(new[] { 1f, 2f, 3f }));
-            Assert.That(bytes.ToArray(), Is.EqualTo(new byte[] { 0x01, 0x04 }));
-        }
-
-        [Test]
-        public void Enqueue_WhenPayloadsFitConfiguredCapacity_DoesNotGrow()
-        {
-            var queue = new RecEventChunkQueue(segmentCapacity: 2, initialSegments: 1,
-                floatCapacityPerSegment: 4, byteCapacityPerSegment: 4);
-            RecEvent evt = RecEvent.CreateValueProviderSample(0.1d, 0,
-                RecValueProviderFlags.HasMask | RecValueProviderFlags.HasValues,
-                valueCount: 2, maskByteCount: 2);
-
-            queue.Enqueue(in evt, stackalloc float[] { 1f, 2f }, stackalloc byte[] { 0x01, 0x02 });
-
-            Assert.That(queue.GrowthCount, Is.Zero);
         }
     }
 }
