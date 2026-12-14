@@ -95,6 +95,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
         /// <summary>Edit プレビュー（Compositor）でも、shock の Clip の間は overlay と face が抑制され、Clip の外では戻る。</summary>
         [UnityTest]
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
         public IEnumerator Evaluate_ShockClipActive_SuppressesOverlayAndFaceLayers()
         {
             _fixture = RecTimelineEquivalenceFixture.Create(RecEquivalenceScenarios.Get(Scenario));

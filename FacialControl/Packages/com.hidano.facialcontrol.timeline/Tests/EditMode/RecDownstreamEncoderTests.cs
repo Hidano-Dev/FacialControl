@@ -1,0 +1,183 @@
+using System.Collections.Generic;
+using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
+using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
+using Hidano.FacialControl.Rec.Domain.Models;
+using Hidano.FacialControl.Testing;
+using Hidano.FacialControl.Timeline.Adapters.Assets;
+using Hidano.FacialControl.Timeline.Adapters.Session;
+using Hidano.FacialControl.Timeline.Editor;
+using Hidano.FacialControl.Timeline.Tests.Shared;
+using Hidano.FacialControl.Timeline.Tracks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.Timeline;
+
+namespace Hidano.FacialControl.Timeline.Tests.EditMode
+{
+    /// <summary>
+    /// REC v2 から Export した Timeline が、録画の開始時の下流の設定と付随情報を持ち、
+    /// Play のフレームの組み立て（<see cref="TimelineRecordedFrameBuilder"/>）で録画のフレームに戻ること（HID-583）。
+    /// </summary>
+    [SmallTest]
+    public sealed class RecDownstreamEncoderTests : SizedTestFixture
+    {
+        private const float Dt = 1f / 64f;
+        private const double ChangeSeconds = 0.5d;
+        private const float RawWeight = 0.7f;
+        private const float SuppressedWeight = 0.3f;
+
+        private readonly List<Object> _created = new List<Object>();
+
+        [TearDown]
+        public void TearDown()
+        {
+            for (int i = 0; i < _created.Count; i++)
+            {
+                if (_created[i] != null)
+                {
+                    Object.DestroyImmediate(_created[i]);
+                }
+            }
+
+            _created.Clear();
+        }
+
+        [Test]
+        public void CreateTimelineAsset_V2Recording_StoresRecordingSnapshotOnCharacterTrack()
+        {
+            FacialCharacterTrack character = ExportCharacterTrack(new RecFixtureWriter.Recording { IncludeValueProvider = true });
+
+            FacialRecordedDownstream data = character.RecordedDownstream;
+            Assert.That(data.HasData, Is.True);
+            DownstreamConfigSnapshot snapshot = data.GetSnapshot();
+            Assert.That(snapshot.BlendShapeNames, Is.EqualTo(RecFixtureWriter.DefaultBlendShapeNames));
+            Assert.That(snapshot.Layers.Count, Is.EqualTo(RecFixtureWriter.Layers.Length));
+            Assert.That(snapshot.Layers[2].Name, Is.EqualTo("face"));
+            Assert.That(snapshot.Layers[2].Priority, Is.EqualTo(2));
+            Assert.That(snapshot.Expressions[0].Id, Is.EqualTo(RecFixtureWriter.TriggerExpressionId));
+            Assert.That(snapshot.GazeChannels[0].ChannelId, Is.EqualTo(RecFixtureWriter.GazeChannelId));
+            Assert.That(snapshot.GazeChannels[0].InnerYawAngle, Is.EqualTo(18f));
+        }
+
+        [Test]
+        public void CreateTimelineAsset_V2Recording_MapsSlotsAndGazeToExportedTracks()
+        {
+            FacialCharacterTrack character = ExportCharacterTrack(new RecFixtureWriter.Recording { IncludeValueProvider = true });
+
+            FacialRecordedDownstream data = character.RecordedDownstream;
+            int s = data.SlotsPerLayer;
+            FacialRecordedDownstream.SlotEntry analog = data.Slots[RecFixtureWriter.EmotionLayerIndex * s];
+            Assert.That(analog.recordedId, Is.EqualTo(RecFixtureWriter.AnalogSlotId));
+            Assert.That(analog.type, Is.EqualTo(InputSourceType.ValueProvider));
+            Assert.That(analog.trackChannelSubId, Is.EqualTo(RecFixtureWriter.AnalogSlotId));
+            Assert.That(data.Slots[RecFixtureWriter.FaceLayerIndex * s].recordedId, Is.EqualTo(RecFixtureWriter.ValueProviderSourceId));
+
+            Assert.That(data.GazeEntries.Count, Is.EqualTo(2), "左右の目");
+            Assert.That(data.GazeEntries[0].trackChannelSubId, Is.EqualTo(RecFixtureWriter.GazeSourceId), "左右が同じなら共通のトラック");
+            Assert.That(data.GazeEntries[1].trackChannelSubId, Is.EqualTo(RecFixtureWriter.GazeSourceId));
+        }
+
+        [Test]
+        public void CreateTimelineAsset_SideInfoChangesOnce_StoresOnlyChangedRecords()
+        {
+            FacialCharacterTrack character = ExportCharacterTrack(CreateRecordingWithSideInfo());
+
+            Assert.That(character.RecordedDownstream.RecordCount, Is.EqualTo(3), "最初のフレーム・analog のスロットが現れたフレーム（0.1 秒）・付随情報が変わったフレームだけ");
+            Assert.That(character.RecordedDownstream.FindRecord(ChangeSeconds - Dt), Is.EqualTo(1), "変わる前のフレームは直前のレコードを保持");
+            Assert.That(character.RecordedDownstream.FindRecord(ChangeSeconds), Is.EqualTo(2));
+        }
+
+        [Test]
+        public void FrameBuilder_Build_RestoresTrackValuesAndRecordedSideInfo()
+        {
+            FacialCharacterTrack character = ExportCharacterTrack(CreateRecordingWithSideInfo());
+            var builder = new TimelineRecordedFrameBuilder(character);
+
+            SourceOutputFrame before = builder.Build(0.3d, Dt);
+            Assert.That(before.SlotHasExpressionWeights(RecFixtureWriter.EmotionLayerIndex, 0), Is.False);
+            Assert.That(before.System1ActivatedCount, Is.EqualTo(0));
+            Assert.That(before.GetLayerParticipates(1), Is.True);
+
+            SourceOutputFrame after = builder.Build(0.75d, Dt);
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+            Assert.That(after.IsSlotValid(layer, 0), Is.True);
+            Assert.That(after.GetSlotValues(layer, 0)[RecFixtureWriter.SquintIndex], Is.EqualTo(0.5f), "値はトラックのカーブから");
+            Assert.That(after.TryGetSlotExpressionWeight(layer, 0, 0, out float raw), Is.True);
+            Assert.That(raw, Is.EqualTo(RawWeight));
+            Assert.That(after.TryGetSlotSuppressedExpressionWeight(layer, 0, 0, out float suppressed), Is.True);
+            Assert.That(suppressed, Is.EqualTo(SuppressedWeight));
+            Assert.That(after.GetSlotActiveExpressionCount(layer, 0), Is.EqualTo(1));
+            Assert.That(after.System1ActivatedCount, Is.EqualTo(1));
+            Assert.That(after.GetLayerParticipates(1), Is.False, "レイヤーの合成への参加は録画のまま");
+            Assert.That(after.GetLayerWeight(0), Is.EqualTo(1f));
+            Assert.That(after.IsGazeValid(0), Is.True);
+            Assert.That(after.GetGazeX(0), Is.EqualTo(0.5f));
+            Assert.That(after.GetGazeY(1), Is.EqualTo(0.25f));
+        }
+
+        [Test]
+        public void FrameBuilder_ValueTrackMuted_SlotIsInvalid()
+        {
+            FacialCharacterTrack character = ExportCharacterTrack(new RecFixtureWriter.Recording());
+            foreach (TrackAsset child in character.GetChildTracks())
+            {
+                if (child is FacialValueTrack value && value.ChannelSubId == RecFixtureWriter.AnalogSlotId)
+                {
+                    value.muted = true;
+                }
+            }
+
+            SourceOutputFrame frame = new TimelineRecordedFrameBuilder(character).Build(0.5d, Dt);
+
+            Assert.That(frame.IsSlotValid(RecFixtureWriter.EmotionLayerIndex, 0), Is.False, "ミュートしたトラックの入力源は値を出さない");
+        }
+
+        [Test]
+        public void FacialRecordedDownstream_Default_HasNoData()
+        {
+            var data = new FacialRecordedDownstream();
+
+            Assert.That(data.HasData, Is.False);
+            Assert.That(data.GetSnapshot(), Is.Null);
+            Assert.That(data.FindRecord(1d), Is.EqualTo(-1));
+        }
+
+        private static RecFixtureWriter.Recording CreateRecordingWithSideInfo()
+        {
+            return new RecFixtureWriter.Recording
+            {
+                CustomizeFrame = (frame, time) =>
+                {
+                    if (time < ChangeSeconds)
+                    {
+                        return;
+                    }
+
+                    frame.RestoreSlotExpressionWeights(
+                        RecFixtureWriter.EmotionLayerIndex,
+                        0,
+                        true,
+                        new[] { true },
+                        new[] { RawWeight },
+                        new[] { SuppressedWeight });
+                    frame.RestoreSlotActiveExpressions(RecFixtureWriter.EmotionLayerIndex, 0, new[] { 0 });
+                    frame.RestoreSystem1Activated(new[] { 0 });
+                    frame.SetLayerState(1, 1f, false);
+                },
+            };
+        }
+
+        private FacialCharacterTrack ExportCharacterTrack(RecFixtureWriter.Recording recording)
+        {
+            var profile = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
+            RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
+            _created.Add(profile);
+
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            TimelineAsset timeline = RecToTimelineExporter.CreateTimelineAsset(recorded, profile, null, null);
+            _created.Add(timeline);
+            return FacialCharacterTrackBinding.CollectCharacterTracks(timeline)[0];
+        }
+    }
+}

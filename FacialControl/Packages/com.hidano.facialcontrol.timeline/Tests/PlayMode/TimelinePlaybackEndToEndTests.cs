@@ -67,42 +67,19 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(located.Status, Is.EqualTo(BakeLocateStatus.Found));
             Assert.That(located.Bake, Is.SameAs(_fixture.ExportResult.BakeAsset));
 
-            FacialValueTrack analog = FindValueTrack(_fixture.Timeline, RecFixtureWriter.AnalogSourceId);
+            FacialValueTrack analog = FindValueTrack(_fixture.Timeline, RecFixtureWriter.AnalogSlotId);
             FacialValueTrack gaze = FindValueTrack(_fixture.Timeline, RecFixtureWriter.GazeSourceId);
-            Assert.That(analog, Is.Not.Null, "前提: osc:lt の Value トラックが Export される");
-            Assert.That(analog.ChannelKind, Is.EqualTo(FacialValueChannelKind.Analog));
+            FacialValueTrack trigger = FindValueTrack(_fixture.Timeline, RecFixtureWriter.TriggerSourceId);
+            Assert.That(analog, Is.Not.Null, "前提: analog expression（osc:analog）の出力が Value トラックとして Export される");
+            Assert.That(analog.ChannelKind, Is.EqualTo(FacialValueChannelKind.ValueProvider));
+            Assert.That(trigger, Is.Not.Null, "前提: 表情トリガー（osc:trigger）の出力が Value トラックとして Export される");
+            Assert.That(trigger.ChannelKind, Is.EqualTo(FacialValueChannelKind.ValueProvider));
             Assert.That(gaze, Is.Not.Null, "前提: osc:gaze の Value トラックが Export される");
             Assert.That(gaze.ChannelKind, Is.EqualTo(FacialValueChannelKind.Gaze));
-            Assert.That(
-                HasBakedCurve(_fixture.Bake, TimelineE2EFixture.EmotionLayer, TimelineE2EFixture.SmileBlendShape),
-                Is.True,
-                "前提: Profile の Expression から smile の BlendShape カーブが焼かれる");
-        }
-
-        private static bool HasBakedCurve(FacialTimelineBakeAsset bake, string layerName, string blendShapeName)
-        {
-            if (bake == null || bake.ExpressionBakes == null)
+            foreach (TrackAsset track in _fixture.Timeline.GetOutputTracks())
             {
-                return false;
+                Assert.That(track, Is.Not.InstanceOf<FacialExpressionTrack>(), "REC v2 は操作を記録しないので表情トラックを作らない");
             }
-
-            foreach (ExpressionSourceBake expressionBake in bake.ExpressionBakes)
-            {
-                if (expressionBake == null || expressionBake.LayerName != layerName || expressionBake.Curves == null)
-                {
-                    continue;
-                }
-
-                foreach (BlendShapeCurve curve in expressionBake.Curves)
-                {
-                    if (curve != null && curve.BlendShapeName == blendShapeName)
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
         }
 
         // ================================================================
@@ -143,14 +120,16 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             yield return character.EvaluateAt(MidTriggerSeconds);
             Assert.That(character.Receiver.SessionState, Is.EqualTo(TimelineSessionState.Active));
-            Assert.That(ResolveRegistry(controller, fake.AnalogSourceId), Is.Not.SameAs(fake.AnalogSource), "前提: 再生中は osc:lt が乗っ取られる");
-            Assert.That(controller.IsLayerInputSourceBound(TimelineE2EFixture.EmotionLayer, EmotionValueSinkId), Is.True, "前提: 再生中は値 sink が接続される");
+            Assert.That(ResolveRegistry(controller, fake.AnalogExpressionSourceId), Is.Not.SameAs(fake.AnalogExpressionSink), "前提: 再生中は osc:analog が乗っ取られる");
+            Assert.That(ResolveRegistry(controller, fake.TriggerSourceId), Is.Not.SameAs(fake.TriggerSource), "前提: 再生中は osc:trigger が乗っ取られる");
+            Assert.That(controller.IsLayerInputSourceBound(TimelineE2EFixture.EmotionLayer, EmotionValueSinkId), Is.False, "REC v2 の Export は表情トラックを作らないので値 sink を接続しない");
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape), Is.GreaterThan(1f), "前提: 再生中は squint が出ている");
 
             yield return character.StopDirector();
 
             Assert.That(character.Receiver.SessionState, Is.EqualTo(TimelineSessionState.Idle));
-            Assert.That(ResolveRegistry(controller, fake.AnalogSourceId), Is.SameAs(fake.AnalogSource), "osc:lt が Fake に戻る");
+            Assert.That(ResolveRegistry(controller, fake.AnalogExpressionSourceId), Is.SameAs(fake.AnalogExpressionSink), "osc:analog が Fake の消費者に戻る");
+            Assert.That(ResolveRegistry(controller, fake.TriggerSourceId), Is.SameAs(fake.TriggerSource), "osc:trigger が Fake に戻る");
             Assert.That(ResolveRegistry(controller, fake.GazeSourceId), Is.SameAs(fake.GazeSource), "osc:gaze が Fake に戻る");
             Assert.That(ResolveRegistry(controller, EmotionValueSinkId), Is.Null, "timeline:emotion の登録が外れる");
             Assert.That(controller.IsLayerInputSourceBound(TimelineE2EFixture.EmotionLayer, EmotionValueSinkId), Is.False, "値 sink の接続が外れる");
@@ -159,7 +138,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(character.Receiver.TakeoverEntries, Is.Empty);
 
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape), Is.EqualTo(0f).Within(WeightTolerance), "Fake の値（0）に戻り squint が 0");
-            Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape), Is.EqualTo(0f).Within(WeightTolerance), "Timeline の値 sink が外れ smile が 0");
+            Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape), Is.EqualTo(0f).Within(WeightTolerance), "Timeline の乗っ取りが外れ smile が 0");
             Assert.That(Quaternion.Angle(character.LeftEye.localRotation, leftRest), Is.LessThan(0.01f), "Fake の gaze（0, 0）で目ボーンが初期姿勢に戻る");
 
             // analog expression の消費者は Fake の値に追従している（乗っ取り前の読み先に戻っている）。
@@ -186,9 +165,9 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape), Is.EqualTo(0f).Within(WeightTolerance), "前提: 移動前は 1.3 s で smile なし");
             yield return character.StopDirector();
 
-            // Clip を 0.2〜0.8 s から 1.0〜1.6 s へ移動し、Editor の再ベイクと同じ経路で焼き直す。
-            TimelineClip smileClip = FindEmotionClip(_fixture.Timeline);
-            smileClip.start = MovedClipStartSeconds;
+            // 表情トリガーの値の Clip（0〜2 s。on は 0.2〜0.8 s）を 0.8 s 遅らせ、on を 1.0〜1.6 s へ移して Editor の再ベイクと同じ経路で焼き直す。
+            TimelineClip smileClip = FindTriggerClip(_fixture.Timeline);
+            smileClip.start = MovedClipStartSeconds - _fixture.Recording.TriggerOnSeconds;
             _fixture.Rebake();
 
             yield return character.EvaluateAt(MidTriggerSeconds);
@@ -207,8 +186,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             var foreignBake = ScriptableObject.CreateInstance<FacialTimelineBakeAsset>();
             try
             {
-                // 1 トラック（osc:lt の Value トラック）だけ Bake 参照を別インスタンスにずらす。
-                ((IFacialTimelineBakeHolder)FindValueTrack(_fixture.Timeline, RecFixtureWriter.AnalogSourceId)).Bake = foreignBake;
+                // 1 トラック（osc:analog の Value トラック）だけ Bake 参照を別インスタンスにずらす。
+                ((IFacialTimelineBakeHolder)FindValueTrack(_fixture.Timeline, RecFixtureWriter.AnalogSlotId)).Bake = foreignBake;
                 TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
 
                 yield return character.EvaluateAt(MidTriggerSeconds);
@@ -277,14 +256,12 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             yield return character.EvaluateAt(MidTriggerSeconds);
             Assert.That(character.Receiver.SessionState, Is.EqualTo(TimelineSessionState.Active), DescribeDiagnostics(character));
-            Assert.That(
-                character.Receiver.Diagnostics.Contains(TimelineDiagnosticCode.LayerConnectionSkippedDeclared, TimelineE2EFixture.EmotionLayer),
-                Is.True,
-                DescribeDiagnostics(character));
+            // REC v2 の Export は表情トラックを作らないので、宣言済みの値 sink には何も流れない（宣言があっても再生は変わらない）。
+            Assert.That(character.Receiver.Diagnostics.Overall, Is.Not.EqualTo(TimelineDiagnosticSeverity.Error), DescribeDiagnostics(character));
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape), Is.EqualTo(100f).Within(WeightTolerance));
             Assert.That(
                 character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape),
-                Is.EqualTo(TimelineE2EFixture.SquintExpressionValue * _fixture.Recording.AnalogValue * 100f).Within(WeightTolerance));
+                Is.EqualTo(_fixture.Recording.AnalogValue * 100f).Within(WeightTolerance));
         }
 
         [UnityTest]
@@ -322,20 +299,16 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape), Is.EqualTo(0f).Within(WeightTolerance));
         }
 
-        private static TimelineClip FindEmotionClip(TimelineAsset timeline)
+        private static TimelineClip FindTriggerClip(TimelineAsset timeline)
         {
-            foreach (TrackAsset track in timeline.GetOutputTracks())
+            FacialValueTrack track = FindValueTrack(timeline, RecFixtureWriter.TriggerSourceId);
+            Assert.That(track, Is.Not.Null, "前提: 表情トリガーの値トラックがある");
+            foreach (TimelineClip clip in track.GetClips())
             {
-                if (track is FacialExpressionTrack && track.name == TimelineE2EFixture.EmotionLayer)
-                {
-                    foreach (TimelineClip clip in track.GetClips())
-                    {
-                        return clip;
-                    }
-                }
+                return clip;
             }
 
-            Assert.Fail("前提: emotion の Expression トラックに Clip がある");
+            Assert.Fail("前提: 表情トリガーの値トラックに Clip がある");
             return null;
         }
 
@@ -351,7 +324,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape), Is.EqualTo(0f).Within(WeightTolerance));
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape), Is.EqualTo(0f).Within(WeightTolerance));
 
-            // trigger 区間の中: smile の Expression 値、Analog クリップ値 × squint の Expression 値、Gaze の目ボーン回転。
+            // trigger 区間の中: 表情トリガーの出力（smile）、analog expression の出力（squint）、Gaze の目ボーン回転。
             yield return character.EvaluateAt(MidTriggerSeconds);
             Assert.That(
                 character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape),
@@ -359,8 +332,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 "smile のトリガーで Expression 値が出る");
             Assert.That(
                 character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape),
-                Is.EqualTo(TimelineE2EFixture.SquintExpressionValue * _fixture.Recording.AnalogValue * 100f).Within(WeightTolerance),
-                "Analog クリップ値 × Expression 値が squint に出る");
+                Is.EqualTo(_fixture.Recording.AnalogValue * 100f).Within(WeightTolerance),
+                "記録した analog expression の出力が squint に出る");
             Assert.That(Quaternion.Angle(character.LeftEye.localRotation, leftRest), Is.GreaterThan(1f), "Gaze が左目ボーンの回転に出る");
             Assert.That(Quaternion.Angle(character.RightEye.localRotation, rightRest), Is.GreaterThan(1f), "Gaze が右目ボーンの回転に出る");
 
@@ -369,16 +342,62 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Assert.That(character.GetBlendShapeWeight(TimelineE2EFixture.SmileBlendShape), Is.EqualTo(0f).Within(WeightTolerance));
             Assert.That(
                 character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape),
-                Is.EqualTo(TimelineE2EFixture.SquintExpressionValue * _fixture.Recording.AnalogValue * 100f).Within(WeightTolerance));
+                Is.EqualTo(_fixture.Recording.AnalogValue * 100f).Within(WeightTolerance));
 
             // 問題なしの状態値が保持される（不要な警告なし）。
             FacialTimelineDiagnostics diagnostics = character.Receiver.Diagnostics;
             Assert.That(diagnostics.Overall, Is.EqualTo(TimelineDiagnosticSeverity.Ok), DescribeDiagnostics(character));
             Assert.That(diagnostics.Contains(TimelineDiagnosticCode.BakeFresh), Is.True, DescribeDiagnostics(character));
             Assert.That(diagnostics.Contains(TimelineDiagnosticCode.ProfileMatched), Is.True, DescribeDiagnostics(character));
-            Assert.That(diagnostics.Contains(TimelineDiagnosticCode.LayerConnected, TimelineE2EFixture.EmotionLayer), Is.True, DescribeDiagnostics(character));
-            Assert.That(diagnostics.Contains(TimelineDiagnosticCode.AnalogTakeoverAttached), Is.True, DescribeDiagnostics(character));
+            Assert.That(diagnostics.Contains(TimelineDiagnosticCode.ValueProviderTakeoverAttached, RecFixtureWriter.AnalogSlotId), Is.True, DescribeDiagnostics(character));
+            Assert.That(diagnostics.Contains(TimelineDiagnosticCode.ValueProviderTakeoverAttached, RecFixtureWriter.TriggerSourceId), Is.True, DescribeDiagnostics(character));
             Assert.That(diagnostics.Contains(TimelineDiagnosticCode.GazeTakeoverAttached), Is.True, DescribeDiagnostics(character));
+        }
+
+        // ================================================================
+        // 録画時の下流の設定で計算し直す（HID-583）
+        // ================================================================
+
+        [UnityTest]
+        public IEnumerator Play_ExportedFromRecV2_ReplaysWithRecordingSnapshotUntilDirectorStops()
+        {
+            _fixture = TimelineE2EFixture.Create();
+            TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
+
+            yield return character.EvaluateAt(MidTriggerSeconds);
+
+            Assert.That(character.Receiver.IsReplayingRecordedDownstream, Is.True, "Export した Timeline の Play は録画時の設定で計算し直す");
+            Assert.That(character.Controller.IsReplayingSourceOutput, Is.True);
+            Assert.That(
+                character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape),
+                Is.EqualTo(_fixture.Recording.AnalogValue * 100f).Within(WeightTolerance),
+                "トラックの値が録画時の設定の合成を通って出る");
+
+            yield return character.StopDirector();
+
+            Assert.That(character.Receiver.IsReplayingRecordedDownstream, Is.False);
+            Assert.That(character.Controller.IsReplayingSourceOutput, Is.False, "Director の停止で記録再生を止める");
+        }
+
+        [UnityTest]
+        public IEnumerator Play_CharacterTrackWithoutRecordedDownstream_ComposesWithCurrentProfile()
+        {
+            _fixture = TimelineE2EFixture.Create();
+            foreach (FacialCharacterTrack track in FacialCharacterTrackBinding.CollectCharacterTracks(_fixture.Timeline))
+            {
+                track.RecordedDownstream = new FacialRecordedDownstream();
+            }
+
+            TimelineE2ECharacter character = _fixture.Spawn(TimelineE2EPlacement.SameObject);
+
+            yield return character.EvaluateAt(MidTriggerSeconds);
+
+            Assert.That(character.Receiver.SessionState, Is.EqualTo(TimelineSessionState.Active));
+            Assert.That(character.Receiver.IsReplayingRecordedDownstream, Is.False, "録画由来の情報が無ければ今の Profile で合成する");
+            Assert.That(character.Controller.IsReplayingSourceOutput, Is.False);
+            Assert.That(
+                character.GetBlendShapeWeight(TimelineE2EFixture.SquintBlendShape),
+                Is.EqualTo(_fixture.Recording.AnalogValue * 100f).Within(WeightTolerance));
         }
 
         private static void AssertProfileHasNoTimelineSettings(TimelineE2EFixture fixture)

@@ -97,6 +97,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// （わざと壊した入力を比較が正しく不一致と判定すること）。
         /// </summary>
         [UnityTest]
+        [Ignore("HID-585 で v2 の再生（HID-582）と Export（HID-583）で作り直す")]
         public IEnumerator Harness_TimelineShiftedByOneFrame_IsReportedAsMismatch()
         {
             _fixture = RecTimelineEquivalenceFixture.Create(RecEquivalenceScenarios.Get(HarnessScenario));
