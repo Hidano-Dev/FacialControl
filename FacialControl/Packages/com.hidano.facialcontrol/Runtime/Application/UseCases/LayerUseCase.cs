@@ -69,6 +69,8 @@ namespace Hidano.FacialControl.Application.UseCases
         private float[] _baseValues;
         private int _lastSeenResetGeneration;
         private bool _disposed;
+        // 入力源ごとの出力の記録先（HID-580）。記録していないときは null。
+        private SourceOutputFrame _captureFrame;
 
         /// <summary>
         /// LayerUseCase を生成する。
@@ -177,6 +179,11 @@ namespace Hidano.FacialControl.Application.UseCases
                 return;
 
             _expressionUseCase.CollectActiveExpressions(_activeBuffer);
+            SourceOutputFrame captureFrame = _captureFrame;
+            if (captureFrame != null)
+            {
+                BeginCaptureFrame(captureFrame, deltaTime);
+            }
             UpdateExpressionSuppression();
             var expressionsByLayer = GroupByLayer(_activeBuffer);
 
@@ -257,6 +264,11 @@ namespace Hidano.FacialControl.Application.UseCases
                 _layerPriorities,
                 _layerInterWeights,
                 _layerInputScratch);
+
+            if (captureFrame != null)
+            {
+                EndCaptureFrame(captureFrame);
+            }
 
             NotifyWeightChanges();
 
@@ -796,6 +808,112 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
+        /// 入力源ごとの出力の記録中に使っているバッファ（HID-580）。記録していないときは null。
+        /// </summary>
+        public SourceOutputFrame SourceOutputCaptureFrame => _captureFrame;
+
+        /// <summary>
+        /// 入力源ごとの出力の記録を始める（HID-580）。以後の <see cref="UpdateWeights"/> ごとに、返したバッファへ
+        /// 1 フレームぶんを記録する: 全スロットの出力と付随情報（Aggregator の記録点）、レイヤー weight と合成への参加、
+        /// 系1 で Activate されている表情（抑止で外す前）、抑止だけに登録される状態入力源。
+        /// </summary>
+        /// <remarks>
+        /// 記録は次の <see cref="UpdateWeights"/> から始まる（フレーム境界）。既に記録中なら同じバッファを返す。
+        /// バッファはこの時点のレイアウトで確保する。Profile の切り替えでは同じバッファのレイアウトを作り直し、
+        /// 後付けの入力源で registry が広がったときはスロットを広げる（いずれも <see cref="SourceOutputFrame.LayoutVersion"/> が変わる）。
+        /// </remarks>
+        public SourceOutputFrame StartSourceOutputCapture()
+        {
+            if (_captureFrame != null)
+            {
+                return _captureFrame;
+            }
+
+            int slotsPerLayer = _registry?.MaxSourcesPerLayer ?? 0;
+            _captureFrame = new SourceOutputFrame(_profile.Layers.Length, slotsPerLayer, _blendShapeNames.Length, CollectExpressionIds());
+            _captureFrame.EnsureStateSourceCapacity(_suppressionStateSources.Count);
+            _aggregator?.SetSourceOutputCapture(_captureFrame, _expressionSuppression);
+            return _captureFrame;
+        }
+
+        /// <summary>入力源ごとの出力の記録をやめる。記録していなければ何もしない。</summary>
+        public void StopSourceOutputCapture()
+        {
+            _captureFrame = null;
+            _aggregator?.SetSourceOutputCapture(null, null);
+        }
+
+        /// <summary>
+        /// 下流（合成・OverrideMask・抑止・目線）の再計算が読む設定を、今の Profile から複製して返す（HID-580）。
+        /// 記録の開始時に呼び、再生時に今の Profile を読まないようにするために使う。
+        /// </summary>
+        /// <param name="gazeChannels">目線の channel の設定（目線は Adapters 層が持つので呼び出し側が渡す）。null は空。</param>
+        public DownstreamConfigSnapshot CreateDownstreamConfigSnapshot(IReadOnlyList<GazeChannelConfigSnapshot> gazeChannels = null)
+        {
+            var layerSpan = _profile.Layers.Span;
+            var layers = new LayerConfigSnapshot[layerSpan.Length];
+            for (int l = 0; l < layerSpan.Length; l++)
+            {
+                layers[l] = new LayerConfigSnapshot(layerSpan[l].Name, layerSpan[l].Priority, layerSpan[l].ExclusionMode);
+            }
+
+            var expressionSpan = _profile.Expressions.Span;
+            var expressions = new ExpressionConfigSnapshot[expressionSpan.Length];
+            for (int i = 0; i < expressionSpan.Length; i++)
+            {
+                Expression expression = expressionSpan[i];
+                expressions[i] = new ExpressionConfigSnapshot(
+                    expression.Id,
+                    _profile.GetEffectiveLayer(expression),
+                    expression.OverrideMask,
+                    expression.SuppressedExpressionIds.ToArray());
+            }
+
+            return new DownstreamConfigSnapshot(_blendShapeNames, _baseValues, layers, expressions, gazeChannels);
+        }
+
+        private string[] CollectExpressionIds()
+        {
+            var expressionSpan = _profile.Expressions.Span;
+            var ids = new string[expressionSpan.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                ids[i] = expressionSpan[i].Id;
+            }
+            return ids;
+        }
+
+        // フレームの頭で呼ぶ。容量を合わせてフレームを始め、系1 で Activate されている表情（抑止で外す前）を記録する。
+        private void BeginCaptureFrame(SourceOutputFrame frame, float deltaTime)
+        {
+            frame.EnsureSlotsPerLayer(_registry.MaxSourcesPerLayer);
+            frame.EnsureStateSourceCapacity(_suppressionStateSources.Count);
+            frame.BeginFrame(deltaTime);
+            frame.CaptureSystem1Activated(_activeBuffer);
+        }
+
+        // 合成の後で呼ぶ。Aggregator を通らない情報（レイヤー weight と合成への参加、抑止だけの状態入力源）を記録する。
+        private void EndCaptureFrame(SourceOutputFrame frame)
+        {
+            int layerCount = _layerSources.Length < frame.LayerCount ? _layerSources.Length : frame.LayerCount;
+            for (int l = 0; l < layerCount; l++)
+            {
+                bool hasAdditional = _layerHasAdditionalSources != null
+                    && l < _layerHasAdditionalSources.Length
+                    && _layerHasAdditionalSources[l];
+                frame.SetLayerState(l, _layerInterWeights[l], _layerSources[l].HasBeenActive || hasAdditional);
+            }
+
+            int stateCount = _suppressionStateSources.Count;
+            for (int i = 0; i < stateCount; i++)
+            {
+                ExpressionTriggerInputSourceBase state = _suppressionStateSources[i];
+                frame.CaptureStateSource(i, state, state);
+            }
+            frame.SetStateSourceCount(stateCount);
+        }
+
+        /// <summary>
         /// 内部の Registry が保持する NativeArray を解放する。
         /// 呼出後に <see cref="UpdateWeights"/> / <see cref="SetProfile"/> を呼ぶと
         /// 再構築は行われず、<see cref="GetBlendedOutput"/> は直近の出力コピーを返し続ける。
@@ -805,6 +923,7 @@ namespace Hidano.FacialControl.Application.UseCases
             if (_disposed)
                 return;
 
+            StopSourceOutputCapture();
             ReleaseLayerSlotSources();
             DisposePipeline();
             _suppressionStateSources.Clear();
@@ -959,6 +1078,12 @@ namespace Hidano.FacialControl.Application.UseCases
             {
                 _recomputeExpressionSuppression ??= RecomputeExpressionSuppressionAfterTick;
                 _aggregator.SetSourcesTickedCallback(_recomputeExpressionSuppression);
+            }
+            if (_captureFrame != null)
+            {
+                // 記録中の Profile 切り替え: 同じバッファのレイアウトを作り直して記録を続ける（HID-580）。
+                _captureFrame.Relayout(layerCount, _registry.MaxSourcesPerLayer, bsCount, CollectExpressionIds());
+                _aggregator.SetSourceOutputCapture(_captureFrame, _expressionSuppression);
             }
             ReleaseLayerSlotSources(previousSlotSources);
 
@@ -1172,7 +1297,7 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <see cref="Tick"/> で <see cref="TransitionCalculator.ComputeBlendWeight"/> +
         /// <see cref="ExclusionResolver.ResolveLastWins"/> による補間を進める。
         /// </summary>
-        private sealed class LayerExpressionSource : IInputSource
+        private sealed class LayerExpressionSource : IInputSource, IActiveExpressionIdSource
         {
             // 値を「触っていない」とみなす閾値。これ未満は ContributeMask に乗せない。
             // LipSyncProvider の ContributeThreshold と同値で整合させる。
@@ -1184,6 +1309,9 @@ namespace Hidano.FacialControl.Application.UseCases
             public BitArray ContributeMask => _contributeMask;
 
             public bool HasBeenActive { get; private set; }
+
+            /// <summary>このレイヤーで今 active な系1 の表情（抑止で外した後。末尾が最新）。</summary>
+            public IReadOnlyList<string> ActiveExpressionIds => _previousActiveIds;
 
             private readonly BitArray _contributeMask;
             private readonly float[] _snapshotValues;
