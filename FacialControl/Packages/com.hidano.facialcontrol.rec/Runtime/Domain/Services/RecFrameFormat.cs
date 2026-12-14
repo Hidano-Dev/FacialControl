@@ -515,6 +515,11 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 frameCount = lastFrameIndex + 1;
             }
 
+            if (!TryValidateTotalFrameElements(records, frameCount, out error))
+            {
+                return false;
+            }
+
             recording = new RecFrameRecording(
                 formatVersion,
                 startedAtUnixMilliseconds,
@@ -531,6 +536,73 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 records.ToArray(),
                 strings);
             return true;
+        }
+
+        /// <summary>
+        /// 先頭から展開したときの総量（各 Layout の区間のフレーム数 × <see cref="FrameElementCount"/> の合計）が
+        /// <see cref="MaxTotalFrameElements"/> 以下か確かめる。
+        /// </summary>
+        private static bool TryValidateTotalFrameElements(List<RecFrameRecording.Record> records, long frameCount, out string error)
+        {
+            error = null;
+            long total = 0;
+            try
+            {
+                checked
+                {
+                    RecFrameLayout current = null;
+                    long segmentStart = 0;
+                    for (int i = 0; i < records.Count; i++)
+                    {
+                        if (records[i].Kind != LayoutRecordKind || records[i].Layout == null)
+                        {
+                            continue;
+                        }
+
+                        if (current != null)
+                        {
+                            total += (records[i].FrameIndex - segmentStart) * FrameElementCount(current);
+                        }
+
+                        current = records[i].Layout;
+                        segmentStart = records[i].FrameIndex;
+                    }
+
+                    if (current != null)
+                    {
+                        total += (frameCount - segmentStart) * FrameElementCount(current);
+                    }
+                }
+            }
+            catch (OverflowException)
+            {
+                total = long.MaxValue;
+            }
+
+            if (total > MaxTotalFrameElements)
+            {
+                error = $"REC data would expand to {total} frame elements ({frameCount} frames), "
+                    + $"which exceeds the limit of {MaxTotalFrameElements}.";
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 1 フレームを展開するときに書く要素の数の見積もり: レイヤー + スロット + スロット × BlendShape + スロット × Expression
+        /// + Expression + 目線のエントリ（0 にはしない）。
+        /// </summary>
+        public static long FrameElementCount(RecFrameLayout layout)
+        {
+            checked
+            {
+                long slots = (long)layout.LayerCount * layout.SlotsPerLayer;
+                long expressions = layout.ExpressionIds.Count;
+                long elements = layout.LayerCount + slots + (slots * layout.BlendShapeCount) + (slots * expressions)
+                    + expressions + layout.GazeChannelIds.Count;
+                return elements > 0 ? elements : 1;
+            }
         }
 
         private static void RequireSession(bool hasSession)
@@ -700,6 +772,17 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
         /// <summary>1 つの Layout を読むのに確保する配列の推定バイト数の上限（256 MiB）。</summary>
         public const long MaxLayoutEstimatedBytes = 256L * 1024 * 1024;
+
+        /// <summary>
+        /// 読み込んだ録画を先頭から展開するときの総量（各フレームの 1 フレームあたりの要素数の合計。<see cref="FrameElementCount"/>）の上限（2^36）。
+        /// </summary>
+        /// <remarks>
+        /// 再生・書き出しは、書かれなかったフレームも 1 つずつ展開し、そのたびに Layout の配列をすべて書く（<c>RecFrameCursor.MoveNext</c>）。
+        /// 寸法とフレーム数をそれぞれ制限しても、掛け合わせると約 1.36 兆回（65,535 レイヤー × 最大フレーム数）になるので、積も制限する。
+        /// 2^36（約 687 億）は、最大の長さ（24 時間 × 120 fps）で 1 フレーム約 6,600 要素（例: 3 レイヤー × 4 入力源 × 500 BlendShape と
+        /// 40 表情で 6,535 要素）、1 時間 × 60 fps なら約 31 万要素まで読める。上限ちょうどの展開でも単純な書き込みの繰り返しで、デスクトップで数分程度に収まる。
+        /// </remarks>
+        public const long MaxTotalFrameElements = 1L << 36;
 
         // 推定に使う、要素 1 つあたりのバイト数と、同じ大きさの配列を持つ箇所の数。
         // スロット × BlendShape: 値 float・mask bool・coverage float。スロット × Expression: handled bool・適用度 float × 2・active int。

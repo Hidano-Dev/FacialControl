@@ -169,6 +169,32 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void TryRead_FrameCountTimesLayoutBeyondWorkLimit_ReturnsFalseWithReason()
+        {
+            // 各寸法も Footer のフレーム数も上限内だが、読み込み後の展開（フレーム数 × 1 フレームの要素数）が約 1.36 兆回になる。
+            byte[] bytes = FileWithLayoutAndFrames(
+                layerCount: 65535, slotsPerLayer: 1, blendShapeCount: 0, expressionCount: 0, footerFrameCount: RecFrameFormat.MaxFrameCount);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("expand"));
+        }
+
+        [Test]
+        public void TryRead_FrameCountTimesLayoutAtWorkLimit_IsAcceptedAndOneMoreFrameIsRejected()
+        {
+            // 1 レイヤー × 1 入力源 × 8,190 BlendShape: 1 フレームの要素数は 1 + 1 + 8,190 = 8,192（2^13）。
+            // 2^23 フレームで総量がちょうど上限（2^36）。
+            const long framesAtLimit = RecFrameFormat.MaxTotalFrameElements / 8192;
+            byte[] atLimit = FileWithLayoutAndFrames(1, 1, 8190, 0, framesAtLimit);
+            byte[] beyond = FileWithLayoutAndFrames(1, 1, 8190, 0, framesAtLimit + 1);
+
+            Assert.That(RecFrameFormat.TryRead(atLimit, out _, out string error), Is.True, error);
+            Assert.That(RecFrameFormat.TryRead(beyond, out _, out string beyondError), Is.False);
+            Assert.That(beyondError, Does.Contain("expand"));
+        }
+
+        [Test]
         public void TryRead_LargeButRealisticLayout_IsAccepted()
         {
             // 10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情は読める。
@@ -330,6 +356,28 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             writer.WriteInt32(0);
             writer.EndRecord(start);
             output.AddRange(writer.WrittenSpan.ToArray());
+            return output.ToArray();
+        }
+
+        /// <summary>
+        /// Header・Session・Layout に、フレーム 0 のレコード（内容なし）と Footer（フレーム数 <paramref name="footerFrameCount"/>）を続けたファイル。
+        /// 書かれなかったフレームは変化なしとして展開される。
+        /// </summary>
+        private static byte[] FileWithLayoutAndFrames(
+            int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount, long footerFrameCount)
+        {
+            var output = new List<byte>(FileWithLayout(layerCount, slotsPerLayer, blendShapeCount, expressionCount));
+            var writer = new RecByteWriter();
+            int start = writer.BeginRecord(RecFrameFormat.FrameRecordKind);
+            writer.WriteInt64(0);
+            writer.WriteSingle(1f / 60f);
+            writer.WriteByte(0);
+            writer.EndRecord(start);
+            output.AddRange(writer.WrittenSpan.ToArray());
+
+            var footer = new byte[RecFrameFormat.FooterRecordSize];
+            RecFrameFormat.WriteFooterRecord(footer, footerFrameCount, footerFrameCount / 60d, 1d, 3);
+            output.AddRange(footer);
             return output.ToArray();
         }
 
