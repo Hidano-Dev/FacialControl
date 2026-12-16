@@ -13,6 +13,7 @@ using Hidano.FacialControl.Rec.Adapters.Playable;
 using Hidano.FacialControl.Rec.Adapters.Recording;
 using Hidano.FacialControl.Rec.Application.UseCases;
 using Hidano.FacialControl.Timeline.Adapters;
+using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Tracks;
 using Hidano.FacialControl.Timeline.Clips;
 using Hidano.FacialControl.Timeline.Editor;
@@ -115,7 +116,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// <summary>
         /// <paramref name="recordingPath"/> の .fcrec を REC Export し、<see cref="Timeline"/> にする。
         /// </summary>
-        public void ExportRecording(string recordingPath)
+        /// <param name="sourceRemap">入力源・レイヤーの対応表（null なら付け替えない）。</param>
+        public void ExportRecording(string recordingPath, RecSourceRemap sourceRemap = null)
         {
             if (Timeline != null)
             {
@@ -127,7 +129,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     recordingPath,
                     ProfileAsset,
                     _folderPath + "/Exported.playable",
-                    out RecToTimelineExporter.ExportResult result))
+                    out RecToTimelineExporter.ExportResult result,
+                    sourceRemap: sourceRemap))
             {
                 throw new InvalidOperationException("fixture: REC Export に失敗しました（" + recordingPath + "）。");
             }

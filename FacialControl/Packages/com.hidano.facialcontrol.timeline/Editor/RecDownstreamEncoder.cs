@@ -161,12 +161,16 @@ namespace Hidano.FacialControl.Timeline.Editor
                 }
             }
 
+            // 対応表で目線を別の channel へ付け替えたら、再生で目ボーンと対応づける channel id と、その目線の設定（角度・バイアス）も
+            // 付け替え先の channel にする（Play は channel id で目ボーンの binding と照合し、Edit プレビューは付け替え後のトラックの channel で
+            // 設定を引くので、どちらも付け替え先の channel で録画時の設定を使う）。
+            Dictionary<string, string> gazeChannelMap = BuildGazeChannelMap(built.GazeTracks);
             var gazeEntries = new FacialRecordedDownstream.GazeEntry[gazeKeys.Count];
             for (int i = 0; i < gazeKeys.Count; i++)
             {
                 gazeEntries[i] = new FacialRecordedDownstream.GazeEntry
                 {
-                    channelId = gazeKeys[i].Channel,
+                    channelId = MapGazeChannel(gazeChannelMap, gazeKeys[i].Channel),
                     isLeftEye = gazeKeys[i].Left,
                     trackChannelSubId = FindGazeTrack(gazeTracksByChannel, gazeKeys[i].Channel, gazeKeys[i].Left)?.SourceId ?? string.Empty,
                 };
@@ -343,7 +347,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             FacialRecordedDownstream result = FacialRecordedDownstream.Create(
-                snapshot,
+                RemapGazeChannels(snapshot, gazeChannelMap),
                 slotsPerLayer,
                 expressionIds,
                 slots,
@@ -402,6 +406,62 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             return shared;
+        }
+
+        // 録画の目線の channel id → 付け替え先の channel id（目線のトラックの ChannelSubId から読む）。付け替えていない channel は入れない。
+        private static Dictionary<string, string> BuildGazeChannelMap(List<RecFrameTrackBuilder.GazeTrack> tracks)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < tracks.Count; i++)
+            {
+                RecFrameTrackBuilder.GazeTrack track = tracks[i];
+                string recorded = track.ChannelId ?? string.Empty;
+                if (map.ContainsKey(recorded)
+                    || !GazeSourceIdConvention.TryParse(track.SourceId, out _, out string target, out _)
+                    || string.Equals(target, recorded, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                map.Add(recorded, target);
+            }
+
+            return map;
+        }
+
+        private static string MapGazeChannel(Dictionary<string, string> map, string channelId)
+        {
+            return channelId != null && map.TryGetValue(channelId, out string target) ? target : channelId;
+        }
+
+        // 録画時の目線の設定の channel id を、対応表の付け替え先にしたスナップショット（付け替えが無ければそのまま）。
+        // 付け替えた結果同じ channel id が並んだら、先のものを使う（再生も Edit プレビューも先に見つかった設定を使う）。
+        private static DownstreamConfigSnapshot RemapGazeChannels(DownstreamConfigSnapshot snapshot, Dictionary<string, string> map)
+        {
+            if (map.Count == 0)
+            {
+                return snapshot;
+            }
+
+            var channels = new List<GazeChannelConfigSnapshot>(snapshot.GazeChannels.Count);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < snapshot.GazeChannels.Count; i++)
+            {
+                GazeChannelConfigSnapshot channel = snapshot.GazeChannels[i];
+                string id = MapGazeChannel(map, channel.ChannelId);
+                if (!seen.Add(id ?? string.Empty))
+                {
+                    continue;
+                }
+
+                channels.Add(string.Equals(id, channel.ChannelId, StringComparison.Ordinal)
+                    ? channel
+                    : new GazeChannelConfigSnapshot(
+                        id, channel.LookUpAngle, channel.LookDownAngle, channel.OuterYawAngle, channel.InnerYawAngle, channel.Biases));
+            }
+
+            return new DownstreamConfigSnapshot(
+                snapshot.BlendShapeNames, snapshot.BaseValues, snapshot.Layers, snapshot.Expressions, channels);
         }
 
         private static Dictionary<string, List<T>> GroupBy<T>(List<T> items, Func<T, string> key)

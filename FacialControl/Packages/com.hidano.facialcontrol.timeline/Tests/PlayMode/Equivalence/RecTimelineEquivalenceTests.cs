@@ -208,7 +208,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             RecEquivalenceScenario scenario,
             RecEquivalenceFrameStepMode mode,
             System.Action<RecTimelineEquivalenceFixture> onFixtureCreated,
-            System.Action<RecTimelineEquivalenceFixture> afterExport = null)
+            System.Action<RecTimelineEquivalenceFixture> afterExport = null,
+            Hidano.FacialControl.Timeline.Domain.Models.RecSourceRemap sourceRemap = null)
         {
             Fixture = RecTimelineEquivalenceFixture.CreateForLiveRecording(scenario);
             onFixtureCreated?.Invoke(Fixture);
@@ -216,7 +217,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             Live = new EquivalenceFrameTrace(RecTimelineEquivalenceFixture.Channels());
             string recordingPath = null;
             yield return Fixture.CaptureLiveRecording(mode, Live, p => recordingPath = p);
-            Fixture.ExportRecording(recordingPath);
+            Fixture.ExportRecording(recordingPath, sourceRemap);
             afterExport?.Invoke(Fixture);
 
             var times = new double[Live.FrameCount];

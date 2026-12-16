@@ -84,6 +84,9 @@ namespace Hidano.FacialControl.Domain.Services
         private float[] _gazeX = Array.Empty<float>();
         private float[] _gazeY = Array.Empty<float>();
 
+        // LerpFrom で Expression の並びが違うときの対応表（このフレームの Expression → 相手の Expression。足りないときだけ広げる）。
+        private int[] _lerpExpressionMap = Array.Empty<int>();
+
         /// <summary>
         /// レイアウトを決めてバッファを確保する。
         /// </summary>
@@ -673,15 +676,22 @@ namespace Hidano.FacialControl.Domain.Services
         /// 離散の情報（validity・ContributeMask・active な集合・系1・参加など）は <paramref name="to"/> のものを使い、
         /// 連続の値（BlendShape 値・補間率・適用度・レイヤー weight・目線の xy）だけを、両方に記録があるところで線形補間する。
         /// スロットは番号ではなく入力源 id で対応づけ（同じレイヤーの中）、<paramref name="from"/> に同じ id が無ければ <paramref name="to"/> の値のまま。
-        /// 2 つのレイアウトが違えば <paramref name="to"/> をそのまま写す。<paramref name="t"/> が 1 以上なら <paramref name="to"/> と同じ。
+        /// 2 つのレイアウトが違っても（目線の入力源の追加・削除、レイヤーごとのスロット数の変化、Expression の差し替え）、
+        /// 入力源 id・レイヤー・Expression id・目線の channel と左右で対応づけられるものは補間する（BlendShape の数が違えば値と補間率は補間しない）。
+        /// <paramref name="t"/> が 1 以上なら <paramref name="to"/> と同じ。
         /// </summary>
+        /// <remarks>
+        /// Timeline に書き出した値・レイヤー weight・目線のカーブは (レイヤー, id)・レイヤー・(channel, 左右) ごとなので、レイアウトが変わる
+        /// フレームの間も補間される。REC 再生も同じ対応づけで補間して、両者をそろえる（HID-586）。
+        /// レイアウトが同じなら確保しない。Expression の並びが違うときだけ、対応表の配列が足りなければ広げる（レイアウトが変わる区間だけ）。
+        /// </remarks>
         public void LerpFrom(SourceOutputFrame from, SourceOutputFrame to, float t)
         {
             if (from == null) throw new ArgumentNullException(nameof(from));
             if (to == null) throw new ArgumentNullException(nameof(to));
 
             CopyFrom(to);
-            if (!(t < 1f) || ReferenceEquals(from, this) || !HasSameLayout(from))
+            if (!(t < 1f) || ReferenceEquals(from, this))
             {
                 return;
             }
@@ -691,8 +701,17 @@ namespace Hidano.FacialControl.Domain.Services
                 t = 0f;
             }
 
+            bool sameExpressions = HasSameExpressionIds(from);
+            if (!sameExpressions)
+            {
+                BuildExpressionMap(from);
+            }
+
             int bs = BlendShapeCount;
+            bool sameBlendShapes = from.BlendShapeCount == bs;
             int e = ExpressionCount;
+            int fromE = from.ExpressionCount;
+            int perLayer = SlotsPerLayer;
             int slots = _slotPresent.Length;
             for (int slot = 0; slot < slots; slot++)
             {
@@ -701,40 +720,149 @@ namespace Hidano.FacialControl.Domain.Services
                     continue;
                 }
 
-                // スロットは番号ではなく入力源 id で対応づける（録画中に前の入力源が外れて後ろが詰まると、同じ番号に別の入力源が入る）。
-                // 相手に同じ id が無ければ補間しない。Timeline の値トラックも (レイヤー, id) ごとなので同じ規則になる。
-                int fromSlot = from.FindPresentSlotWithSameId(slot, _slotIds[slot]);
+                // スロットは番号ではなく入力源 id で対応づける（録画中に前の入力源が外れて後ろが詰まると、同じ番号に別の入力源が入る。
+                // レイヤーごとのスロット数が変われば番号もずれる）。相手の同じレイヤーに同じ id が無ければ補間しない。
+                // Timeline の値トラックも (レイヤー, id) ごとなので同じ規則になる。
+                int layer = slot / perLayer;
+                int fromSlot = from.FindPresentSlotWithSameId(layer, slot - (layer * perLayer), _slotIds[slot]);
                 if (fromSlot < 0)
                 {
                     continue;
                 }
 
-                LerpRange(from._slotValues, fromSlot * bs, _slotValues, slot * bs, bs, t);
-                if (_slotProvidesCoverage[slot] && from._slotProvidesCoverage[fromSlot])
+                if (sameBlendShapes)
                 {
-                    LerpRange(from._slotCoverage, fromSlot * bs, _slotCoverage, slot * bs, bs, t);
+                    LerpRange(from._slotValues, fromSlot * bs, _slotValues, slot * bs, bs, t);
+                    if (_slotProvidesCoverage[slot] && from._slotProvidesCoverage[fromSlot])
+                    {
+                        LerpRange(from._slotCoverage, fromSlot * bs, _slotCoverage, slot * bs, bs, t);
+                    }
                 }
 
                 if (_slotHasWeights[slot] && from._slotHasWeights[fromSlot])
                 {
-                    LerpRange(from._slotWeights, fromSlot * e, _slotWeights, slot * e, e, t);
-                    LerpRange(from._slotSuppressedWeights, fromSlot * e, _slotSuppressedWeights, slot * e, e, t);
+                    LerpExpressions(from._slotWeights, fromSlot * fromE, _slotWeights, slot * e, sameExpressions, t);
+                    LerpExpressions(from._slotSuppressedWeights, fromSlot * fromE, _slotSuppressedWeights, slot * e, sameExpressions, t);
                 }
             }
 
-            LerpRange(from._layerWeights, _layerWeights, 0, _layerWeights.Length, t);
+            int layers = _layerWeights.Length < from._layerWeights.Length ? _layerWeights.Length : from._layerWeights.Length;
+            LerpRange(from._layerWeights, _layerWeights, 0, layers, t);
 
             int stateCount = _stateSourceCount < from._stateSourceCount ? _stateSourceCount : from._stateSourceCount;
-            LerpRange(from._stateWeights, _stateWeights, 0, stateCount * e, t);
+            for (int st = 0; st < stateCount; st++)
+            {
+                LerpExpressions(from._stateWeights, st * fromE, _stateWeights, st * e, sameExpressions, t);
+            }
 
+            // 目線のエントリは channel id と左右で対応づける（目線の入力源が増減すると番号がずれる）。
+            bool sameGaze = HasSameGazeLayout(from);
             for (int g = 0; g < _gazePresent.Length; g++)
             {
-                if (_gazePresent[g] && from._gazePresent[g] && _gazeValid[g] && from._gazeValid[g])
+                int fg = sameGaze ? g : from.FindGazeEntry(_gazeChannelIds[g], _gazeIsLeftEye[g]);
+                if (fg >= 0 && _gazePresent[g] && from._gazePresent[fg] && _gazeValid[g] && from._gazeValid[fg])
                 {
-                    _gazeX[g] = from._gazeX[g] + ((_gazeX[g] - from._gazeX[g]) * t);
-                    _gazeY[g] = from._gazeY[g] + ((_gazeY[g] - from._gazeY[g]) * t);
+                    _gazeX[g] = from._gazeX[fg] + ((_gazeX[g] - from._gazeX[fg]) * t);
+                    _gazeY[g] = from._gazeY[fg] + ((_gazeY[g] - from._gazeY[fg]) * t);
                 }
             }
+        }
+
+        // Expression ごとの値を補間する。並びが同じなら同じ番号どうし、違えば Expression id で対応づける（_lerpExpressionMap）。
+        private void LerpExpressions(float[] from, int fromStart, float[] to, int toStart, bool sameExpressions, float t)
+        {
+            int e = ExpressionCount;
+            if (sameExpressions)
+            {
+                LerpRange(from, fromStart, to, toStart, e, t);
+                return;
+            }
+
+            for (int h = 0; h < e; h++)
+            {
+                int fh = _lerpExpressionMap[h];
+                if (fh >= 0)
+                {
+                    float a = from[fromStart + fh];
+                    to[toStart + h] = a + ((to[toStart + h] - a) * t);
+                }
+            }
+        }
+
+        // このフレームの Expression h → from の同じ id の Expression（無ければ -1）。配列は足りないときだけ広げる。
+        private void BuildExpressionMap(SourceOutputFrame from)
+        {
+            int e = _expressionIds.Length;
+            if (_lerpExpressionMap.Length < e)
+            {
+                _lerpExpressionMap = new int[e];
+            }
+
+            for (int h = 0; h < e; h++)
+            {
+                int found = -1;
+                for (int f = 0; f < from._expressionIds.Length; f++)
+                {
+                    if (string.Equals(from._expressionIds[f], _expressionIds[h], StringComparison.Ordinal))
+                    {
+                        found = f;
+                        break;
+                    }
+                }
+
+                _lerpExpressionMap[h] = found;
+            }
+        }
+
+        private bool HasSameExpressionIds(SourceOutputFrame other)
+        {
+            if (other._expressionIds.Length != _expressionIds.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _expressionIds.Length; i++)
+            {
+                if (!string.Equals(other._expressionIds[i], _expressionIds[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool HasSameGazeLayout(SourceOutputFrame other)
+        {
+            if (other._gazeChannelIds.Length != _gazeChannelIds.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _gazeChannelIds.Length; i++)
+            {
+                if (other._gazeIsLeftEye[i] != _gazeIsLeftEye[i]
+                    || !string.Equals(other._gazeChannelIds[i], _gazeChannelIds[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // channel id と左右が同じ目線のエントリ（無ければ -1）。
+        private int FindGazeEntry(string channelId, bool isLeftEye)
+        {
+            for (int g = 0; g < _gazeChannelIds.Length; g++)
+            {
+                if (_gazeIsLeftEye[g] == isLeftEye && string.Equals(_gazeChannelIds[g], channelId, StringComparison.Ordinal))
+                {
+                    return g;
+                }
+            }
+
+            return -1;
         }
 
         // to[i] = from[i] + (to[i] - from[i]) * t（to はこのフレームの配列で、既に to の値が入っている）。
@@ -752,24 +880,25 @@ namespace Hidano.FacialControl.Domain.Services
             }
         }
 
-        // 平坦なスロット番号 slot と同じレイヤーで、id が id の記録されたスロット（無ければ -1）。同じ番号を先に見る。確保はしない。
-        private int FindPresentSlotWithSameId(int slot, string id)
+        // レイヤー layer で、id が id の記録されたスロットの平坦な番号（無ければ -1）。レイヤーの中の同じ番号 slotInLayer を先に見る。確保はしない。
+        private int FindPresentSlotWithSameId(int layer, int slotInLayer, string id)
         {
-            if (_slotPresent[slot] && SameId(_slotIds[slot], id))
-            {
-                return slot;
-            }
-
             int perLayer = SlotsPerLayer;
-            if (perLayer <= 0)
+            if (perLayer <= 0 || layer >= LayerCount)
             {
                 return -1;
             }
 
-            int layerStart = slot - (slot % perLayer);
+            int layerStart = layer * perLayer;
+            int hint = slotInLayer < perLayer ? layerStart + slotInLayer : -1;
+            if (hint >= 0 && _slotPresent[hint] && SameId(_slotIds[hint], id))
+            {
+                return hint;
+            }
+
             for (int s = layerStart; s < layerStart + perLayer; s++)
             {
-                if (s != slot && _slotPresent[s] && SameId(_slotIds[s], id))
+                if (s != hint && _slotPresent[s] && SameId(_slotIds[s], id))
                 {
                     return s;
                 }
@@ -790,30 +919,12 @@ namespace Hidano.FacialControl.Domain.Services
                 || other.SlotsPerLayer != SlotsPerLayer
                 || other.BlendShapeCount != BlendShapeCount
                 || other._expressionIds.Length != _expressionIds.Length
-                || other._stateSourceCapacity != _stateSourceCapacity
-                || other._gazeChannelIds.Length != _gazeChannelIds.Length)
+                || other._stateSourceCapacity != _stateSourceCapacity)
             {
                 return false;
             }
 
-            for (int i = 0; i < _expressionIds.Length; i++)
-            {
-                if (!string.Equals(other._expressionIds[i], _expressionIds[i], StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
-
-            for (int i = 0; i < _gazeChannelIds.Length; i++)
-            {
-                if (other._gazeIsLeftEye[i] != _gazeIsLeftEye[i]
-                    || !string.Equals(other._gazeChannelIds[i], _gazeChannelIds[i], StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return HasSameExpressionIds(other) && HasSameGazeLayout(other);
         }
 
         // レイアウトを source と同じにする（同じなら何もしない。違うときだけ確保する）。
