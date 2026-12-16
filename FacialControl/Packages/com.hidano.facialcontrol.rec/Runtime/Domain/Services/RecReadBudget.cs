@@ -10,6 +10,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
     /// 数えるのは、ファイルの大きさに比例はするが 1 byte あたりのメモリが大きいもの: レコードの一覧・Layout のレコード・
     /// Session の配列・文字列の表（<see cref="RecStringTable"/>）。どれも確保する前（表に入れる前）に <see cref="Add"/> で数える。
     /// ファイルの写し（ファイルと同じ大きさ）は数えない。上限は既定で <see cref="RecFrameLimits.MaxReadRetainedBytes"/>。
+    /// Layout が変わるたびに作り直す配列（復元の状態を広げる分と、再生のフレーム 1 組）も、作り直す前に同じ合計へ数える
+    /// （持ち続けはしないが、寸法が交互に変わる Layout を並べると確保の累計がファイルの大きさと釣り合わなくなるため）。
     /// </remarks>
     public sealed class RecReadBudget
     {

@@ -172,6 +172,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             return true;
         }
 
+        // Layout ごとに再生のフレームを作り直し、復元の状態は容量を使い回して広げる。先頭から 1 回通すときの確保の累計は、
+        // 読み込み（RecFrameFormat.TryRead）が Layout ごとに読み込み全体の上限へ数え済み（HID-581）。
         private void ApplyLayout(RecFrameLayout layout)
         {
             if (!ReferenceEquals(_appliedLayout, layout))

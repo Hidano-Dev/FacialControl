@@ -436,6 +436,20 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                                 }
 
                                 budget.Add(1, BytesPerRecordEntry, "record index");
+
+                                // Layout が変わるたびに作り直す配列も、作り直す前に読み込み全体の上限へ数える。
+                                // 復元の状態は容量を使い回すので広げる分だけ、再生のフレーム（RecFrameCursor の SourceOutputFrame）は
+                                // Layout ごとに作り直すので 1 組分を数える（寸法が交互に変わる Layout で確保を繰り返させない）。
+                                budget.Add(
+                                    1,
+                                    state.EstimateResetAllocationBytes(
+                                        pendingLayout.LayerCount,
+                                        pendingLayout.SlotsPerLayer,
+                                        pendingLayout.BlendShapeCount,
+                                        pendingLayout.ExpressionIds.Count,
+                                        pendingLayout.GazeChannelIds.Count)
+                                    + EstimatePlaybackFrameBytes(pendingLayout),
+                                    "arrays rebuilt at layout changes");
                                 state.Reset(
                                     pendingLayout.LayerCount,
                                     pendingLayout.SlotsPerLayer,
@@ -855,6 +869,22 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             }
 
             return estimatedBytes;
+        }
+
+        /// <summary>
+        /// 再生のフレーム（<see cref="SourceOutputFrame"/>）が 1 つの Layout で確保する推定バイト数（<see cref="EstimateLayoutBytes"/> の 1 組分と目線）。
+        /// 寸法は <see cref="ReadLayout"/> で上限を確かめ済みなので溢れない。
+        /// </summary>
+        private static long EstimatePlaybackFrameBytes(RecFrameLayout layout)
+        {
+            long slots = (long)layout.LayerCount * layout.SlotsPerLayer;
+            long expressions = layout.ExpressionIds.Count;
+            return (slots * layout.BlendShapeCount * BytesPerSlotValueElement)
+                + (slots * expressions * BytesPerSlotExpressionElement)
+                + (slots * BytesPerSlot)
+                + ((long)layout.LayerCount * BytesPerLayer)
+                + (expressions * BytesPerExpression)
+                + ((long)layout.GazeChannelIds.Count * BytesPerGazeEntry);
         }
 
         /// <summary>配列 1 本の要素数の上限（<see cref="RecFrameLimits.MaxLayoutArrayElements"/>）。</summary>

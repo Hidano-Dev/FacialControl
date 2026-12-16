@@ -451,6 +451,71 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void TryRead_LayoutsAlternatingDimensions_RejectedBeforeRebuildingBeyondLimit()
+        {
+            // 指摘の例（32,768 スロット × 399 / 400 BlendShape を交互に並べる）を縮めたもの。1 つの Layout は小さくても、
+            // Layout ごとの作り直しの累計（再生のフレーム 1 組で約 3.5 MiB）が、上限（ここでは 32 MiB）を超える前に止める。
+            byte[] bytes = FileWithAlternatingLayouts(slotsPerLayer: 1024, blendShapeCountA: 399, blendShapeCountB: 400, layoutCount: 32);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out _, out string acceptedError), Is.True, acceptedError);
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error, 32L * 1024 * 1024), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("arrays rebuilt at layout changes"));
+        }
+
+        [Test]
+        public void TryRead_RecordingWithSeveralLayoutChanges_ReadsAndReplays()
+        {
+            // 通常の録画で、入力源や Profile の切り替えでレイアウトが数回変わっても、既定の上限で読めて再生も一致する。
+            byte[] bytes = Record(40, _ => 0.016f, i => 500 + i, out List<string> expected, beforeFill: (frame, i) =>
+            {
+                if (i == 8)
+                {
+                    frame.Relayout(3, 2, 4, new[] { "smile", "surprised" });
+                }
+                else if (i == 16)
+                {
+                    frame.Relayout(2, 3, 5, RecFrameTestData.ExpressionIds);
+                }
+                else if (i == 24)
+                {
+                    frame.Relayout(3, 3, 6, new[] { "smile" });
+                }
+                else if (i == 32)
+                {
+                    frame.Relayout(2, 3, 5, RecFrameTestData.ExpressionIds);
+                }
+            });
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            RecFrameCursor cursor = recording.CreateCursor();
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.That(cursor.MoveNext(), Is.True, $"frame {i}");
+                Assert.That(cursor.FrameLayoutChanged, Is.EqualTo(i % 8 == 0), $"frame {i}");
+                Assert.That(RecFrameTestData.Dump(cursor.Frame), Is.EqualTo(expected[i]), $"frame {i}");
+            }
+
+            Assert.That(cursor.MoveNext(), Is.False);
+
+            // 戻ってから読み直しても同じ内容（容量を使い回した状態に前の Layout の値が残らない）。
+            Assert.That(cursor.SeekTo(12), Is.True);
+            Assert.That(RecFrameTestData.Dump(cursor.Frame), Is.EqualTo(expected[12]));
+        }
+
+        [Test]
+        public void FrameState_ResetToSmallerThenSameDimensions_ReusesCapacity()
+        {
+            var state = new RecFrameState();
+            state.Reset(1, 1024, 400, 2, 2);
+
+            Assert.That(state.EstimateResetAllocationBytes(1, 1024, 399, 2, 2), Is.EqualTo(0), "小さい寸法は確保しない");
+            state.Reset(1, 1024, 399, 2, 2);
+            Assert.That(state.EstimateResetAllocationBytes(1, 1024, 400, 2, 2), Is.EqualTo(0), "広げた容量まで戻るのは確保しない");
+            Assert.That(state.EstimateResetAllocationBytes(1, 1024, 401, 2, 2), Is.GreaterThan(0), "容量を超えるときだけ確保する");
+        }
+
+        [Test]
         public void StringTable_PositionBeyondBudget_RejectsBeforeAdding()
         {
             // 位置の項目は表に入れる前に数える。上限を超える項目は入れずに拒否する。
@@ -687,6 +752,40 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
 
             var footer = new byte[RecFrameFormat.FooterRecordSize];
             RecFrameFormat.WriteFooterRecord(footer, footerFrameCount, footerFrameCount / 60d, 1d, 3);
+            output.AddRange(footer);
+            return output.ToArray();
+        }
+
+        /// <summary>
+        /// 1 レイヤー × <paramref name="slotsPerLayer"/> スロットの Layout を、BlendShape 数を交互に変えながらフレームごとに並べたファイル
+        /// （各 Layout の後に内容なしの Frame レコード）。
+        /// </summary>
+        private static byte[] FileWithAlternatingLayouts(int slotsPerLayer, int blendShapeCountA, int blendShapeCountB, int layoutCount)
+        {
+            var output = new List<byte>(Header());
+            output.AddRange(Session());
+            var writer = new RecByteWriter();
+            for (int i = 0; i < layoutCount; i++)
+            {
+                int start = writer.BeginRecord(RecFrameFormat.LayoutRecordKind);
+                writer.WriteInt64(i);
+                writer.WriteInt32(1);
+                writer.WriteInt32(slotsPerLayer);
+                writer.WriteInt32(i % 2 == 0 ? blendShapeCountA : blendShapeCountB);
+                writer.WriteInt32(0);
+                writer.WriteInt32(0);
+                writer.EndRecord(start);
+
+                start = writer.BeginRecord(RecFrameFormat.FrameRecordKind);
+                writer.WriteInt64(i);
+                writer.WriteSingle(1f / 60f);
+                writer.WriteByte(0);
+                writer.EndRecord(start);
+            }
+
+            output.AddRange(writer.WrittenSpan.ToArray());
+            var footer = new byte[RecFrameFormat.FooterRecordSize];
+            RecFrameFormat.WriteFooterRecord(footer, layoutCount, layoutCount / 60d, 1d, (uint)(1 + (2 * layoutCount)));
             output.AddRange(footer);
             return output.ToArray();
         }

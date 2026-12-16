@@ -111,7 +111,52 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         public float DeltaTime { get; private set; }
 
         /// <summary>
-        /// レイアウトを決めて、全ての状態を既定値（何も記録されていない）に戻す。大きさが変わるときだけ確保する。
+        /// 同じ寸法で <see cref="Reset"/> したときに新しく確保するバイト数の見積もり（容量を超える配列だけ。HID-581）。
+        /// 読み込みはこれを <see cref="Reset"/> の前に読み込み全体の上限へ数える（寸法が交互に変わる Layout で確保を繰り返させない）。
+        /// </summary>
+        public long EstimateResetAllocationBytes(int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount, int gazeCount)
+        {
+            if (layerCount < 0 || slotsPerLayer < 0 || blendShapeCount < 0 || expressionCount < 0 || gazeCount < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(layerCount), "レイアウトの大きさは 0 以上にしてください。");
+            }
+
+            long slots = (long)layerCount * slotsPerLayer;
+            long slotValues = slots * blendShapeCount;
+            long slotExpressions = slots * expressionCount;
+            long stateExpressions = (long)_stateCapacity * expressionCount;
+            const long reference = 8;
+            long bytes = 0;
+            bytes += GrowthBytes(_present, slots, 1);
+            bytes += GrowthBytes(_ids, slots, reference);
+            bytes += GrowthBytes(_types, slots, 1);
+            bytes += GrowthBytes(_valid, slots, 1);
+            bytes += GrowthBytes(_values, slotValues, 4);
+            bytes += GrowthBytes(_masks, slotValues, 1);
+            bytes += GrowthBytes(_providesCoverage, slots, 1);
+            bytes += GrowthBytes(_coverage, slotValues, 4);
+            bytes += GrowthBytes(_hasWeights, slots, 1);
+            bytes += GrowthBytes(_handled, slotExpressions, 1);
+            bytes += GrowthBytes(_weights, slotExpressions, 4);
+            bytes += GrowthBytes(_suppressedWeights, slotExpressions, 4);
+            bytes += GrowthBytes(_activeCounts, slots, 4);
+            bytes += GrowthBytes(_activeHandles, slotExpressions, 4);
+            bytes += GrowthBytes(_layerWeights, layerCount, 4);
+            bytes += GrowthBytes(_layerParticipates, layerCount, 1);
+            bytes += GrowthBytes(_system1Handles, expressionCount, 4);
+            bytes += GrowthBytes(_gazePresent, gazeCount, 1);
+            bytes += GrowthBytes(_gazeValid, gazeCount, 1);
+            bytes += GrowthBytes(_gazeX, gazeCount, 4);
+            bytes += GrowthBytes(_gazeY, gazeCount, 4);
+            bytes += GrowthBytes(_stateHandled, stateExpressions, 1);
+            bytes += GrowthBytes(_stateWeights, stateExpressions, 4);
+            bytes += GrowthBytes(_stateActiveHandles, stateExpressions, 4);
+            return bytes;
+        }
+
+        /// <summary>
+        /// レイアウトを決めて、全ての状態を既定値（何も記録されていない）に戻す。配列は容量を使い回し、足りないときだけ広げる
+        /// （寸法が交互に変わる Layout でも確保を繰り返さない。HID-581）。各配列は論理の大きさの範囲だけを使う。
         /// </summary>
         public void Reset(int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount, int gazeCount)
         {
@@ -945,15 +990,21 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             _stateCapacity = capacity;
         }
 
+        // 容量が足りれば使う範囲 [0, length) だけ消して使い回す。足りないときだけ広げる（中身は引き継がない）。
         private static void Resize<T>(ref T[] array, int length)
         {
-            if (array.Length == length)
+            if (array.Length >= length)
             {
                 Array.Clear(array, 0, length);
                 return;
             }
 
-            array = length == 0 ? Array.Empty<T>() : new T[length];
+            array = new T[length];
+        }
+
+        private static long GrowthBytes<T>(T[] array, long length, long bytesEach)
+        {
+            return length > array.Length ? length * bytesEach : 0;
         }
 
         private static bool BitsEqual(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
