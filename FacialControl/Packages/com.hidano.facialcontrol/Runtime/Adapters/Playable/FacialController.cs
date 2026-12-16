@@ -69,16 +69,10 @@ namespace Hidano.FacialControl.Adapters.Playable
         private BoneWriter _boneWriter;
         private FacialControllerLifetimeScope _childLifetimeScope;
         private IFacialOutputBus _facialOutputBus;
-        private IFacialInputObservationBus _inputObservationBus;
         private IInputSourceRegistry _inputSourceRegistry;
-        private AnalogObservationSampler _analogObservationSampler;
-        private ValueProviderObservationSampler _valueProviderObservationSampler;
-        private bool _inputObservationHadObservers;
         private IReadOnlyList<GazeChannel> _gazeChannels = Array.Empty<GazeChannel>();
         private readonly List<string> _gazeChannelIds = new List<string>();
         private GazeSnapshot[] _gazeSnapshotBuffer = Array.Empty<GazeSnapshot>();
-        private readonly Dictionary<string, ExpressionTriggerInputSourceBase> _observedTriggerSources =
-            new Dictionary<string, ExpressionTriggerInputSourceBase>(StringComparer.Ordinal);
         private readonly HashSet<string> _gazeSubscriptionIds =
             new HashSet<string>(StringComparer.Ordinal);
         // 宣言（Layer.inputSources）の無い後付け接続（TryBindLayerInputSource）と状態入力源登録
@@ -99,6 +93,14 @@ namespace Hidano.FacialControl.Adapters.Playable
         // 目線ボーン (ジョイント名 → Avatar の目線ボーン) と rest 回転・軸の resolver。初期化後最初の provider 構築時に
         // 1 回だけ作り、gaze 入力源の登録変化による再構築では使い回す (解決結果・警告をキャッシュする)。
         private GazeEyeBoneResolver _gazeEyeResolver;
+        // 入力源ごとの出力の記録（HID-580）。記録していないときは null。
+        private ISourceOutputFrameSink _sourceOutputSink;
+        private SourceOutputFrame _sourceOutputFrame;
+        private long _lastDeliveredSourceOutputFrame = -1;
+        // 記録した入力源ごとの出力の再生（HID-582）。再生していないときは null。
+        private ISourceOutputFrameSource _sourceOutputReplaySource;
+        private DownstreamConfigSnapshot _sourceOutputReplaySnapshot;
+        private SourceOutputFrame _sourceOutputReplayFrame;
 
         /// <summary>
         /// 初期化済みかどうか
@@ -111,18 +113,7 @@ namespace Hidano.FacialControl.Adapters.Playable
         public FacialProfile? CurrentProfile => _currentProfile;
 
         /// <summary>
-        /// 1 体ぶんの操作イベント観測バス。未初期化時は null。
-        /// </summary>
-        public IFacialInputObservationBus InputObservationBus => _inputObservationBus;
-
-        /// <summary>
-        /// 系1（表情アクティベーション）の観測・遮断・注入面。未初期化時は null。
-        /// </summary>
-        public IExpressionActivationGate ExpressionActivationGate =>
-            _isInitialized ? _expressionUseCase : null;
-
-        /// <summary>
-        /// 系1.5（weight）の観測・遮断・注入・基準面。未初期化時は null。
+        /// 系1.5（weight）の遮断・注入面（Timeline のレイヤー weight トラックが使う）。未初期化時は null。
         /// </summary>
         public IWeightInjectionGate WeightInjectionGate =>
             _isInitialized ? _layerUseCase : null;
@@ -272,29 +263,15 @@ namespace Hidano.FacialControl.Adapters.Playable
             if (!_isInitialized || _layerUseCase == null)
                 return;
 
-            bool hasObservers = _inputObservationBus != null && _inputObservationBus.HasObservers;
-            if (hasObservers != _inputObservationHadObservers)
-            {
-                _inputObservationHadObservers = hasObservers;
-                _layerUseCase.SetWeightObserver(hasObservers ? _inputObservationBus : null);
-                if (hasObservers)
-                {
-                    _valueProviderObservationSampler?.Reset();
-                    _layerUseCase.SetSourceValueObserver(_valueProviderObservationSampler);
-                }
-                else
-                {
-                    _layerUseCase.SetSourceValueObserver(null);
-                }
-            }
-
-            _analogObservationSampler?.Sample();
-
             // Aggregator パイプラインを 1 フレーム分進める。
             // sourceIdx=0 の LayerExpressionSource は ExpressionUseCase.GetActiveExpressions から駆動、
             // sourceIdx=1+ の IInputSource (input / osc 等) は
             // 各アダプタの TriggerOn/Off または WriteTick 経由で駆動される。
-            _layerUseCase.UpdateWeights(Time.deltaTime);
+            float deltaTime = Time.deltaTime;
+            _layerUseCase.UpdateWeights(deltaTime);
+
+            // 記録の再生中（HID-582）: ライブの入力源は回したまま、出力だけを記録のフレームから計算し直した値にする。
+            AdvanceSourceOutputReplay(deltaTime);
 
             // Aggregator 出力（正規化済み 0..1）を出力ライター経由で BlendShape に転写する。
             var output = _layerUseCase.BlendedOutputSpan;
@@ -308,6 +285,277 @@ namespace Hidano.FacialControl.Adapters.Playable
 
             // 目線の目ボーン適用は BoneWriter(頭部等)の後（Animator → BlendShape → BoneWriter → 目ボーン）。
             _gazeBoneProvider?.Apply();
+
+            // 入力源ごとの出力の記録（HID-580）: 合成と目線の適用が済んだフレームを 1 回だけ渡す。
+            DeliverCapturedSourceOutputFrame();
+        }
+
+        // ================================================================
+        // 入力源ごとの出力の記録（HID-580）
+        // ================================================================
+
+        /// <summary>入力源ごとの出力を記録中か。</summary>
+        public bool IsCapturingSourceOutput => _sourceOutputSink != null;
+
+        /// <summary>
+        /// 入力源ごとの出力の記録を始める（HID-580。REC の記録点）。
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// レイヤー合成で、全入力源の出力（<c>TryWriteValues</c> が書いた値）と付随情報（validity・ContributeMask・補間率・
+        /// Expression ごとの適用度・active な Expression の集合）を記録する。利用者が自作した <see cref="IInputSource"/> も、
+        /// レイヤーに接続されていれば何も登録せずに記録される。Aggregator を通らない目線の入力・レイヤー weight・
+        /// 抑止だけに登録された状態入力源も同じフレームに入る。
+        /// </para>
+        /// <para>
+        /// 開始時に <see cref="ISourceOutputFrameSink.OnCaptureStarted"/> へ下流の再計算が読む設定のスナップショットを渡し、
+        /// 次の LateUpdate から毎フレーム <see cref="ISourceOutputFrameSink.OnFrameCaptured"/> を呼ぶ（フレーム境界で始まる）。
+        /// 再初期化・無効化・破棄では記録を止めて <see cref="ISourceOutputFrameSink.OnCaptureStopped"/> を呼ぶ。
+        /// </para>
+        /// </remarks>
+        /// <param name="sink">記録を受け取る口。</param>
+        /// <returns>始めたら true。未初期化、または既に記録中なら false。</returns>
+        public bool TryStartSourceOutputCapture(ISourceOutputFrameSink sink)
+        {
+            if (sink == null)
+            {
+                throw new ArgumentNullException(nameof(sink));
+            }
+
+            if (!_isInitialized || _layerUseCase == null || _sourceOutputSink != null)
+            {
+                return false;
+            }
+
+            SourceOutputFrame frame = _layerUseCase.StartSourceOutputCapture();
+            _sourceOutputSink = sink;
+            _sourceOutputFrame = frame;
+            _lastDeliveredSourceOutputFrame = frame.FrameIndex;
+            AttachGazeSourceOutputCapture();
+            sink.OnCaptureStarted(_layerUseCase.CreateDownstreamConfigSnapshot(BuildGazeConfigSnapshots()), frame);
+            return true;
+        }
+
+        /// <summary>入力源ごとの出力の記録を止める。記録していなければ何もしない。</summary>
+        public void StopSourceOutputCapture()
+        {
+            ISourceOutputFrameSink sink = _sourceOutputSink;
+            if (sink == null)
+            {
+                return;
+            }
+
+            _sourceOutputSink = null;
+            _sourceOutputFrame = null;
+            _lastDeliveredSourceOutputFrame = -1;
+            _layerUseCase?.StopSourceOutputCapture();
+            _gazeBoneProvider?.SetSourceOutputCapture(null);
+            sink.OnCaptureStopped();
+        }
+
+        // ================================================================
+        // 記録した入力源ごとの出力の再生（HID-582）
+        // ================================================================
+
+        /// <summary>記録した入力源ごとの出力を再生中か。</summary>
+        public bool IsReplayingSourceOutput => _sourceOutputReplaySource != null;
+
+        /// <summary>
+        /// 記録した入力源ごとの出力の再生を始める（HID-582。REC の再生）。
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// 次の LateUpdate から毎フレーム <see cref="ISourceOutputFrameSource.AdvanceFrame"/> を 1 回呼び（フレーム境界で始まる）、
+        /// 返したフレームの入力源ごとの出力から、下流（レイヤー内の和と clamp・OverrideMask・レイヤー間の合成・抑止・
+        /// 目線のボーン）を <paramref name="snapshot"/>（記録の開始時の設定）でライブと同じ計算で作り直して出力する。
+        /// 今の Profile の合成設定は読まない。
+        /// </para>
+        /// <para>
+        /// ライブの入力源は差し替えず、毎フレーム回したまま出力だけを止める。<see cref="StopSourceOutputReplay"/> で
+        /// ライブの出力にそのまま戻る。再生中の <see cref="TryGetExpressionWeight"/> は記録の適用度から計算した値を返す。
+        /// 再初期化・無効化・破棄では再生を止めて <see cref="ISourceOutputFrameSource.OnReplayStopped"/> を呼ぶ。
+        /// </para>
+        /// </remarks>
+        /// <returns>始めたら true。未初期化、または既に再生中なら false。</returns>
+        public bool TryStartSourceOutputReplay(DownstreamConfigSnapshot snapshot, ISourceOutputFrameSource source)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            if (source == null)
+            {
+                throw new ArgumentNullException(nameof(source));
+            }
+
+            if (!_isInitialized || _layerUseCase == null || _sourceOutputReplaySource != null)
+            {
+                return false;
+            }
+
+            _layerUseCase.StartSourceOutputReplay(snapshot);
+            _sourceOutputReplaySource = source;
+            _sourceOutputReplaySnapshot = snapshot;
+            _sourceOutputReplayFrame = null;
+
+            // 記録した目線の channel を、今の目線の入力源の有無にかかわらず駆動できるよう provider を作り直す。
+            if (snapshot.GazeChannels.Count > 0)
+            {
+                SetupGazeBoneProvider();
+            }
+
+            return true;
+        }
+
+        // 記録の再生中に、記録の開始時の設定に含まれる目線の channel か。
+        private bool IsReplayedGazeChannel(string channelId)
+        {
+            DownstreamConfigSnapshot snapshot = _sourceOutputReplaySnapshot;
+            if (snapshot == null || channelId == null)
+            {
+                return false;
+            }
+
+            var channels = snapshot.GazeChannels;
+            for (int i = 0; i < channels.Count; i++)
+            {
+                if (string.Equals(channels[i].ChannelId, channelId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>記録の再生を止めてライブの出力に戻す。再生していなければ何もしない。</summary>
+        public void StopSourceOutputReplay()
+        {
+            ISourceOutputFrameSource source = _sourceOutputReplaySource;
+            if (source == null)
+            {
+                return;
+            }
+
+            DownstreamConfigSnapshot snapshot = _sourceOutputReplaySnapshot;
+            _sourceOutputReplaySource = null;
+            _sourceOutputReplaySnapshot = null;
+            _sourceOutputReplayFrame = null;
+            _layerUseCase?.StopSourceOutputReplay();
+            if (snapshot != null && snapshot.GazeChannels.Count > 0 && _isInitialized)
+            {
+                // 再生のためだけに駆動していた目を外し、ライブの目線の provider に戻す。
+                SetupGazeBoneProvider();
+            }
+            else
+            {
+                _gazeBoneProvider?.SetReplay(null, null);
+            }
+
+            source.OnReplayStopped();
+        }
+
+        private void AdvanceSourceOutputReplay(float deltaTime)
+        {
+            ISourceOutputFrameSource source = _sourceOutputReplaySource;
+            if (source == null)
+            {
+                return;
+            }
+
+            SourceOutputFrame frame = source.AdvanceFrame(deltaTime);
+
+            // AdvanceFrame の中（完了通知のハンドラー等）で再生が止められた・別の再生に替えられたら、
+            // 戻ってきたフレームは適用しない（止めた後の目線を記録のフレームに固定しないため）。
+            if (!ReferenceEquals(_sourceOutputReplaySource, source))
+            {
+                return;
+            }
+
+            if (frame != null)
+            {
+                _layerUseCase.ApplyRecordedFrame(frame);
+                if (!ReferenceEquals(frame, _sourceOutputReplayFrame))
+                {
+                    _sourceOutputReplayFrame = frame;
+                    _gazeBoneProvider?.SetReplay(frame, _sourceOutputReplaySnapshot);
+                }
+            }
+        }
+
+        // 目線の provider（gaze 入力源の登録変化で作り直される）を再生中のフレームへつなぎ直す。
+        private void AttachGazeSourceOutputReplay()
+        {
+            if (_gazeBoneProvider != null && _sourceOutputReplayFrame != null)
+            {
+                _gazeBoneProvider.SetReplay(_sourceOutputReplayFrame, _sourceOutputReplaySnapshot);
+            }
+        }
+
+        private void DeliverCapturedSourceOutputFrame()
+        {
+            ISourceOutputFrameSink sink = _sourceOutputSink;
+            SourceOutputFrame frame = _sourceOutputFrame;
+            if (sink == null || frame == null || frame.FrameIndex == _lastDeliveredSourceOutputFrame)
+            {
+                return;
+            }
+
+            _lastDeliveredSourceOutputFrame = frame.FrameIndex;
+            sink.OnFrameCaptured(frame);
+        }
+
+        // 目線の provider（gaze 入力源の登録変化で作り直される）を記録先へつなぐ。provider が無ければ目線のエントリは空にする。
+        private void AttachGazeSourceOutputCapture()
+        {
+            SourceOutputFrame frame = _sourceOutputFrame;
+            if (frame == null)
+            {
+                return;
+            }
+
+            if (_gazeBoneProvider != null)
+            {
+                _gazeBoneProvider.SetSourceOutputCapture(frame);
+            }
+            else
+            {
+                frame.SetGazeLayout(Array.Empty<string>(), Array.Empty<bool>());
+            }
+        }
+
+        private GazeChannelConfigSnapshot[] BuildGazeConfigSnapshots()
+        {
+            var snapshots = new List<GazeChannelConfigSnapshot>();
+            for (int i = 0; _gazeChannels != null && i < _gazeChannels.Count; i++)
+            {
+                GazeChannel channel = _gazeChannels[i];
+                if (channel == null || string.IsNullOrWhiteSpace(channel.id))
+                {
+                    continue;
+                }
+
+                var biases = new List<GazeBiasConfigSnapshot>();
+                for (int b = 0; channel.expressionBiases != null && b < channel.expressionBiases.Count; b++)
+                {
+                    GazeExpressionBiasEntry entry = channel.expressionBiases[b];
+                    if (entry != null && !string.IsNullOrEmpty(entry.expressionId))
+                    {
+                        biases.Add(new GazeBiasConfigSnapshot(entry.expressionId, entry.amount));
+                    }
+                }
+
+                snapshots.Add(new GazeChannelConfigSnapshot(
+                    channel.id,
+                    channel.lookUpAngle,
+                    channel.lookDownAngle,
+                    channel.outerYawAngle,
+                    channel.innerYawAngle,
+                    biases));
+            }
+
+            return snapshots.ToArray();
         }
 
         /// <summary>
@@ -424,7 +672,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             // 目線の目ボーン provider を構築。child scope build 済み・_inputSourceRegistry キャッシュ済みで、
             // 各 binding が登録した gaze 入力源(osc:eye_look 等)を registry から解決できる。
             SetupGazeBoneProvider();
-            SetupObservationAndRebindIntegration(profile, layerInputSources, additionalSources);
+            SetupInputSourceRebindIntegration(profile, layerInputSources, additionalSources);
 
             // Cleanup() が冒頭で登録を解除しているため、初期化完了後に登録し直す。
             FacialControllerRendererOwnership.Register(this, renderers);
@@ -446,11 +694,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             CacheActiveBindingSlugs(bindings);
 
             _facialOutputBus = null;
-            _inputObservationBus = null;
             _inputSourceRegistry = null;
-            _analogObservationSampler = null;
-            _valueProviderObservationSampler = null;
-            _inputObservationHadObservers = false;
             _gazeChannels = gazeChannels ?? Array.Empty<GazeChannel>();
             _gazeChannelIds.Clear();
             for (int i = 0; i < _gazeChannels.Count; i++)
@@ -539,7 +783,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
 
             _childLifetimeScope.Container.TryResolve<IFacialOutputBus>(out _facialOutputBus);
-            _childLifetimeScope.Container.TryResolve<IFacialInputObservationBus>(out _inputObservationBus);
             _childLifetimeScope.Container.TryResolve<IInputSourceRegistry>(out _inputSourceRegistry);
         }
 
@@ -733,6 +976,13 @@ namespace Hidano.FacialControl.Adapters.Playable
         /// </remarks>
         private void SetupGazeBoneProvider()
         {
+            SetupGazeBoneProviderCore();
+            AttachGazeSourceOutputCapture();
+            AttachGazeSourceOutputReplay();
+        }
+
+        private void SetupGazeBoneProviderCore()
+        {
             if (_gazeBoneProvider != null)
             {
                 _gazeBoneProvider.Dispose();
@@ -758,21 +1008,24 @@ namespace Hidano.FacialControl.Adapters.Playable
                     continue;
                 }
 
+                // 記録の再生中（HID-582）は、記録した channel を今の入力源の有無にかかわらず両目とも駆動する
+                // （キャプチャ機器をつながずに保存済みテイクを再生しても、記録の目線で目を回す）。
+                bool replayTarget = IsReplayedGazeChannel(channel.id);
                 if (!GazeChannelResolver.TryResolve(
                         channel,
                         _inputSourceRegistry,
                         out ResolvedGazeInputSources resolved))
                 {
                     // 目線の入力源が無くても、目線バイアス (HID-532) を持つ channel は y = 0 からバイアス分だけ下げる。
-                    if (GazeExpressionBias.HasEntries(channel))
+                    if (replayTarget || GazeExpressionBias.HasEntries(channel))
                     {
-                        gazeBoneBindings.Add(new GazeBoneBinding(channel, null, null));
+                        gazeBoneBindings.Add(new GazeBoneBinding(channel, null, null, replayTarget));
                     }
 
                     continue;
                 }
 
-                gazeBoneBindings.Add(new GazeBoneBinding(channel, resolved.LeftSource, resolved.RightSource));
+                gazeBoneBindings.Add(new GazeBoneBinding(channel, resolved.LeftSource, resolved.RightSource, replayTarget));
             }
 
             if (gazeBoneBindings.Count == 0)
@@ -792,40 +1045,18 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
         }
 
-        private void SetupObservationAndRebindIntegration(
+        private void SetupInputSourceRebindIntegration(
             FacialProfile profile,
             InputSourceDeclaration[][] layerInputSources,
             IReadOnlyList<(int layerIdx, IInputSource source)> additionalSources)
         {
-            _expressionUseCase.SetActivationObserver(_inputObservationBus);
-
-            if (_inputSourceRegistry == null || _inputObservationBus == null)
+            if (_inputSourceRegistry == null)
             {
-                _analogObservationSampler = null;
-                _valueProviderObservationSampler = null;
                 return;
             }
 
-            _analogObservationSampler = new AnalogObservationSampler(_inputSourceRegistry, _inputObservationBus);
-            _valueProviderObservationSampler = new ValueProviderObservationSampler(_inputObservationBus);
-
-            WireTriggerObserversForRegisteredSources();
-            WireTriggerObserversForResolvedSources(additionalSources);
             SubscribeDeclaredLayerInputSources(profile, layerInputSources);
             SubscribeGazeInputSources();
-        }
-
-        private void WireTriggerObserversForRegisteredSources()
-        {
-            IReadOnlyList<string> registeredIds = _inputSourceRegistry.RegisteredIds;
-            for (int i = 0; i < registeredIds.Count; i++)
-            {
-                string id = registeredIds[i];
-                if (_inputSourceRegistry.TryResolve(id, out IInputSource source))
-                {
-                    UpdateObservedTriggerSource(id, source as ExpressionTriggerInputSourceBase);
-                }
-            }
         }
 
         private void CacheActiveBindingSlugs(IReadOnlyList<AdapterBindingBase> bindings)
@@ -843,26 +1074,6 @@ namespace Hidano.FacialControl.Adapters.Playable
                 {
                     _activeBindingSlugs.Add(binding.Slug);
                 }
-            }
-        }
-
-        private void WireTriggerObserversForResolvedSources(
-            IReadOnlyList<(int layerIdx, IInputSource source)> additionalSources)
-        {
-            if (additionalSources == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < additionalSources.Count; i++)
-            {
-                IInputSource source = additionalSources[i].source;
-                if (source == null)
-                {
-                    continue;
-                }
-
-                UpdateObservedTriggerSource(source.Id, source as ExpressionTriggerInputSourceBase);
             }
         }
 
@@ -906,13 +1117,11 @@ namespace Hidano.FacialControl.Adapters.Playable
             if (source == null)
             {
                 _layerUseCase.UnbindLateInputSource(layerIdx, sourceId);
-                UpdateObservedTriggerSource(sourceId, null);
                 return;
             }
 
             // 宣言 id（registry キー）でスロットを同定する。source.Id は OscInputSource のように常に同じことがある。
             _layerUseCase.BindLateInputSource(layerIdx, sourceId, source);
-            UpdateObservedTriggerSource(sourceId, source as ExpressionTriggerInputSourceBase);
         }
 
         private void SubscribeGazeInputSources()
@@ -954,39 +1163,8 @@ namespace Hidano.FacialControl.Adapters.Playable
             _inputSourceRegistry.Subscribe(sourceId, _ => SetupGazeBoneProvider());
         }
 
-        private void UpdateObservedTriggerSource(
-            string sourceId,
-            ExpressionTriggerInputSourceBase triggerSource)
+        private void ClearInputSourceSubscriptions()
         {
-            if (string.IsNullOrEmpty(sourceId))
-            {
-                return;
-            }
-
-            if (_observedTriggerSources.TryGetValue(sourceId, out ExpressionTriggerInputSourceBase previous)
-                && !ReferenceEquals(previous, triggerSource))
-            {
-                previous.SetTriggerEventObserver(null);
-                _observedTriggerSources.Remove(sourceId);
-            }
-
-            if (triggerSource == null || _inputObservationBus == null)
-            {
-                return;
-            }
-
-            triggerSource.SetTriggerEventObserver(_inputObservationBus);
-            _observedTriggerSources[sourceId] = triggerSource;
-        }
-
-        private void ClearObservedTriggerSources()
-        {
-            foreach (KeyValuePair<string, ExpressionTriggerInputSourceBase> pair in _observedTriggerSources)
-            {
-                pair.Value?.SetTriggerEventObserver(null);
-            }
-
-            _observedTriggerSources.Clear();
             _gazeSubscriptionIds.Clear();
             _activeBindingSlugs.Clear();
         }
@@ -1106,7 +1284,7 @@ namespace Hidano.FacialControl.Adapters.Playable
 
         /// <summary>
         /// 宣言（<c>Layer.inputSources</c>）の無い入力源を指定レイヤーへ後付けで接続する。接続した入力源は
-        /// 操作イベント観測（系2 なら TriggerOn/Off）に登録され、系2 なら overlay suppress の active provider にも乗る。
+        /// 系2 なら overlay suppress の active provider にも乗る。
         /// 既存の宣言経路（registry 購読による解決・再束縛）には触れない。
         /// </summary>
         /// <param name="layerName">対象レイヤー名（<see cref="CurrentProfile"/> の layers に存在すること）。</param>
@@ -1145,7 +1323,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             _lateBoundLayerSources[key] = source;
 
             var trigger = source as ExpressionTriggerInputSourceBase;
-            UpdateObservedTriggerSource(sourceId, trigger);
             if (trigger != null)
             {
                 _layer2Provider?.AddSource(layerName, trigger);
@@ -1155,7 +1332,7 @@ namespace Hidano.FacialControl.Adapters.Playable
         }
 
         /// <summary>
-        /// <see cref="TryBindLayerInputSource"/> の逆操作。レイヤー入力源から外し、観測登録と
+        /// <see cref="TryBindLayerInputSource"/> の逆操作。レイヤー入力源から外し、
         /// active provider への登録を解除する。
         /// </summary>
         /// <returns>解放した場合 true。未接続なら no-op で false。未初期化・レイヤー名不一致・id 不正は Warning を出して false。</returns>
@@ -1172,7 +1349,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
 
             _layerUseCase.UnbindLateInputSource(layerIdx, sourceId);
-            UpdateObservedTriggerSource(sourceId, null);
 
             var key = (layerName, sourceId);
             if (_lateBoundLayerSources.TryGetValue(key, out IInputSource bound))
@@ -1210,7 +1386,7 @@ namespace Hidano.FacialControl.Adapters.Playable
 
         /// <summary>
         /// 系2（<see cref="ExpressionTriggerInputSourceBase"/>）入力源を「レイヤーの状態入力源」として登録する。
-        /// overlay suppress の active provider と操作イベント観測にだけ登録し、レイヤー入力源（Aggregator）や
+        /// overlay suppress の active provider にだけ登録し、レイヤー入力源（Aggregator）や
         /// registry には触れない。値を持たない状態 sink（Timeline の state sink 等）向け。
         /// </summary>
         /// <returns>登録した場合 true。未初期化・レイヤー名不一致・id 不正・null source は Warning を出して false。</returns>
@@ -1247,7 +1423,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             _layer2Provider?.AddSource(layerName, source);
             // 積まれている表情の OverrideMask で他レイヤーを抑制する（HID-297。宣言経路のトリガー型入力源と同じ規則）。
             _layerUseCase.RegisterSuppressionStateSource(source);
-            UpdateObservedTriggerSource(sourceId, source);
             return true;
         }
 
@@ -1274,7 +1449,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             {
                 _layerUseCase.UnregisterSuppressionStateSource(source);
             }
-            UpdateObservedTriggerSource(sourceId, null);
             return true;
         }
 
@@ -1561,16 +1735,17 @@ namespace Hidano.FacialControl.Adapters.Playable
                 NotifyDeinitializing();
             }
 
+            // 記録中・再生中ならここで止める（レイヤー構成を捨てる前に。HID-580 / HID-582）。
+            StopSourceOutputCapture();
+            StopSourceOutputReplay();
+
             FacialControllerRendererOwnership.Unregister(this);
 
-            ClearObservedTriggerSources();
+            ClearInputSourceSubscriptions();
             // LayerUseCase / _layer2Provider は再構築されるため、後付け接続の追跡もここで破棄する
             // （呼び出し側は次のセッション開始時に再接続する）。
             _lateBoundLayerSources.Clear();
             _lateLayerStateSources.Clear();
-            _analogObservationSampler = null;
-            _valueProviderObservationSampler = null;
-            _inputObservationHadObservers = false;
 
             // child scope を build していた場合は最初に Dispose し、binding.Dispose を完了させる。
             // host 群の Dispose を完了させてから既存 cleanup を行う。
@@ -1581,7 +1756,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
 
             _facialOutputBus = null;
-            _inputObservationBus = null;
             _inputSourceRegistry = null;
             _gazeChannels = Array.Empty<GazeChannel>();
             _gazeChannelIds.Clear();

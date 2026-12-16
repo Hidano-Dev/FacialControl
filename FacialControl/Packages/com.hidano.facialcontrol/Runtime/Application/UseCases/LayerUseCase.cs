@@ -42,8 +42,6 @@ namespace Hidano.FacialControl.Application.UseCases
         private float[] _layerInterWeights;
         private LayerBlender.LayerInput[] _layerInputScratch;
         private LayerBlender.LayerInput[] _filteredLayerInputs;
-        private ILayerWeightObserver _weightObserver;
-        private float[] _lastNotifiedLayerWeights;
         private bool _liveWeightsSuspended;
         private bool _layerNamesAreUnique;
         // プロファイルで inputSources を宣言したレイヤーは、そのレイヤー自体を
@@ -69,6 +67,11 @@ namespace Hidano.FacialControl.Application.UseCases
         private float[] _baseValues;
         private int _lastSeenResetGeneration;
         private bool _disposed;
+        // 入力源ごとの出力の記録先（HID-580）。記録していないときは null。
+        private SourceOutputFrame _captureFrame;
+        // 記録した入力源ごとの出力の再生（HID-582）。再生していないときは null。
+        private SourceOutputReplayPipeline _replay;
+        private DownstreamConfigSnapshot _replaySnapshot;
 
         /// <summary>
         /// LayerUseCase を生成する。
@@ -177,6 +180,11 @@ namespace Hidano.FacialControl.Application.UseCases
                 return;
 
             _expressionUseCase.CollectActiveExpressions(_activeBuffer);
+            SourceOutputFrame captureFrame = _captureFrame;
+            if (captureFrame != null)
+            {
+                BeginCaptureFrame(captureFrame, deltaTime);
+            }
             UpdateExpressionSuppression();
             var expressionsByLayer = GroupByLayer(_activeBuffer);
 
@@ -258,7 +266,10 @@ namespace Hidano.FacialControl.Application.UseCases
                 _layerInterWeights,
                 _layerInputScratch);
 
-            NotifyWeightChanges();
+            if (captureFrame != null)
+            {
+                EndCaptureFrame(captureFrame);
+            }
 
             int activeCount = 0;
             for (int l = 0; l < layerSpan.Length; l++)
@@ -347,6 +358,14 @@ namespace Hidano.FacialControl.Application.UseCases
         {
             int bsCount = _blendShapeNames.Length;
             var output = new float[bsCount];
+            if (_replay != null)
+            {
+                ReadOnlySpan<float> replayed = _replay.Output;
+                int replayLen = Math.Min(bsCount, replayed.Length);
+                replayed.Slice(0, replayLen).CopyTo(output);
+                return output;
+            }
+
             if (bsCount > 0 && _finalOutput != null)
             {
                 int copyLen = Math.Min(bsCount, _finalOutput.Length);
@@ -362,8 +381,71 @@ namespace Hidano.FacialControl.Application.UseCases
         /// 返される Span の内容は次回 <see cref="UpdateWeights"/> / <see cref="SetProfile"/>
         /// / <see cref="Dispose"/> 呼出で無効化されるため、フレームをまたいで保持しないこと。
         /// </summary>
+        /// <remarks>
+        /// 記録の再生中（<see cref="IsReplayingSourceOutput"/>）は、ライブの出力ではなく直近の
+        /// <see cref="ApplyRecordedFrame"/> で計算し直した出力を返す（HID-582）。
+        /// </remarks>
         public ReadOnlySpan<float> BlendedOutputSpan
+        {
+            get
+            {
+                if (_replay != null)
+                {
+                    return _replay.Output;
+                }
+
+                return _finalOutput == null ? ReadOnlySpan<float>.Empty : new ReadOnlySpan<float>(_finalOutput);
+            }
+        }
+
+        /// <summary>ライブの出力（再生中も入力源から計算した値）。再生中にライブの状態を確かめるため。</summary>
+        public ReadOnlySpan<float> LiveBlendedOutputSpan
             => _finalOutput == null ? ReadOnlySpan<float>.Empty : new ReadOnlySpan<float>(_finalOutput);
+
+        /// <summary>記録した入力源ごとの出力を再生しているか（HID-582）。</summary>
+        public bool IsReplayingSourceOutput => _replay != null;
+
+        /// <summary>
+        /// 記録した入力源ごとの出力の再生を始める（HID-582）。以後 <see cref="ApplyRecordedFrame"/> に渡したフレームから
+        /// 下流を <paramref name="snapshot"/>（記録の開始時の設定）で計算し直し、<see cref="BlendedOutputSpan"/> と
+        /// <see cref="TryGetExpressionWeight"/> はその結果を返す。
+        /// </summary>
+        /// <remarks>
+        /// ライブの入力源は差し替えず、<see cref="UpdateWeights"/> もそのまま回る（状態が途切れないので、
+        /// <see cref="StopSourceOutputReplay"/> の後はライブにそのまま戻る）。出力だけが再生の値になる。
+        /// 最初の <see cref="ApplyRecordedFrame"/> までは今のベース値を出す。
+        /// </remarks>
+        /// <param name="snapshot">記録の開始時に固めた下流の設定。</param>
+        public void StartSourceOutputReplay(DownstreamConfigSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            _replaySnapshot = snapshot;
+            _replay = new SourceOutputReplayPipeline(snapshot, _blendShapeNames, _baseValues);
+        }
+
+        /// <summary>
+        /// 記録の 1 フレームから出力を計算し直す（HID-582）。再生していなければ何もしない。ヒープ確保をしない。
+        /// </summary>
+        public void ApplyRecordedFrame(SourceOutputFrame frame)
+        {
+            if (_replay == null || frame == null)
+            {
+                return;
+            }
+
+            _replay.Apply(frame);
+        }
+
+        /// <summary>記録の再生をやめ、ライブの出力に戻す。再生していなければ何もしない。</summary>
+        public void StopSourceOutputReplay()
+        {
+            _replay = null;
+            _replaySnapshot = null;
+        }
 
         public bool IsLiveWeightSuspended => _liveWeightsSuspended;
         public bool LayerNamesAreUnique => _layerNamesAreUnique;
@@ -388,7 +470,6 @@ namespace Hidano.FacialControl.Application.UseCases
             for (int l = 0; l < _layerInterWeights.Length; l++)
             {
                 _layerInterWeights[l] = 1f;
-                _lastNotifiedLayerWeights[l] = 1f;
             }
         }
 
@@ -398,7 +479,6 @@ namespace Hidano.FacialControl.Application.UseCases
             if (layerIdx < 0) return false;
             float clamped = Clamp01(weight);
             _layerInterWeights[layerIdx] = clamped;
-            _lastNotifiedLayerWeights[layerIdx] = clamped;
             return true;
         }
 
@@ -426,19 +506,6 @@ namespace Hidano.FacialControl.Application.UseCases
             for (int l = 0; l < layers.Length; l++)
                 if (layers[l].Name == layerName) return l;
             return -1;
-        }
-
-        /// <summary>
-        /// 消費点で確定したレイヤー weight の観測者を設定する。
-        /// 接続時は現在の実効値を前回通知値へ同期し、接続そのものでは通知しない。
-        /// </summary>
-        public void SetWeightObserver(ILayerWeightObserver observer)
-        {
-            _weightObserver = observer;
-            if (observer != null)
-            {
-                SyncLastNotifiedWeights();
-            }
         }
 
         /// <summary>
@@ -597,6 +664,12 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <returns>どれかの入力源が <paramref name="expressionId"/> を扱うなら true。</returns>
         public bool TryGetExpressionWeight(string expressionId, out float weight)
         {
+            // 記録の再生中は、記録した適用度から計算し直した値を返す（HID-582。目線バイアスなども再生の値で動く）。
+            if (_replay != null)
+            {
+                return _replay.TryGetExpressionWeight(expressionId, out weight);
+            }
+
             // Overlay の差し替え先（HID-544）は、差し替え元に掛かる抑止も入力源の側で差し引いた値を読む。
             bool found = TryGetSourceExpressionWeight(expressionId, _expressionSuppression, out weight);
             if (found && _expressionSuppression != null)
@@ -783,6 +856,12 @@ namespace Hidano.FacialControl.Application.UseCases
             _blendShapeNames = blendShapeNames ?? throw new ArgumentNullException(nameof(blendShapeNames));
             _layerWeights.Clear();
             BuildAggregatorPipeline();
+
+            // 再生中は、記録の設定のまま出力の並び（今の BlendShape 名）だけを合わせ直す。
+            if (_replaySnapshot != null)
+            {
+                _replay = new SourceOutputReplayPipeline(_replaySnapshot, _blendShapeNames, _baseValues);
+            }
         }
 
         /// <summary>
@@ -796,6 +875,112 @@ namespace Hidano.FacialControl.Application.UseCases
         }
 
         /// <summary>
+        /// 入力源ごとの出力の記録中に使っているバッファ（HID-580）。記録していないときは null。
+        /// </summary>
+        public SourceOutputFrame SourceOutputCaptureFrame => _captureFrame;
+
+        /// <summary>
+        /// 入力源ごとの出力の記録を始める（HID-580）。以後の <see cref="UpdateWeights"/> ごとに、返したバッファへ
+        /// 1 フレームぶんを記録する: 全スロットの出力と付随情報（Aggregator の記録点）、レイヤー weight と合成への参加、
+        /// 系1 で Activate されている表情（抑止で外す前）、抑止だけに登録される状態入力源。
+        /// </summary>
+        /// <remarks>
+        /// 記録は次の <see cref="UpdateWeights"/> から始まる（フレーム境界）。既に記録中なら同じバッファを返す。
+        /// バッファはこの時点のレイアウトで確保する。Profile の切り替えでは同じバッファのレイアウトを作り直し、
+        /// 後付けの入力源で registry が広がったときはスロットを広げる（いずれも <see cref="SourceOutputFrame.LayoutVersion"/> が変わる）。
+        /// </remarks>
+        public SourceOutputFrame StartSourceOutputCapture()
+        {
+            if (_captureFrame != null)
+            {
+                return _captureFrame;
+            }
+
+            int slotsPerLayer = _registry?.MaxSourcesPerLayer ?? 0;
+            _captureFrame = new SourceOutputFrame(_profile.Layers.Length, slotsPerLayer, _blendShapeNames.Length, CollectExpressionIds());
+            _captureFrame.EnsureStateSourceCapacity(_suppressionStateSources.Count);
+            _aggregator?.SetSourceOutputCapture(_captureFrame, _expressionSuppression);
+            return _captureFrame;
+        }
+
+        /// <summary>入力源ごとの出力の記録をやめる。記録していなければ何もしない。</summary>
+        public void StopSourceOutputCapture()
+        {
+            _captureFrame = null;
+            _aggregator?.SetSourceOutputCapture(null, null);
+        }
+
+        /// <summary>
+        /// 下流（合成・OverrideMask・抑止・目線）の再計算が読む設定を、今の Profile から複製して返す（HID-580）。
+        /// 記録の開始時に呼び、再生時に今の Profile を読まないようにするために使う。
+        /// </summary>
+        /// <param name="gazeChannels">目線の channel の設定（目線は Adapters 層が持つので呼び出し側が渡す）。null は空。</param>
+        public DownstreamConfigSnapshot CreateDownstreamConfigSnapshot(IReadOnlyList<GazeChannelConfigSnapshot> gazeChannels = null)
+        {
+            var layerSpan = _profile.Layers.Span;
+            var layers = new LayerConfigSnapshot[layerSpan.Length];
+            for (int l = 0; l < layerSpan.Length; l++)
+            {
+                layers[l] = new LayerConfigSnapshot(layerSpan[l].Name, layerSpan[l].Priority, layerSpan[l].ExclusionMode);
+            }
+
+            var expressionSpan = _profile.Expressions.Span;
+            var expressions = new ExpressionConfigSnapshot[expressionSpan.Length];
+            for (int i = 0; i < expressionSpan.Length; i++)
+            {
+                Expression expression = expressionSpan[i];
+                expressions[i] = new ExpressionConfigSnapshot(
+                    expression.Id,
+                    _profile.GetEffectiveLayer(expression),
+                    expression.OverrideMask,
+                    expression.SuppressedExpressionIds.ToArray());
+            }
+
+            return new DownstreamConfigSnapshot(_blendShapeNames, _baseValues, layers, expressions, gazeChannels);
+        }
+
+        private string[] CollectExpressionIds()
+        {
+            var expressionSpan = _profile.Expressions.Span;
+            var ids = new string[expressionSpan.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                ids[i] = expressionSpan[i].Id;
+            }
+            return ids;
+        }
+
+        // フレームの頭で呼ぶ。容量を合わせてフレームを始め、系1 で Activate されている表情（抑止で外す前）を記録する。
+        private void BeginCaptureFrame(SourceOutputFrame frame, float deltaTime)
+        {
+            frame.EnsureSlotsPerLayer(_registry.MaxSourcesPerLayer);
+            frame.EnsureStateSourceCapacity(_suppressionStateSources.Count);
+            frame.BeginFrame(deltaTime);
+            frame.CaptureSystem1Activated(_activeBuffer);
+        }
+
+        // 合成の後で呼ぶ。Aggregator を通らない情報（レイヤー weight と合成への参加、抑止だけの状態入力源）を記録する。
+        private void EndCaptureFrame(SourceOutputFrame frame)
+        {
+            int layerCount = _layerSources.Length < frame.LayerCount ? _layerSources.Length : frame.LayerCount;
+            for (int l = 0; l < layerCount; l++)
+            {
+                bool hasAdditional = _layerHasAdditionalSources != null
+                    && l < _layerHasAdditionalSources.Length
+                    && _layerHasAdditionalSources[l];
+                frame.SetLayerState(l, _layerInterWeights[l], _layerSources[l].HasBeenActive || hasAdditional);
+            }
+
+            int stateCount = _suppressionStateSources.Count;
+            for (int i = 0; i < stateCount; i++)
+            {
+                ExpressionTriggerInputSourceBase state = _suppressionStateSources[i];
+                frame.CaptureStateSource(i, state, state);
+            }
+            frame.SetStateSourceCount(stateCount);
+        }
+
+        /// <summary>
         /// 内部の Registry が保持する NativeArray を解放する。
         /// 呼出後に <see cref="UpdateWeights"/> / <see cref="SetProfile"/> を呼ぶと
         /// 再構築は行われず、<see cref="GetBlendedOutput"/> は直近の出力コピーを返し続ける。
@@ -805,6 +990,8 @@ namespace Hidano.FacialControl.Application.UseCases
             if (_disposed)
                 return;
 
+            StopSourceOutputCapture();
+            StopSourceOutputReplay();
             ReleaseLayerSlotSources();
             DisposePipeline();
             _suppressionStateSources.Clear();
@@ -960,60 +1147,13 @@ namespace Hidano.FacialControl.Application.UseCases
                 _recomputeExpressionSuppression ??= RecomputeExpressionSuppressionAfterTick;
                 _aggregator.SetSourcesTickedCallback(_recomputeExpressionSuppression);
             }
+            if (_captureFrame != null)
+            {
+                // 記録中の Profile 切り替え: 同じバッファのレイアウトを作り直して記録を続ける（HID-580）。
+                _captureFrame.Relayout(layerCount, _registry.MaxSourcesPerLayer, bsCount, CollectExpressionIds());
+                _aggregator.SetSourceOutputCapture(_captureFrame, _expressionSuppression);
+            }
             ReleaseLayerSlotSources(previousSlotSources);
-
-            _lastNotifiedLayerWeights = layerCount == 0 ? Array.Empty<float>() : new float[layerCount];
-            InitializeUnobservedWeights(_lastNotifiedLayerWeights);
-            if (_weightObserver != null)
-            {
-                SyncLastNotifiedWeights();
-            }
-        }
-
-        private void NotifyWeightChanges()
-        {
-            if (_weightObserver == null)
-            {
-                return;
-            }
-
-            var layerSpan = _profile.Layers.Span;
-            for (int l = 0; l < layerSpan.Length; l++)
-            {
-                float layerWeight = _layerInterWeights[l];
-                if (WeightsDiffer(layerWeight, _lastNotifiedLayerWeights[l]))
-                {
-                    _lastNotifiedLayerWeights[l] = layerWeight;
-                    _weightObserver.OnLayerWeightSample(layerSpan[l].Name, layerWeight);
-                }
-            }
-        }
-
-        private void SyncLastNotifiedWeights()
-        {
-            if (_registry == null)
-            {
-                return;
-            }
-
-            var layerSpan = _profile.Layers.Span;
-            for (int l = 0; l < layerSpan.Length; l++)
-            {
-                _lastNotifiedLayerWeights[l] = _layerInterWeights[l];
-            }
-        }
-
-        private static void InitializeUnobservedWeights(float[] weights)
-        {
-            for (int i = 0; i < weights.Length; i++)
-            {
-                weights[i] = float.NaN;
-            }
-        }
-
-        private static bool WeightsDiffer(float current, float previous)
-        {
-            return BitConverter.SingleToInt32Bits(current) != BitConverter.SingleToInt32Bits(previous);
         }
 
         /// <summary>
@@ -1030,6 +1170,9 @@ namespace Hidano.FacialControl.Application.UseCases
             // スロットに入っているのはレイヤー別の子スタック（HID-418）で、全レイヤー分を合わせると親のスタックと同じ集合になる。
             if (_registry != null)
             {
+                // slot 0 は通常は系1（LayerExpressionSource。対象外）。ただし id が同じ "input" の入力源を後付けすると
+                // slot 0 が置き換わるので、slot 0 も型で判定する。REC の再生（HID-582）は記録から型を区別できないため
+                // slot 1 以降で読む（この置き換えのケースだけライブとずれる）。
                 for (int l = 0; l < _registry.LayerCount; l++)
                 {
                     int sourceCount = _registry.GetSourceCountForLayer(l);
@@ -1049,7 +1192,7 @@ namespace Hidano.FacialControl.Application.UseCases
             }
         }
 
-        private void AddActiveExpressions(ExpressionTriggerInputSourceBase trigger, List<Expression> buffer)
+        private void AddActiveExpressions(IActiveExpressionIdSource trigger, List<Expression> buffer)
         {
             var ids = trigger.ActiveExpressionIds;
             if (ids == null)
@@ -1172,7 +1315,7 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <see cref="Tick"/> で <see cref="TransitionCalculator.ComputeBlendWeight"/> +
         /// <see cref="ExclusionResolver.ResolveLastWins"/> による補間を進める。
         /// </summary>
-        private sealed class LayerExpressionSource : IInputSource
+        private sealed class LayerExpressionSource : IInputSource, IActiveExpressionIdSource
         {
             // 値を「触っていない」とみなす閾値。これ未満は ContributeMask に乗せない。
             // LipSyncProvider の ContributeThreshold と同値で整合させる。
@@ -1184,6 +1327,9 @@ namespace Hidano.FacialControl.Application.UseCases
             public BitArray ContributeMask => _contributeMask;
 
             public bool HasBeenActive { get; private set; }
+
+            /// <summary>このレイヤーで今 active な系1 の表情（抑止で外した後。末尾が最新）。</summary>
+            public IReadOnlyList<string> ActiveExpressionIds => _previousActiveIds;
 
             private readonly BitArray _contributeMask;
             private readonly float[] _snapshotValues;

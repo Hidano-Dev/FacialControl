@@ -5,7 +5,7 @@ using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
-using Hidano.FacialControl.Rec.Domain.Services;
+using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion;
@@ -31,7 +31,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         public string AssetPath { get; }
     }
 
-    /// <summary><see cref="RecAnimationClipExporter.TryExport(string, FacialController, FacialCharacterProfileSO, RecSourceRemap, string, bool, out RecAnimationClipExportResult, FacialAnimationClipExportOptions)"/> の結果。</summary>
+    /// <summary><see cref="RecAnimationClipExporter.TryExport(string, FacialController, FacialCharacterProfileSO, RecSourceRemap, string, bool, out RecAnimationClipExportResult, FacialAnimationClipExportOptions, RecTimelineExportOptions)"/> の結果。</summary>
     internal sealed class RecAnimationClipExportResult
     {
         public RecAnimationClipExportResult(
@@ -99,20 +99,21 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             string outputFolder,
             bool createTimeline,
             out RecAnimationClipExportResult result,
-            FacialAnimationClipExportOptions options = default)
+            FacialAnimationClipExportOptions options = default,
+            RecTimelineExportOptions recOptions = null)
         {
-            if (!RecFileReader.TryRead(recordingPath, out RecBinaryFormat.ReadResult readResult))
+            if (!RecFileReader.TryReadRecording(recordingPath, out RecFrameRecording recording))
             {
                 return Fail($"REC '{recordingPath}' を読み込めませんでした（詳細は Console）。", out result);
             }
 
-            return TryExport(readResult, recordingPath, controller, profileAsset, sourceRemap, outputFolder, createTimeline, out result, options);
+            return TryExport(recording, recordingPath, controller, profileAsset, sourceRemap, outputFolder, createTimeline, out result, options, recOptions);
         }
 
         /// <summary>読み込み済みの REC から書き出す（ウィンドウが読み込んだ REC を読み直さないため）。</summary>
         /// <param name="recordingPath">出力名とログに使う REC のパス（読み直さない）。</param>
         internal static bool TryExport(
-            RecBinaryFormat.ReadResult readResult,
+            RecFrameRecording recording,
             string recordingPath,
             FacialController controller,
             FacialCharacterProfileSO profileAsset,
@@ -120,9 +121,10 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             string outputFolder,
             bool createTimeline,
             out RecAnimationClipExportResult result,
-            FacialAnimationClipExportOptions options = default)
+            FacialAnimationClipExportOptions options = default,
+            RecTimelineExportOptions recOptions = null)
         {
-            result = TryExportCore(readResult, recordingPath, controller, profileAsset, sourceRemap, outputFolder, createTimeline, options);
+            result = TryExportCore(recording, recordingPath, controller, profileAsset, sourceRemap, outputFolder, createTimeline, options, recOptions);
             if (!result.Succeeded)
             {
                 Debug.LogError(LogPrefix + result.Error);
@@ -140,16 +142,17 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         }
 
         private static RecAnimationClipExportResult TryExportCore(
-            RecBinaryFormat.ReadResult readResult,
+            RecFrameRecording recording,
             string recordingPath,
             FacialController controller,
             FacialCharacterProfileSO profileAsset,
             RecSourceRemap sourceRemap,
             string outputFolder,
             bool createTimeline,
-            FacialAnimationClipExportOptions options)
+            FacialAnimationClipExportOptions options,
+            RecTimelineExportOptions recOptions)
         {
-            if (readResult == null || readResult.Timeline == null)
+            if (recording == null)
             {
                 return RecAnimationClipExportResult.Failed("REC が読み込まれていません。");
             }
@@ -175,16 +178,14 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             FacialProfile profile = TimelineProfileSource.Resolve(profileAsset);
             RecSourceRemap remap = sourceRemap != null && !sourceRemap.IsIdentity ? sourceRemap : null;
             if (!RecToTimelineExporter.TryCheckSourceRemap(
-                    readResult.Timeline, profile, profileAsset.name, remap, recordingPath, out IReadOnlyList<string> problems))
+                    recording, profileAsset, profile, remap, recordingPath, out IReadOnlyList<string> problems))
             {
                 return RecAnimationClipExportResult.Failed(
                     "ソース・レイヤーの対応表で対応先が重複している、またはソース id の形式が不正なため書き出しません:\n" + string.Join("\n", problems), problems);
             }
 
-            var sequence = new RecEventSequenceAdapter(readResult.Timeline, remap);
-            RecToTimelineExporter.WarnSkippedExpressionRecords(sequence, recordingPath);
-
-            List<FacialAnimationClipPart> parts = BuildPartsForTarget(sequence, controller, profileAsset, profile, options, out string buildError);
+            var source = new RecSource(recording, remap, recOptions);
+            List<FacialAnimationClipPart> parts = BuildPartsForTarget(source, controller, profileAsset, profile, options, out string buildError);
             if (parts == null)
             {
                 return RecAnimationClipExportResult.Failed(buildError, problems);
@@ -203,6 +204,23 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             return new RecAnimationClipExportResult(clips, timelinePath, problems, null);
         }
 
+        /// <summary>書き出す REC と、その付け替え・補間の選択。</summary>
+        private readonly struct RecSource
+        {
+            public RecSource(RecFrameRecording recording, RecSourceRemap remap, RecTimelineExportOptions options)
+            {
+                Recording = recording;
+                Remap = remap;
+                Options = options;
+            }
+
+            public RecFrameRecording Recording { get; }
+
+            public RecSourceRemap Remap { get; }
+
+            public RecTimelineExportOptions Options { get; }
+        }
+
         /// <summary>テスト用: prefab アセットを評価するために読み込んだ一時インスタンスの FacialController を受け取る。null なら何もしない。</summary>
         internal static Action<FacialController> PrefabInstanceLoadedForTests;
 
@@ -214,7 +232,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         /// 評価が終われば例外時も含めて <see cref="PrefabUtility.UnloadPrefabContents"/> で隔離シーンごと破棄する。
         /// </remarks>
         private static List<FacialAnimationClipPart> BuildPartsForTarget(
-            RecEventSequenceAdapter sequence,
+            RecSource source,
             FacialController controller,
             FacialCharacterProfileSO profileAsset,
             FacialProfile profile,
@@ -223,7 +241,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         {
             if (!EditorUtility.IsPersistent(controller))
             {
-                return BuildParts(sequence, controller, profileAsset, profile, options, out error);
+                return BuildParts(source, controller, profileAsset, profile, options, out error);
             }
 
             if (!TryLoadPrefabInstance(controller, out GameObject contentsRoot, out FacialController instance, out error))
@@ -234,7 +252,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             try
             {
                 PrefabInstanceLoadedForTests?.Invoke(instance);
-                return BuildParts(sequence, instance, profileAsset, profile, options, out error);
+                return BuildParts(source, instance, profileAsset, profile, options, out error);
             }
             finally
             {
@@ -314,7 +332,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         /// 評価できなければ null と理由を返す。一時オブジェクトは例外時も含めて必ず破棄する。
         /// </summary>
         private static List<FacialAnimationClipPart> BuildParts(
-            RecEventSequenceAdapter sequence,
+            RecSource source,
             FacialController controller,
             FacialCharacterProfileSO profileAsset,
             FacialProfile profile,
@@ -329,7 +347,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                 // 生成した TimelineAsset をこちらが持ってからトラックを作る（作りかけで例外が出ても破棄できる）。
                 scratchTimeline = ScriptableObject.CreateInstance<TimelineAsset>();
                 scratchTimeline.hideFlags = HideFlags.HideAndDontSave;
-                RecToTimelineExporter.PopulateTimelineForProfileAsset(scratchTimeline, sequence, profileAsset, profile);
+                RecToTimelineExporter.PopulateTimeline(scratchTimeline, source.Recording, profileAsset, source.Remap, source.Options);
                 scratchBake = TimelineBakeService.Bake(scratchTimeline, profileAsset);
                 scratchBake.hideFlags = HideFlags.HideAndDontSave;
                 BakeReferenceWriter.Apply(scratchTimeline, scratchBake);
@@ -351,6 +369,12 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                         FacialAnimationTrackConverter.ResolveAnimator(controller),
                         options);
                 }
+            }
+            catch (Hidano.FacialControl.Rec.Domain.Services.RecExportLimitException exception)
+            {
+                // 確保量の上限を超える REC は、例外ではなく書き出さない理由として返す（HID-583）。
+                error = exception.Message;
+                return null;
             }
             finally
             {

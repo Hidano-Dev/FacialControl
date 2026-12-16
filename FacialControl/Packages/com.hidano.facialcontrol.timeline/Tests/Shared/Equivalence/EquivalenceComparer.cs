@@ -23,6 +23,26 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             double blendShapeTolerance = DefaultBlendShapeTolerance,
             double rotationToleranceDegrees = DefaultRotationToleranceDegrees)
         {
+            return CompareCore(expected, actual, blendShapeTolerance, rotationToleranceDegrees, bitExact: false);
+        }
+
+        /// <summary>
+        /// 全フレーム・全チャンネルの値（BlendShape の weight と、ボーン回転の x / y / z / w）が、float のビット単位で一致するかを比べる
+        /// （許容誤差ゼロ。HID-585 の Live ⇔ REC 再生）。-0 と +0 も別の値として扱う。NaN / 無限大は両側で同じでも不一致。
+        /// </summary>
+        /// <remarks>差の大きさ（<see cref="EquivalenceChannelSummary.MaxDifference"/>）は <see cref="Compare"/> と同じ尺度で報告する。</remarks>
+        public static EquivalenceResult CompareBitExact(EquivalenceFrameTrace expected, EquivalenceFrameTrace actual)
+        {
+            return CompareCore(expected, actual, 0d, 0d, bitExact: true);
+        }
+
+        private static EquivalenceResult CompareCore(
+            EquivalenceFrameTrace expected,
+            EquivalenceFrameTrace actual,
+            double blendShapeTolerance,
+            double rotationToleranceDegrees,
+            bool bitExact)
+        {
             if (expected == null)
             {
                 throw new ArgumentNullException(nameof(expected));
@@ -65,7 +85,10 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                             maxDiffFrames[channel] = frame;
                         }
 
-                        if (diff > tolerance)
+                        bool mismatched = bitExact
+                            ? double.IsInfinity(diff) || !BitsEqual(expected, actual, frame, channel)
+                            : diff > tolerance;
+                        if (mismatched)
                         {
                             mismatchFrameCounts[channel]++;
                             frameMismatched = true;
@@ -132,6 +155,23 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             }
 
             return null;
+        }
+
+        private static bool BitsEqual(EquivalenceFrameTrace expected, EquivalenceFrameTrace actual, int frame, int channel)
+        {
+            if (expected.Channels[channel].Kind == EquivalenceChannelKind.BoneRotation)
+            {
+                expected.GetRotation(frame, channel, out float ax, out float ay, out float az, out float aw);
+                actual.GetRotation(frame, channel, out float bx, out float by, out float bz, out float bw);
+                return SameBits(ax, bx) && SameBits(ay, by) && SameBits(az, bz) && SameBits(aw, bw);
+            }
+
+            return SameBits(expected.GetValue(frame, channel), actual.GetValue(frame, channel));
+        }
+
+        private static bool SameBits(float a, float b)
+        {
+            return BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
         }
 
         private static double Difference(EquivalenceFrameTrace expected, EquivalenceFrameTrace actual, int frame, int channel)

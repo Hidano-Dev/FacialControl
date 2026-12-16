@@ -138,12 +138,12 @@ namespace Hidano.FacialControl.Timeline.Editor
         }
 
         /// <summary>
-        /// 先頭（t=0）で遷移なしに有効になる表情（<see cref="TimelineStateEvent.StartsActive"/>）を、REC 再生の開始
-        /// （<c>RecTriggerInjector.TryBeginInjection</c>）と同じくスタックとして即座に反映する（HID-298）。
+        /// 先頭（t=0）で遷移なしに有効になる表情（<see cref="TimelineStateEvent.StartsActive"/>）を、
+        /// <see cref="ExpressionTriggerInputSourceBase.ResetToExpressionStack"/> でスタックとして即座に反映する（HID-298）。
         /// </summary>
         /// <remarks>
         /// t=0 の他のイベント（0 秒で離した基準の表情の Off、StartsActive でない t=0 の On）と並びが混ざっても、
-        /// StartsActive の On はすべてスタックに入れる（REC 再生はスタックの反映を最初のフレームのイベントより先に行う）。
+        /// StartsActive の On はすべてスタックに入れる（スタックの反映を最初のフレームのイベントより先に行う）。
         /// </remarks>
         /// <returns>スタックに入れたイベントを除いたイベント列（StartsActive の On が無ければ <paramref name="events"/> そのもの）。</returns>
         private static TimelineStateEvent[] ApplyStartsActiveStack(OfflineExpressionSource source, TimelineStateEvent[] events, out bool applied)

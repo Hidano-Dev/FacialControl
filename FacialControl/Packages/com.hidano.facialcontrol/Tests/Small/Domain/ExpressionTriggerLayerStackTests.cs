@@ -40,15 +40,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             }
         }
 
-        private sealed class RecordingObserver : ITriggerEventObserver
-        {
-            public readonly List<string> Events = new List<string>();
-
-            public void OnTriggerOn(string sourceId, string expressionId) => Events.Add("on:" + expressionId);
-
-            public void OnTriggerOff(string sourceId, string expressionId) => Events.Add("off:" + expressionId);
-        }
-
         private static FacialProfile BuildProfile()
         {
             var layers = new[]
@@ -194,21 +185,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void SuspendTriggerInput_BlocksLiveButInjectReachesStacks()
-        {
-            var source = new TestTriggerSource(BuildProfile());
-            ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Emotion, ExclusionMode.LastWins);
-            ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Eye, ExclusionMode.LastWins);
-            source.SuspendTriggerInput();
-
-            source.TriggerOn("smile");
-            source.InjectTriggerOn("eyeclose");
-
-            CollectionAssert.IsEmpty(source.GetActiveExpressionIds(Emotion));
-            CollectionAssert.AreEqual(new[] { "eyeclose" }, source.GetActiveExpressionIds(Eye));
-        }
-
-        [Test]
         public void ResetToExpressionStack_DistributesIdsByRouting()
         {
             var source = new TestTriggerSource(BuildProfile());
@@ -267,32 +243,13 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
         }
 
         [Test]
-        public void Observer_NotifiedOncePerEvent_EvenWithStacks()
-        {
-            var source = new TestTriggerSource(BuildProfile());
-            ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Emotion, ExclusionMode.LastWins);
-            ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Eye, ExclusionMode.LastWins);
-            var observer = new RecordingObserver();
-            source.SetTriggerEventObserver(observer);
-
-            source.TriggerOn("smile");
-            source.TriggerOn("eyeclose");
-            source.TriggerOff("smile");
-            source.TriggerOff("smile");
-
-            CollectionAssert.AreEqual(new[] { "on:smile", "on:eyeclose", "off:smile" }, observer.Events);
-        }
-
-        [Test]
         public void TriggerOn_TotalAcrossLayersExceedsDepth_OwnStackKeepsWhatLayerStacksOutput()
         {
             // 深さはレイヤーごとに数える。親のスタックは子スタックの和なので、合計が深さを超えても落とさない
-            // （REC の基準捕捉・OverrideMask が、出力中の表情を取りこぼさない）。
+            // （OverrideMask と記録点が、出力中の表情を取りこぼさない）。
             var source = new TestTriggerSource(BuildProfile(), maxStackDepth: 1);
             ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Emotion, ExclusionMode.LastWins);
             ExpressionTriggerInputSourceBase.AcquireLayerStack(source, Eye, ExclusionMode.LastWins);
-            var observer = new RecordingObserver();
-            source.SetTriggerEventObserver(observer);
 
             source.TriggerOn("smile");
             source.TriggerOn("eyeclose");
@@ -303,7 +260,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
 
             CollectionAssert.AreEqual(new[] { "eyeclose" }, source.ActiveExpressionIds);
             CollectionAssert.IsEmpty(source.GetActiveExpressionIds(Emotion));
-            CollectionAssert.AreEqual(new[] { "on:smile", "on:eyeclose", "off:smile" }, observer.Events);
         }
 
         [Test]

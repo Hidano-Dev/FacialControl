@@ -29,6 +29,9 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         /// <summary>値提供型の入力源（<see cref="FakeValueProviderAdapterBinding"/>）。</summary>
         public const string ValueProviderSourceId = FakeValueProviderAdapterBinding.DefaultSlug;
 
+        /// <summary>REC を参照しない自作の入力源（<see cref="UserWrittenWaveAdapterBinding"/>。face レイヤー）。</summary>
+        public const string UserWrittenSourceId = UserWrittenWaveAdapterBinding.DefaultSlug;
+
         public const string SmileExpressionId = "smile";
         public const string AngryExpressionId = "angry";
         public const string SurpriseExpressionId = "surprise";
@@ -192,7 +195,10 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 IReadOnlyList<string> triggerLayers,
                 ExclusionMode emotionExclusionMode,
                 IReadOnlyList<ExpressionSpec> extraExpressions,
-                int emotionLayerPriority = 0)
+                int emotionLayerPriority = 0,
+                IReadOnlyList<ExpressionSpec> replacedExpressions = null,
+                IReadOnlyList<GazeBiasSpec> gazeBiases = null,
+                bool declaresUserWrittenSource = false)
             {
                 if (triggerLayers == null)
                 {
@@ -211,6 +217,21 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 }
 
                 var all = new List<ExpressionSpec>(Expressions);
+                if (replacedExpressions != null)
+                {
+                    for (int i = 0; i < replacedExpressions.Count; i++)
+                    {
+                        ExpressionSpec replacement = replacedExpressions[i];
+                        int index = all.FindIndex(existing => string.Equals(existing.Id, replacement.Id, StringComparison.Ordinal));
+                        if (index < 0)
+                        {
+                            throw new ArgumentException("unknown replaced expression: " + replacement.Id, nameof(replacedExpressions));
+                        }
+
+                        all[index] = replacement;
+                    }
+                }
+
                 var extras = new List<ExpressionSpec>();
                 if (extraExpressions != null)
                 {
@@ -235,7 +256,18 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 EmotionLayerPriority = emotionLayerPriority;
                 ExtraExpressions = extras.AsReadOnly();
                 AllExpressions = all.AsReadOnly();
+                GazeBiases = gazeBiases != null ? new List<GazeBiasSpec>(gazeBiases).AsReadOnly() : (IReadOnlyList<GazeBiasSpec>)Array.Empty<GazeBiasSpec>();
+                DeclaresUserWrittenSource = declaresUserWrittenSource;
             }
+
+            /// <summary>目線 channel の目線バイアス（HID-532。無ければ空）。</summary>
+            public IReadOnlyList<GazeBiasSpec> GazeBiases { get; }
+
+            /// <summary>
+            /// face レイヤーが、REC を参照しない自作の入力源（<see cref="UserWrittenSourceId"/>）を宣言するか。
+            /// 宣言すると、その入力源を登録する binding も Profile に載る。
+            /// </summary>
+            public bool DeclaresUserWrittenSource { get; }
 
             /// <summary>trigger 入力源（<see cref="TriggerSourceId"/>）を inputSources に宣言するレイヤー。</summary>
             public IReadOnlyList<string> TriggerLayers { get; }
@@ -290,6 +322,20 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             }
         }
 
+        /// <summary>目線バイアスの 1 項目（<c>GazeExpressionBiasEntry</c> と同じ内容）。</summary>
+        public readonly struct GazeBiasSpec
+        {
+            public GazeBiasSpec(string expressionId, float amount)
+            {
+                ExpressionId = expressionId;
+                Amount = amount;
+            }
+
+            public string ExpressionId { get; }
+
+            public float Amount { get; }
+        }
+
         public readonly struct ExpressionSpec
         {
             public ExpressionSpec(
@@ -308,9 +354,32 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 TransitionDuration = transitionDuration;
                 Curve = curve;
                 _overrideLayers = overrideLayers;
+                _suppressedExpressions = null;
+            }
+
+            private ExpressionSpec(ExpressionSpec source, string[] suppressedExpressions)
+            {
+                Id = source.Id;
+                Layer = source.Layer;
+                BlendShape = source.BlendShape;
+                Value = source.Value;
+                TransitionDuration = source.TransitionDuration;
+                Curve = source.Curve;
+                _overrideLayers = source._overrideLayers;
+                _suppressedExpressions = suppressedExpressions;
             }
 
             private readonly string[] _overrideLayers;
+            private readonly string[] _suppressedExpressions;
+
+            /// <summary>この Expression が効いている間、適用度に応じて弱める Expression の id（抑止。HID-531。無ければ空）。</summary>
+            public string[] SuppressedExpressions => _suppressedExpressions ?? Array.Empty<string>();
+
+            /// <summary><see cref="SuppressedExpressions"/> だけを差し替えた複製を返す。</summary>
+            public ExpressionSpec WithSuppressedExpressions(params string[] expressionIds)
+            {
+                return new ExpressionSpec(this, expressionIds ?? Array.Empty<string>());
+            }
 
             public string Id { get; }
 

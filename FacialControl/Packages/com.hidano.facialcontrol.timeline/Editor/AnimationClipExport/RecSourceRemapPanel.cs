@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Hidano.FacialControl.Domain.Models;
-using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Domain.Services;
 using UnityEngine.UIElements;
@@ -13,7 +12,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
     /// </summary>
     /// <remarks>
     /// <para>判定（未対応・衝突・id の形式）は REC Export ウィンドウと同じ <see cref="RecSourceRemapResolver"/> に任せ、表示文言・選択肢も
-    /// <see cref="RecTimelineExportWindow"/> と共有する。行は REC のソース（値チャネル・表情トリガー）と、レイヤー weight を記録したレイヤー。</para>
+    /// <see cref="RecTimelineExportWindow"/> と共有する。行は REC のソース（入力源の値・目線）と、レイヤー。</para>
     /// <para>REC 側・Profile 側の集計は <see cref="Rebuild"/> で 1 回だけ行い、選択の変更では対応表の判定だけをやり直す。
     /// 選択は同じ REC（recordingKey）と同じ Profile（profileKey）の間だけ残す。</para>
     /// </remarks>
@@ -109,7 +108,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         /// <summary>
         /// 対応表の欄を作り直す。<paramref name="recordingKey"/> と <paramref name="profileKey"/> が前回と同じときだけ、選んだ対応先を残す。
         /// </summary>
-        public void Rebuild(string recordingKey, RecTimeline timeline, FacialProfile? profile, int profileKey)
+        public void Rebuild(string recordingKey, RecRemapRecording recording, FacialProfile? profile, int profileKey)
         {
             if (!string.Equals(recordingKey, _recordingKey, StringComparison.Ordinal) || profileKey != _profileKey)
             {
@@ -120,7 +119,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
             _recordingKey = recordingKey;
             _profileKey = profileKey;
             _profile = profile;
-            _recording = timeline != null ? RecSourceRemapResolver.CollectRecording(timeline) : null;
+            _recording = recording;
             _target = profile.HasValue ? RecSourceRemapResolver.CollectTarget(profile.Value) : null;
             _list.Clear();
             _sourceStatusLabels.Clear();
@@ -130,7 +129,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                 // 見えない選択を持ち越さない。
                 _sourceChoices.Clear();
                 _layerChoices.Clear();
-                _list.Add(new Label(timeline == null
+                _list.Add(new Label(recording == null
                     ? "REC を読み込むと対応表を編集できます。"
                     : "Profile を選ぶと、REC のソース・レイヤーを Profile のソース・レイヤーへ対応付けられます。"));
                 Refresh();

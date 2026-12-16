@@ -90,7 +90,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Integration
             Assert.That(Snapshot(renderer)[0], Is.EqualTo(changed[0]).Within(Tolerance));
             Assert.That(Snapshot(renderer)[1], Is.EqualTo(changed[1]).Within(Tolerance));
 
-            // 再生完了（Completed）後もポートは確立したまま。StopPlayback で解放されてからトリガーに追従する。
+            // 再生完了（Completed）後も停止までは最後のフレームを保つ。StopPlayback でライブの出力に戻り、トリガーに追従する。
             recording.StopPlayback();
             yield return WaitFrames(2);
             SetTrigger(0.5f);

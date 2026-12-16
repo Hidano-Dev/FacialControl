@@ -108,6 +108,8 @@ namespace Hidano.FacialControl.Timeline.Adapters
         private readonly TimelineLayerWeightOverride _layerWeightOverride = new TimelineLayerWeightOverride();
 
         private TimelineSessionState _state = TimelineSessionState.Idle;
+        private TimelineRecordedReplaySource _replaySource;
+        private FacialController _replayController;
         private TimelineAsset _activeTimeline;
         private PlayableDirector _activeDirector;
         private BakeLocateResult _lastBakeLocate;
@@ -548,8 +550,68 @@ namespace Hidano.FacialControl.Timeline.Adapters
             _activeDirector = playingDirector;
             _state = TimelineSessionState.Active;
 
+            StartRecordedReplay(timeline, playingDirector, controller);
             LogWarningsOnce();
             UpdateLegacyInspection(timeline, profileSource);
+        }
+
+        /// <summary>
+        /// 録画の開始時の下流の設定で合成を計算し直しているか（REC v2 から Export した Timeline の Play。HID-583）。
+        /// </summary>
+        public bool IsReplayingRecordedDownstream => _replaySource != null && !_replaySource.Stopped;
+
+        // REC v2 から Export した Timeline（Facial Character トラックが録画由来の情報を持つ）の Play では、
+        // トラックの値と録画の付随情報からフレームを組み、FacialController の記録再生の口で下流を録画時の設定で計算し直す。
+        // 表情トラックを足した Timeline は、表情トラックの値がフレームに入らないため従来どおり今の Profile で合成する。
+        private void StartRecordedReplay(TimelineAsset timeline, PlayableDirector playingDirector, FacialController controller)
+        {
+            if (!UnityEngine.Application.isPlaying || controller == null || playingDirector == null)
+            {
+                return;
+            }
+
+            FacialCharacterTrack characterTrack = null;
+            foreach (FacialCharacterTrack candidate in FacialCharacterTrackBinding.CollectCharacterTracks(timeline, includeMuted: false))
+            {
+                if (ReferenceEquals(FacialCharacterTrackBinding.ToController(playingDirector.GetGenericBinding(candidate)), controller))
+                {
+                    characterTrack = candidate;
+                    break;
+                }
+            }
+
+            if (characterTrack == null || !characterTrack.RecordedDownstream.HasData)
+            {
+                return;
+            }
+
+            foreach (TrackAsset child in characterTrack.GetChildTracks())
+            {
+                if (child is FacialExpressionTrack && !FacialCharacterTrackBinding.IsMutedInHierarchy(child))
+                {
+                    Debug.LogWarning(LogPrefix + $"'{characterTrack.name}' に表情トラックがあるため、録画時の設定での再計算をせず今の Profile で合成します（表情トラックの値は録画の再計算に入りません）。", characterTrack);
+                    return;
+                }
+            }
+
+            var source = new TimelineRecordedReplaySource(new TimelineRecordedFrameBuilder(characterTrack), playingDirector);
+            if (controller.TryStartSourceOutputReplay(characterTrack.RecordedDownstream.GetSnapshot(), source))
+            {
+                _replaySource = source;
+                _replayController = controller;
+            }
+        }
+
+        private void StopRecordedReplay()
+        {
+            TimelineRecordedReplaySource source = _replaySource;
+            FacialController controller = _replayController;
+            _replaySource = null;
+            _replayController = null;
+            if (source != null && !source.Stopped && controller != null && controller.IsReplayingSourceOutput)
+            {
+                controller.StopSourceOutputReplay();
+            }
         }
 
         /// <summary>
@@ -565,6 +627,8 @@ namespace Hidano.FacialControl.Timeline.Adapters
         /// </summary>
         public void ReleaseAll()
         {
+            StopRecordedReplay();
+
             // live のレイヤー weight を先に戻してから、乗っ取りとレイヤー接続を解放する。
             _layerWeightOverride.End();
             _takeover?.Release();

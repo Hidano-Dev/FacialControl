@@ -4,7 +4,6 @@ using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
 using Hidano.FacialControl.Rec.Domain.Models;
-using Hidano.FacialControl.Rec.Domain.Services;
 using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Domain.Services;
 using Hidano.FacialControl.Timeline.Editor.AnimationClipExport;
@@ -23,9 +22,10 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// <remarks>
     /// <para>入力は REC ファイル / Profile / 出力 TimelineAsset（任意）だけ。Director と Facial Character トラックの binding は
     /// ユーザーが Timeline で設定するため指定欄を持たない（Req 10.5 / HID-408）。</para>
-    /// <para>チャネル種別（Analog / Gaze / ValueProvider）は <see cref="RecToTimelineExporter.DetectChannels(RecBinaryFormat.ReadResult, FacialCharacterProfileSO)"/>
-    /// の自動判定に任せ、上書き欄（Source Overrides）は持たない。REC 読み込み後に検出結果（source id / 判定結果 / 理由）を
-    /// 読み取り専用で表示する。トリガー専用の source は検出結果に含まれないため表示しない（Req 10.1 / 10.2）。</para>
+    /// <para>REC（v2。HID-583）から作る値トラック（入力源の値 = ValueProvider、目線 = Gaze）を
+    /// <see cref="RecToTimelineExporter.DetectChannels(RecFrameRecording, FacialCharacterProfileSO)"/> で求め、REC 読み込み後に
+    /// 検出結果（source id / 種別 / 理由）を読み取り専用で表示する。</para>
+    /// <para>「Interpolate Between Frames」は既定オフ（値の保持）。オンで録画フレームの間を線形に補間する。</para>
     /// </remarks>
     public sealed class RecTimelineExportWindow : EditorWindow
     {
@@ -36,6 +36,7 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         internal const string RemapListName = "rec-export-remap";
         internal const string RemapProblemBoxName = "rec-export-remap-problems";
+        internal const string InterpolateToggleName = "rec-export-interpolate";
 
         /// <summary>対応表のドロップダウンで「REC と同じ id / 名前のまま」を表す選択肢。</summary>
         internal const string KeepChoice = "(そのまま)";
@@ -50,6 +51,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         private ObjectField _timelineField;
         private ScrollView _detectionList;
         private HelpBox _statusBox;
+        private Toggle _interpolateToggle;
 
         // 対応表の UI（REC から AnimationClip を書き出すウィンドウと共通。HID-409）。選択は、作った REC の識別子
         // （読み込んだバイト列の SHA-256）と Profile（instance ID。無しは 0）が同じ間だけ引き継ぐ。
@@ -69,6 +71,17 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         /// <summary>テスト用: ステータス欄の文言。</summary>
         internal string StatusText => _statusBox != null ? _statusBox.text : string.Empty;
+
+        /// <summary>フレーム間を補間して書き出すか（テストとプログラムからの利用向け）。</summary>
+        internal bool InterpolateBetweenFrames
+        {
+            get => _interpolateToggle != null && _interpolateToggle.value;
+            set
+            {
+                EnsureBuilt();
+                _interpolateToggle.SetValueWithoutNotify(value);
+            }
+        }
 
         /// <summary>テスト用: 対応表を当てた現在の判定結果（REC と Profile が揃うまで null）。</summary>
         internal RecRemapReport RemapReport => _remapPanel?.Report;
@@ -122,7 +135,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 objectType = typeof(FacialCharacterProfileSO),
                 allowSceneObjects = false,
             };
-            // Gaze 判定は Profile（GazeChannels / binding の gaze 宣言）に依存するため、変更したら検出し直す。
+            // 目線の入力源 id の slug は Profile の binding の gaze 宣言で決まるため、変更したら検出し直す。
             _profileField.RegisterValueChangedCallback(_ => RefreshDetectionsIfRecordingSelected());
             root.Add(_profileField);
 
@@ -146,6 +159,16 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             _remapPanel = new RecSourceRemapPanel(RemapListName, RemapProblemBoxName);
             root.Add(_remapPanel);
+
+            _interpolateToggle = new Toggle("Interpolate Between Frames")
+            {
+                name = InterpolateToggleName,
+                value = false,
+                tooltip = "オフ（既定）: 次の録画フレームまで値を保持する（録画した値そのもの）。\n" +
+                    "オン: 録画フレームの間を線形に補間する（違うフレームレートで再生すると滑らかになるが、録画の値そのものではなくなる）",
+            };
+            _interpolateToggle.style.marginTop = 6f;
+            root.Add(_interpolateToggle);
 
             _statusBox = new HelpBox("Select a REC file and reload sources.", HelpBoxMessageType.Info);
             _statusBox.style.marginTop = 8f;
@@ -201,7 +224,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             _listedSourceIds.Clear();
             _detectionList.Clear();
 
-            if (!RecFileReader.TryRead(_recordingPathField.value, out RecBinaryFormat.ReadResult readResult, out byte[] recordingBytes))
+            if (!RecFileReader.TryReadRecording(_recordingPathField.value, out RecFrameRecording recording, out byte[] recordingBytes))
             {
                 _remapPanel.Rebuild(null, null, null, 0);
                 SetStatus("REC load failed. Check Console for details.", HelpBoxMessageType.Error);
@@ -209,7 +232,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             var profile = _profileField.value as FacialCharacterProfileSO;
-            IReadOnlyList<ChannelDetection> detections = RecToTimelineExporter.DetectChannels(readResult, profile);
+            IReadOnlyList<ChannelDetection> detections = RecToTimelineExporter.DetectChannels(recording, profile);
             for (int i = 0; i < detections.Count; i++)
             {
                 _listedSourceIds.Add(detections[i].SourceId);
@@ -218,19 +241,19 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             if (detections.Count == 0)
             {
-                _detectionList.Add(new Label("値チャネル（Analog / Gaze / ValueProvider）はありません。"));
+                _detectionList.Add(new Label("値チャネル（入力源の値 / 目線）はありません。"));
             }
 
             _remapPanel.Rebuild(
                 HashRecording(recordingBytes),
-                readResult.Timeline,
+                RecSourceRemapResolver.CollectRecording(recording, profile),
                 profile != null ? TimelineProfileSource.Resolve(profile) : (FacialProfile?)null,
                 profile != null ? profile.GetInstanceID() : 0);
 
             string message = $"Loaded {detections.Count} value channel(s) from REC.";
             if (profile == null)
             {
-                message += " Profile を選ぶと Gaze 判定に Profile の GazeChannels と binding の gaze 宣言が使われます。";
+                message += " Profile を選ぶと、目線の入力源 id に Profile の binding の gaze 宣言の slug が使われます。";
             }
 
             SetStatus(message, HelpBoxMessageType.Info);
@@ -368,6 +391,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                     return "Gaze の手がかりなし（Analog）";
                 case ChannelDetectionReason.Overridden:
                     return "上書き指定";
+                case ChannelDetectionReason.RecordedGazeWithoutSlug:
+                    return "REC の目線（Profile の binding に gaze 宣言が無いため仮の slug）";
                 default:
                     return reason.ToString();
             }
@@ -414,13 +439,15 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             // すべて「そのまま」なら付け替えなしの従来の Export と同じにする（未対応はこのウィンドウの一覧で示している）。
             var existingTimeline = _timelineField.value as TimelineAsset;
+            var options = new RecTimelineExportOptions { InterpolateBetweenFrames = _interpolateToggle.value };
             bool success = RecToTimelineExporter.TryExportTimelineAsset(
                 _recordingPathField.value,
                 profile,
                 outputPath,
                 out RecToTimelineExporter.ExportResult result,
                 existingTimeline,
-                sourceRemap: remap.IsIdentity ? null : remap);
+                sourceRemap: remap.IsIdentity ? null : remap,
+                options: options);
 
             if (!success)
             {

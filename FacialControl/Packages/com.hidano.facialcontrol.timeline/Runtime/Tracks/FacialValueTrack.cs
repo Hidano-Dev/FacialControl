@@ -27,6 +27,10 @@ namespace Hidano.FacialControl.Timeline.Tracks
         [SerializeField] private string leftEyeBonePath = string.Empty;
         [SerializeField] private string rightEyeBonePath = string.Empty;
 
+        // REC v2 から書き出した値提供型トラックで、同じ入力源 id がレイヤーごとに違う出力を記録していたときのレイヤー名（HID-583）。
+        // 空ならレイヤーを問わない（入力源 id 単位）。現在の再生（入力源 id での乗っ取り）はまだこの値を使わない。
+        [SerializeField] private string layerName = string.Empty;
+
         // 内部キャッシュ（Bake サブアセット）への参照。Exporter / 再ベイクが全 Facial トラックへ同じ参照を書く（D5）。
         [SerializeField, HideInInspector] private FacialTimelineBakeAsset bake;
 
@@ -65,6 +69,16 @@ namespace Hidano.FacialControl.Timeline.Tracks
         {
             get => rightEyeBonePath ?? string.Empty;
             set => rightEyeBonePath = value ?? string.Empty;
+        }
+
+        /// <summary>
+        /// REC v2 から書き出した値提供型トラックで、同じ入力源 id がレイヤーごとに違う出力を記録していたときの、このトラックのレイヤー名
+        /// （空ならレイヤーを問わない）。現在の再生は入力源 id で registry を乗っ取るため、この値はまだ使わない（HID-583）。
+        /// </summary>
+        public string LayerName
+        {
+            get => layerName ?? string.Empty;
+            set => layerName = value ?? string.Empty;
         }
 
         public override Playable CreateTrackMixer(PlayableGraph graph, GameObject go, int inputCount)

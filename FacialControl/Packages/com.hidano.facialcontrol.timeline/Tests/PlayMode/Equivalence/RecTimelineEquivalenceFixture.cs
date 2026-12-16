@@ -13,6 +13,7 @@ using Hidano.FacialControl.Rec.Adapters.Playable;
 using Hidano.FacialControl.Rec.Adapters.Recording;
 using Hidano.FacialControl.Rec.Application.UseCases;
 using Hidano.FacialControl.Timeline.Adapters;
+using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Tracks;
 using Hidano.FacialControl.Timeline.Clips;
 using Hidano.FacialControl.Timeline.Editor;
@@ -25,8 +26,8 @@ using UnityEngine.Timeline;
 namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 {
     /// <summary>
-    /// 往復検証（Medium）の fixture。シナリオの .fcrec を書き、Profile SO をアセット化して REC Export まで行い、
-    /// REC 再生のキャラクターと Timeline 再生のキャラクターで毎フレームの出力を記録する。
+    /// 往復検証（Medium）の fixture。Profile SO をアセット化し、シナリオの入力を実際の入力源へ流して録画（.fcrec v2）し、
+    /// ライブ・REC 再生・Export した Timeline の Play のそれぞれのキャラクターで毎フレームの出力を記録する。
     /// </summary>
     /// <remarks>
     /// <para>生成物は <c>Assets/RecEquivalence_{guid}/</c> と、REC 再生が読む StreamingAssets のサイドカー
@@ -36,8 +37,6 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
     /// </remarks>
     internal sealed class RecTimelineEquivalenceFixture : IDisposable
     {
-        public const string RecordingName = "equivalence";
-
         /// <summary>1 フレームの dt の下限（フレーム数の上限の見積もりに使う）。</summary>
         private const double MinimumFrameSeconds = 1d / 144d;
 
@@ -79,54 +78,10 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             return channels;
         }
 
-        public static RecTimelineEquivalenceFixture Create(RecEquivalenceScenario scenario)
-        {
-            if (scenario == null)
-            {
-                throw new ArgumentNullException(nameof(scenario));
-            }
-
-            string guid = Guid.NewGuid().ToString("N");
-            string folderName = "RecEquivalence_" + guid;
-            AssetDatabase.CreateFolder("Assets", folderName);
-            string folderPath = "Assets/" + folderName;
-
-            var profileAsset = ScriptableObject.CreateInstance<FacialCharacterProfileSO>();
-            profileAsset.name = "RecEquivalenceProfile_" + guid;
-            ConfigureProfile(profileAsset, scenario.Profile);
-            AssetDatabase.CreateAsset(profileAsset, folderPath + "/" + profileAsset.name + ".asset");
-
-            string recordingPath = Path.GetFullPath(folderPath + "/recording.fcrec");
-            RecFixtureWriter.Write(recordingPath, scenario.Timeline);
-
-            if (!RecSidecarPath.TryBuildRecordingFilePath(profileAsset.CharacterAssetName, RecordingName, out string sidecarPath, out string error))
-            {
-                AssetDatabase.DeleteAsset(folderPath);
-                throw new InvalidOperationException("fixture: REC のサイドカーのパスを作れません: " + error);
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(sidecarPath));
-            File.Copy(recordingPath, sidecarPath, true);
-            string sidecarCharacterFolder = Path.GetDirectoryName(Path.GetDirectoryName(sidecarPath));
-            AssetDatabase.Refresh();
-
-            if (!RecToTimelineExporter.TryExportTimelineAsset(
-                    recordingPath,
-                    profileAsset,
-                    folderPath + "/Exported.playable",
-                    out RecToTimelineExporter.ExportResult result))
-            {
-                DeleteSidecar(sidecarCharacterFolder);
-                AssetDatabase.DeleteAsset(folderPath);
-                throw new InvalidOperationException("fixture: REC Export に失敗しました。");
-            }
-
-            return new RecTimelineEquivalenceFixture(folderPath, sidecarCharacterFolder, scenario, profileAsset, result.Timeline);
-        }
-
         /// <summary>
-        /// ライブ録画（HID-549）用の fixture を作る。Profile SO だけをアセット化し、.fcrec と TimelineAsset は作らない
-        /// （<see cref="CaptureLiveRecording"/> で録画し、<see cref="ExportRecording"/> で Export する）。
+        /// 往復検証の fixture を作る。Profile SO だけをアセット化し、.fcrec と TimelineAsset は作らない
+        /// （<see cref="CaptureLiveRecording(RecEquivalenceFrameStepMode, EquivalenceFrameTrace, Action{string})"/> で実際の入力源から録画し、
+        /// <see cref="ExportRecording"/> で Export する）。
         /// </summary>
         public static RecTimelineEquivalenceFixture CreateForLiveRecording(RecEquivalenceScenario scenario)
         {
@@ -158,20 +113,11 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// <summary>ライブ録画のテイク名。</summary>
         public const string LiveRecordingName = "live";
 
-        /// <summary>ライブ録画の前に、基準の入力（押したままの表情など）の遷移を収めるフレーム数（1/60 秒刻み）。</summary>
-        private const int LiveSettleFrames = 60;
-
-        /// <summary>
-        /// ライブ録画の記録クロックを、フレームの時刻よりこの秒数だけ手前にする。録画した出来事はフレームの間（直前のフレームの後）に
-        /// 起きた扱いになり、REC 再生は同じフレームで注入し、Timeline の Clip の境界はフレームの時刻ちょうどに乗らない
-        /// （シナリオの <see cref="RecEquivalenceScenarioBuilder.OffGrid"/> と同じ理由）。
-        /// </summary>
-        private const double LiveClockLeadSeconds = 0.0004d;
-
         /// <summary>
         /// <paramref name="recordingPath"/> の .fcrec を REC Export し、<see cref="Timeline"/> にする。
         /// </summary>
-        public void ExportRecording(string recordingPath)
+        /// <param name="sourceRemap">入力源・レイヤーの対応表（null なら付け替えない）。</param>
+        public void ExportRecording(string recordingPath, RecSourceRemap sourceRemap = null)
         {
             if (Timeline != null)
             {
@@ -183,7 +129,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     recordingPath,
                     ProfileAsset,
                     _folderPath + "/Exported.playable",
-                    out RecToTimelineExporter.ExportResult result))
+                    out RecToTimelineExporter.ExportResult result,
+                    sourceRemap: sourceRemap))
             {
                 throw new InvalidOperationException("fixture: REC Export に失敗しました（" + recordingPath + "）。");
             }
@@ -197,16 +144,33 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// 録画したテイクの名前は <see cref="LiveRecordingName"/> で、保存先のパスを返す。
         /// </summary>
         /// <remarks>
-        /// <para>フレームの刻みと記録・出力の時刻は <see cref="CaptureRecPlayback"/> と同じに組む: 録画を始めたフレームの出力を時刻 0、
-        /// 以後のフレーム k の出力を、そのフレームまでの dt の和（REC 再生の経過時間と同じ足し方）の時刻とする。
-        /// 入力はフレーム k の Update の後（LateUpdate の前）に、時刻がフレーム k の時刻以下のものを流す。REC 再生がフレーム k の Update で
-        /// 注入するのと同じフレームに効く。</para>
-        /// <para>記録クロックはフレームの時刻を <see cref="LiveClockLeadSeconds"/> だけ手前にした値（実時間の Stopwatch は使わない）。</para>
-        /// <para>録画の前に基準の入力を流して <see cref="LiveSettleFrames"/> フレーム待つ（録画開始時に遷移の途中だと、REC の基準で
-        /// 再現できない状態から始まるため）。</para>
+        /// <para>録画を始めたフレームの出力を時刻 0、以後のフレーム k の出力を、そのフレームまでの dt の和の時刻とする。
+        /// 入力はフレーム k の Update の後（LateUpdate の前）に、時刻がフレーム k の時刻以下のものを流す。</para>
+        /// <para>録画の前に基準の入力を流して 60 フレーム待つ（<see cref="RecLiveRunOptions.SettleFrames"/>）。</para>
         /// </remarks>
         public IEnumerator CaptureLiveRecording(RecEquivalenceFrameStepMode stepMode, EquivalenceFrameTrace trace, Action<string> onRecorded)
         {
+            return CaptureLiveRecording(stepMode, trace, onRecorded, null);
+        }
+
+        /// <summary>
+        /// <see cref="CaptureLiveRecording(RecEquivalenceFrameStepMode, EquivalenceFrameTrace, Action{string})"/> に、時間の進め方
+        /// （timeScale・maximumDeltaTime）、録画前に待つフレーム数、毎フレームの追加の操作（<see cref="RecLiveRunOptions"/>）を付ける。
+        /// </summary>
+        /// <remarks>
+        /// <para>録画は HID-581 の記録点で、<see cref="RecCharacterBinding.StartRecording"/> を呼んだフレームの LateUpdate がフレーム 0 になる。
+        /// トレースのフレーム k は録画のフレーム k の出力で、時刻は録画のフレーム 1..k の dt の和（フレーム 0 は 0）。</para>
+        /// <para>timeScale・maximumDeltaTime は、最初の録画フレームの dt を決める直前に設定し、録画を止めた後で元に戻す。
+        /// <see cref="CaptureRecPlayback(RecEquivalenceFrameStepMode, EquivalenceFrameTrace, string, RecLiveRunOptions)"/> も同じ位置で設定するので、
+        /// 同じ刻みなら再生の各フレームの dt が録画と同じになる。</para>
+        /// </remarks>
+        public IEnumerator CaptureLiveRecording(
+            RecEquivalenceFrameStepMode stepMode,
+            EquivalenceFrameTrace trace,
+            Action<string> onRecorded,
+            RecLiveRunOptions options)
+        {
+            options ??= RecLiveRunOptions.Default;
             EquivalenceCharacter character = Spawn(withRecBinding: true, withTimeline: false);
             Time.captureDeltaTime = 1f / 60f;
             yield return null;
@@ -214,61 +178,71 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
             var driver = new RecEquivalenceLiveInputDriver(character.Controller, Scenario.Timeline);
             driver.ApplyBaseline();
-            for (int i = 0; i < LiveSettleFrames; i++)
+            for (int i = 0; i < options.SettleFrames; i++)
             {
                 yield return null;
             }
 
-            var step = new RecEquivalenceFrameStep(stepMode);
-            Time.captureDeltaTime = step.NextDelta();
-            yield return null;
-            yield return null;
-
-            RecCharacterBinding binding = character.RecBinding;
-            var clock = new LiveFrameClock(LiveClockLeadSeconds);
-            binding.RecordingClock = clock;
-            if (!binding.StartRecording(LiveRecordingName))
+            float previousTimeScale = Time.timeScale;
+            float previousMaximumDeltaTime = Time.maximumDeltaTime;
+            try
             {
-                throw new InvalidOperationException("fixture: ライブ録画の開始に失敗しました。");
-            }
-
-            int maxFrames = MaxFrames();
-            double elapsed = 0d;
-            bool stopping = false;
-            var values = new float[trace.Stride];
-            for (int frame = 0; ; frame++)
-            {
-                if (frame > maxFrames)
-                {
-                    throw new InvalidOperationException($"fixture: ライブ録画が {maxFrames} フレームで終わりません。");
-                }
-
+                options.ApplyTimeSettings();
+                var step = new RecEquivalenceFrameStep(stepMode);
                 Time.captureDeltaTime = step.NextDelta();
-
-                // 再開時点のメッシュは直前のフレームの LateUpdate が書いた値で、その時刻は直前のフレームまでの dt の和。
                 yield return null;
-                character.Read(values);
-                trace.AddFrame(elapsed, values);
-                if (stopping)
+                yield return null;
+
+                RecCharacterBinding binding = character.RecBinding;
+                if (!binding.StartRecording(LiveRecordingName))
                 {
-                    break;
+                    throw new InvalidOperationException("fixture: ライブ録画の開始に失敗しました。");
                 }
 
-                // REC 再生の経過時間（RecPlaybackScheduler.ElapsedSeconds += deltaTime）と同じ足し方で、このフレームの時刻を進める。
-                elapsed += Time.deltaTime;
-                clock.SetFrameTime(elapsed);
-                driver.ApplyUntil(elapsed);
-                stopping = elapsed >= Scenario.DurationSeconds;
+                int maxFrames = MaxFrames(options);
+                double elapsed = 0d;
+                bool stopping = false;
+                var values = new float[trace.Stride];
+                for (int frame = 0; ; frame++)
+                {
+                    if (frame > maxFrames)
+                    {
+                        throw new InvalidOperationException($"fixture: ライブ録画が {maxFrames} フレームで終わりません。");
+                    }
+
+                    Time.captureDeltaTime = step.NextDelta();
+
+                    // 再開時点のメッシュは直前のフレームの LateUpdate が書いた値で、その時刻は直前のフレームまでの dt の和。
+                    yield return null;
+                    character.Read(values);
+                    trace.AddFrame(elapsed, values);
+                    if (stopping)
+                    {
+                        break;
+                    }
+
+                    // このフレーム（frame + 1 番目の録画フレーム）の時刻まで進め、その時刻までの入力をこのフレームの LateUpdate の前に流す。
+                    elapsed += Time.deltaTime;
+                    driver.ApplyUntil(elapsed);
+                    options.OnLiveFrame?.Invoke(new RecLiveFrameContext(frame + 1, elapsed, character.Controller, ProfileAsset));
+                    stopping = elapsed >= Scenario.DurationSeconds;
+                }
+
+                // 最後のフレームの LateUpdate が出したサンプルまで記録してから止める（記録の長さ = 最後のフレームの時刻）。
+                binding.StopRecording();
+            }
+            finally
+            {
+                Time.timeScale = previousTimeScale;
+                Time.maximumDeltaTime = previousMaximumDeltaTime;
             }
 
-            // 最後のフレームの LateUpdate が出したサンプルまで記録してから止める（記録の長さ = 最後のフレームの時刻）。
-            binding.StopRecording();
             if (!driver.AppliedAll)
             {
                 throw new InvalidOperationException("fixture: シナリオの入力を流しきれていません。");
             }
 
-            string recordingPath = binding.LastRecordingPath;
+            string recordingPath = character.RecBinding.LastRecordingPath;
             if (string.IsNullOrEmpty(recordingPath) || !File.Exists(recordingPath))
             {
                 throw new InvalidOperationException("fixture: ライブ録画のファイルがありません（" + recordingPath + "）。");
@@ -279,57 +253,89 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         }
 
         /// <summary>
-        /// REC 再生のキャラクターで毎フレームの出力を記録する。フレーム k の値は、そのフレームの LateUpdate が書いた値で、
-        /// 時刻は同じフレームの Update で REC 再生が進めた経過時間。
+        /// REC 再生のキャラクターで毎フレームの出力を記録する。
         /// </summary>
-        /// <param name="recordingName">読み込むテイク名（既定はシナリオの .fcrec の <see cref="RecordingName"/>）。</param>
-        public IEnumerator CaptureRecPlayback(RecEquivalenceFrameStepMode stepMode, EquivalenceFrameTrace trace, string recordingName = RecordingName)
+        /// <param name="recordingName">読み込むテイク名（既定はライブ録画の <see cref="LiveRecordingName"/>）。</param>
+        public IEnumerator CaptureRecPlayback(RecEquivalenceFrameStepMode stepMode, EquivalenceFrameTrace trace, string recordingName = LiveRecordingName)
         {
+            return CaptureRecPlayback(stepMode, trace, recordingName, null);
+        }
+
+        /// <summary>
+        /// REC 再生のキャラクターで毎フレームの出力を記録する（v2。HID-582）。
+        /// </summary>
+        /// <remarks>
+        /// <para>再生は <see cref="RecCharacterBinding.StartPlayback()"/> を呼んだフレームの LateUpdate から始まり、そのフレームが録画のフレーム 0 を出す。
+        /// トレースのフレーム k は再生の k 番目の LateUpdate の出力で、時刻は再生のフレーム 1..k の dt の和
+        /// （<see cref="CaptureLiveRecording(RecEquivalenceFrameStepMode, EquivalenceFrameTrace, Action{string}, RecLiveRunOptions)"/> と同じ数え方）。</para>
+        /// <para>最後の録画フレームを出したフレーム（<see cref="RecPlaybackState.Completed"/> になったフレーム）までを記録する。</para>
+        /// </remarks>
+        public IEnumerator CaptureRecPlayback(
+            RecEquivalenceFrameStepMode stepMode,
+            EquivalenceFrameTrace trace,
+            string recordingName,
+            RecLiveRunOptions options)
+        {
+            options ??= RecLiveRunOptions.Default;
+            options.BeforePlayback?.Invoke(ProfileAsset);
             EquivalenceCharacter character = Spawn(withRecBinding: true, withTimeline: false);
-            var step = new RecEquivalenceFrameStep(stepMode);
-            Time.captureDeltaTime = step.NextDelta();
-            yield return null;
+            Time.captureDeltaTime = 1f / 60f;
             yield return null;
 
-            RecCharacterBinding binding = character.RecBinding;
-            if (!binding.LoadRecording(recordingName))
+            float previousTimeScale = Time.timeScale;
+            float previousMaximumDeltaTime = Time.maximumDeltaTime;
+            try
             {
-                throw new InvalidOperationException("fixture: REC の読み込みに失敗しました（" + recordingName + "）。");
-            }
-
-            if (!binding.StartPlayback())
-            {
-                throw new InvalidOperationException("fixture: REC 再生の開始に失敗しました。");
-            }
-
-            int maxFrames = MaxFrames();
-            double pendingTime = binding.ElapsedSeconds;
-            bool completed = false;
-            var values = new float[trace.Stride];
-            for (int frame = 0; ; frame++)
-            {
-                if (frame > maxFrames)
-                {
-                    throw new InvalidOperationException($"fixture: REC 再生が {maxFrames} フレームで終わりません（state={binding.PlaybackState}）。");
-                }
-
+                options.ApplyTimeSettings();
+                var step = new RecEquivalenceFrameStep(stepMode);
                 Time.captureDeltaTime = step.NextDelta();
-
-                // コルーチンは全 Update の後に再開する。再開時点のメッシュは直前のフレームの LateUpdate が書いた値で、
-                // その時刻は直前のフレームで読んだ経過時間（pendingTime）。
                 yield return null;
-                character.Read(values);
-                trace.AddFrame(pendingTime, values);
-                if (completed)
+                yield return null;
+
+                RecCharacterBinding binding = character.RecBinding;
+                if (!binding.LoadRecording(recordingName ?? LiveRecordingName))
                 {
-                    break;
+                    throw new InvalidOperationException("fixture: REC の読み込みに失敗しました（" + recordingName + "）。");
                 }
 
-                pendingTime = binding.ElapsedSeconds;
-                completed = binding.PlaybackState == RecPlaybackState.Completed;
+                binding.InterpolatePlayback = options.InterpolatePlayback;
+                if (!binding.StartPlayback())
+                {
+                    throw new InvalidOperationException("fixture: REC 再生の開始に失敗しました。");
+                }
+
+                int maxFrames = MaxFrames(options);
+                double elapsed = 0d;
+                var values = new float[trace.Stride];
+                for (int frame = 0; ; frame++)
+                {
+                    if (frame > maxFrames)
+                    {
+                        throw new InvalidOperationException($"fixture: REC 再生が {maxFrames} フレームで終わりません（state={binding.PlaybackState}）。");
+                    }
+
+                    Time.captureDeltaTime = step.NextDelta();
+
+                    // コルーチンは全 Update の後に再開する。再開時点のメッシュは直前のフレームの LateUpdate が書いた値。
+                    yield return null;
+                    character.Read(values);
+                    trace.AddFrame(elapsed, values);
+                    if (binding.PlaybackState != RecPlaybackState.Playing)
+                    {
+                        break;
+                    }
+
+                    elapsed += Time.deltaTime;
+                }
+
+                binding.StopPlayback();
+            }
+            finally
+            {
+                Time.timeScale = previousTimeScale;
+                Time.maximumDeltaTime = previousMaximumDeltaTime;
             }
 
-            binding.StopPlayback();
             DestroyCharacter(character);
         }
 
@@ -451,6 +457,12 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             return (int)Math.Ceiling(Scenario.DurationSeconds / MinimumFrameSeconds) + 30;
         }
 
+        private int MaxFrames(RecLiveRunOptions options)
+        {
+            float timeScale = options != null && options.TimeScale > 0f ? options.TimeScale : 1f;
+            return (int)Math.Ceiling(Scenario.DurationSeconds / (MinimumFrameSeconds * Math.Min(1f, timeScale))) + 30;
+        }
+
         private EquivalenceCharacter Spawn(bool withRecBinding, bool withTimeline)
         {
             var character = EquivalenceCharacter.Create(ProfileAsset, Timeline, withRecBinding, withTimeline);
@@ -489,7 +501,12 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             profileAsset.Layers.Add(CreateLayer(
                 RecEquivalenceSpec.OverlayLayer, 1, ExclusionMode.LastWins, RecEquivalenceSpec.AnalogExpressionSourceId, variant));
             profileAsset.Layers.Add(CreateLayer(
-                RecEquivalenceSpec.FaceLayer, 2, ExclusionMode.LastWins, RecEquivalenceSpec.ValueProviderSourceId, variant));
+                RecEquivalenceSpec.FaceLayer,
+                2,
+                ExclusionMode.LastWins,
+                RecEquivalenceSpec.ValueProviderSourceId,
+                variant,
+                variant.DeclaresUserWrittenSource ? RecEquivalenceSpec.UserWrittenSourceId : null));
 
             IReadOnlyList<RecEquivalenceSpec.ExpressionSpec> expressions = variant.AllExpressions;
             for (int i = 0; i < expressions.Count; i++)
@@ -500,11 +517,23 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             GazeChannel gaze = profileAsset.GazeChannels[0];
             gaze.leftEyeBonePath = RecEquivalenceSpec.LeftEyeName;
             gaze.rightEyeBonePath = RecEquivalenceSpec.RightEyeName;
+            for (int i = 0; i < variant.GazeBiases.Count; i++)
+            {
+                gaze.expressionBiases.Add(new GazeExpressionBiasEntry
+                {
+                    expressionId = variant.GazeBiases[i].ExpressionId,
+                    amount = variant.GazeBiases[i].Amount,
+                });
+            }
 
             List<AdapterBindingBase> bindings = TimelineE2EFixture.GetWritableAdapterBindings(profileAsset);
             bindings.Add(new FakeAnalogAdapterBinding { AnalogExpressionId = RecEquivalenceSpec.SquintExpressionId });
             bindings.Add(new FakeValueProviderAdapterBinding());
             bindings.Add(new FakeTriggerAdapterBinding());
+            if (variant.DeclaresUserWrittenSource)
+            {
+                bindings.Add(new UserWrittenWaveAdapterBinding());
+            }
         }
 
         /// <summary>
@@ -515,7 +544,8 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             int priority,
             ExclusionMode exclusionMode,
             string ownSourceId,
-            RecEquivalenceSpec.ProfileVariant variant)
+            RecEquivalenceSpec.ProfileVariant variant,
+            string extraSourceId = null)
         {
             var sources = new List<InputSourceDeclarationSerializable>();
             if (variant.DeclaresTrigger(name))
@@ -526,6 +556,11 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             if (!string.IsNullOrEmpty(ownSourceId))
             {
                 sources.Add(new InputSourceDeclarationSerializable { id = ownSourceId });
+            }
+
+            if (!string.IsNullOrEmpty(extraSourceId))
+            {
+                sources.Add(new InputSourceDeclarationSerializable { id = extraSourceId });
             }
 
             return new LayerDefinitionSerializable
@@ -551,6 +586,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 transitionDuration = spec.TransitionDuration,
                 transitionCurve = new TransitionCurveSerializable { type = spec.Curve },
                 layerOverrideMask = new List<string>(spec.OverrideLayers),
+                suppressedExpressions = new List<string>(spec.SuppressedExpressions),
                 cachedSnapshot = new ExpressionSnapshotDto
                 {
                     transitionDuration = spec.TransitionDuration,
@@ -562,6 +598,61 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 },
             };
         }
+    }
+
+    /// <summary>ライブ録画と REC 再生の追加条件（HID-585）。同じインスタンスを録画と再生の両方に渡す。</summary>
+    internal sealed class RecLiveRunOptions
+    {
+        public static readonly RecLiveRunOptions Default = new RecLiveRunOptions();
+
+        /// <summary>録画と再生の間の <c>Time.timeScale</c>（既定 1）。</summary>
+        public float TimeScale { get; set; } = 1f;
+
+        /// <summary>録画と再生の間の <c>Time.maximumDeltaTime</c>（null なら変えない）。</summary>
+        public float? MaximumDeltaTime { get; set; }
+
+        /// <summary>基準の入力を流してから録画を始めるまでに待つフレーム数（1/60 秒刻み。既定 60）。小さくすると遷移の途中から録画する。</summary>
+        public int SettleFrames { get; set; } = 60;
+
+        /// <summary>ライブ録画の各フレームで、シナリオの入力を流した後（LateUpdate の前）に呼ぶ。</summary>
+        public Action<RecLiveFrameContext> OnLiveFrame { get; set; }
+
+        /// <summary>REC 再生のキャラクターを作る前に呼ぶ（録画の後に Profile を変える検証用）。</summary>
+        public Action<FacialCharacterProfileSO> BeforePlayback { get; set; }
+
+        /// <summary>REC 再生でフレームの間を補間するか（既定 false = 録画の値を保つ）。</summary>
+        public bool InterpolatePlayback { get; set; }
+
+        internal void ApplyTimeSettings()
+        {
+            Time.timeScale = TimeScale;
+            if (MaximumDeltaTime.HasValue)
+            {
+                Time.maximumDeltaTime = MaximumDeltaTime.Value;
+            }
+        }
+    }
+
+    /// <summary>ライブ録画の 1 フレームの文脈（<see cref="RecLiveRunOptions.OnLiveFrame"/>）。</summary>
+    internal readonly struct RecLiveFrameContext
+    {
+        public RecLiveFrameContext(int frame, double elapsedSeconds, FacialController controller, FacialCharacterProfileSO profile)
+        {
+            Frame = frame;
+            ElapsedSeconds = elapsedSeconds;
+            Controller = controller;
+            Profile = profile;
+        }
+
+        /// <summary>録画のフレーム番号（1 以上。フレーム 0 は録画開始のフレーム）。</summary>
+        public int Frame { get; }
+
+        /// <summary>このフレームの時刻（録画のフレーム 1..Frame の dt の和）。</summary>
+        public double ElapsedSeconds { get; }
+
+        public FacialController Controller { get; }
+
+        public FacialCharacterProfileSO Profile { get; }
     }
 
     /// <summary>往復検証のキャラクター（BlendShape 付きメッシュ + 左右の目ボーン + FacialController）。</summary>

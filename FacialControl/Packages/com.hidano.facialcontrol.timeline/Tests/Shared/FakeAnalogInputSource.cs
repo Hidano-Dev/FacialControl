@@ -35,7 +35,11 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
         public BitArray ContributeMask => EmptyMask;
 
-        public bool IsValid => true;
+        /// <summary>
+        /// 入力源が有効か（既定 true）。false にすると、実機の staleness や InputAction の無効化と同じく、読み手は値を使わない
+        /// （目線は rest、Analog の消費者は無効。HID-578 の等価性シナリオ用）。
+        /// </summary>
+        public bool IsValid { get; set; } = true;
 
         public int AxisCount => _values.Length;
 

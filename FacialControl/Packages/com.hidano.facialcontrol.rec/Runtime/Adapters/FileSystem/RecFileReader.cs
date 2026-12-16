@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Rec.Domain.Services;
 using UnityEngine;
 
@@ -10,20 +11,46 @@ namespace Hidano.FacialControl.Rec.Adapters.FileSystem
     /// </summary>
     public static class RecFileReader
     {
-        public static bool TryRead(string filePath, out RecBinaryFormat.ReadResult result)
+        /// <summary>
+        /// <c>.fcrec</c> v2（HID-581。入力源ごとの出力をフレーム単位で持つ）を読む。
+        /// v1 のファイルは読まず、理由の分かるエラーを出して false を返す。
+        /// Footer の無いファイルは最後の完全なフレームまで読み、警告を出す。
+        /// </summary>
+        public static bool TryReadRecording(string filePath, out RecFrameRecording recording)
         {
-            return TryRead(filePath, out result, out _);
+            return TryReadRecording(filePath, out recording, out _);
         }
 
         /// <summary>
-        /// <see cref="TryRead(string, out RecBinaryFormat.ReadResult)"/> と同じく読み込み、読んだバイト列も返す
+        /// <see cref="TryReadRecording(string, out RecFrameRecording)"/> と同じく読み込み、読んだバイト列も返す
         /// （読み込んだ REC の同一性を内容から判定する用途。読めなかったときは null）。
         /// </summary>
-        public static bool TryRead(string filePath, out RecBinaryFormat.ReadResult result, out byte[] bytes)
+        public static bool TryReadRecording(string filePath, out RecFrameRecording recording, out byte[] bytes)
         {
-            result = null;
-            bytes = null;
+            recording = null;
+            if (!TryReadBytes(filePath, out bytes))
+            {
+                return false;
+            }
 
+            if (!RecFrameFormat.TryRead(bytes, out recording, out string error))
+            {
+                Debug.LogError($"REC load failed for '{filePath}': {error}");
+                bytes = null;
+                return false;
+            }
+
+            if (recording.RecoveredFromTruncatedTail)
+            {
+                Debug.LogWarning($"REC load recovered a truncated tail for '{filePath}' ({recording.FrameCount} frames).");
+            }
+
+            return true;
+        }
+
+        private static bool TryReadBytes(string filePath, out byte[] bytes)
+        {
+            bytes = null;
             if (string.IsNullOrWhiteSpace(filePath))
             {
                 Debug.LogError("REC load failed because filePath was null or empty.");
@@ -39,6 +66,7 @@ namespace Hidano.FacialControl.Rec.Adapters.FileSystem
             try
             {
                 bytes = File.ReadAllBytes(filePath);
+                return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException)
             {
@@ -46,20 +74,6 @@ namespace Hidano.FacialControl.Rec.Adapters.FileSystem
                 bytes = null;
                 return false;
             }
-
-            if (!RecBinaryFormat.TryRead(bytes, out result, out string error))
-            {
-                Debug.LogError($"REC load failed for '{filePath}': {error}");
-                bytes = null;
-                return false;
-            }
-
-            if (result.RecoveredFromTruncatedTail)
-            {
-                Debug.LogWarning($"REC load recovered a truncated tail for '{filePath}'.");
-            }
-
-            return true;
         }
     }
 }

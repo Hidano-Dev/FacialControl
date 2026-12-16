@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using Hidano.FacialControl.Adapters.InputSources;
 using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Domain.Interfaces;
+using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Domain.Services;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Adapters.Bone
@@ -42,6 +44,14 @@ namespace Hidano.FacialControl.Adapters.Bone
         private readonly EyeBinding[] _bindings;
         private readonly IExpressionWeightSource _expressionWeights;
         private bool _disposed;
+        // 目線の入力の記録先（HID-580）。null なら記録しない。
+        private SourceOutputFrame _captureFrame;
+        // 記録した目線の入力の再生（HID-582）。null ならライブ。
+        private SourceOutputFrame _replayFrame;
+        private int[] _replayEntryByBinding = Array.Empty<int>();
+        private GazeChannelConfigSnapshot[] _replayChannelByBinding = Array.Empty<GazeChannelConfigSnapshot>();
+        private SourceOutputFrame _replayMapFrame;
+        private int _replayMapVersion = int.MinValue;
 
         /// <summary>
         /// <see cref="GazeBonePoseProvider"/> を構築する。目ごとの目線ボーンと rest 回転・軸は
@@ -76,14 +86,15 @@ namespace Hidano.FacialControl.Adapters.Bone
                 if (cfg == null) continue;
                 var leftSource = bindings[i].LeftSource ?? bindings[i].Source;
                 var rightSource = bindings[i].RightSource ?? bindings[i].Source;
+                bool drivesBoth = bindings[i].DrivesBothEyes;
                 bool biasOnly = leftSource == null && rightSource == null;
-                if (biasOnly && (expressionWeights == null || !GazeExpressionBias.HasEntries(cfg))) continue;
+                if (biasOnly && !drivesBoth && (expressionWeights == null || !GazeExpressionBias.HasEntries(cfg))) continue;
 
-                if (leftSource != null || biasOnly)
+                if (leftSource != null || biasOnly || drivesBoth)
                 {
                     TryAddEye(list, cfg, leftSource, eyeResolver.Resolve(cfg.leftEyeBonePath, isLeftEye: true), isLeftEye: true);
                 }
-                if (rightSource != null || biasOnly)
+                if (rightSource != null || biasOnly || drivesBoth)
                 {
                     TryAddEye(list, cfg, rightSource, eyeResolver.Resolve(cfg.rightEyeBonePath, isLeftEye: false), isLeftEye: false);
                 }
@@ -158,8 +169,17 @@ namespace Hidano.FacialControl.Adapters.Bone
                     b.HasInitialSnapshot = true;
                 }
 
+                if (_replayFrame != null)
+                {
+                    ApplyReplayed(ref b, i, target);
+                    continue;
+                }
+
                 bool hasBias = _expressionWeights != null && GazeExpressionBias.HasEntries(b.Channel);
-                if (!GazeInputReader.TryReadXY(b.Source, out float ix, out float iy) && !hasBias)
+                bool hasInput = GazeInputReader.TryReadXY(b.Source, out float ix, out float iy);
+                // 記録するのは入力源の xy と validity（バイアスを掛ける前）。バイアスは再生時に下流で計算し直す。
+                _captureFrame?.CaptureGaze(i, hasInput, ix, iy);
+                if (!hasInput && !hasBias)
                 {
                     target.localRotation = b.RestRotation;
                     continue;
@@ -171,39 +191,198 @@ namespace Hidano.FacialControl.Adapters.Bone
                     iy = GazeExpressionBias.ApplyToY(b.Channel, _expressionWeights, iy);
                 }
 
-                float yawDeg;
-                if (b.IsLeftEye)
-                {
-                    // 左目: 後段の `yawDeg = -yawDeg` 反転と Unity 既定 (+Y/+X) 軸配置の組合せを踏まえ、
-                    // input.x > 0 のとき左目は外側、input.x < 0 のとき内側方向に振れる。
-                    yawDeg = ix >= 0f
-                        ? ix * b.OuterYawAngle
-                        : ix * b.InnerYawAngle;
-                }
-                else
-                {
-                    // 右目: 同様に input.x > 0 のとき内側、input.x < 0 のとき外側に振れる。
-                    yawDeg = ix >= 0f
-                        ? ix * b.InnerYawAngle
-                        : ix * b.OuterYawAngle;
-                }
-
-                float pitchDeg = iy >= 0f
-                    ? iy * b.LookUpAngle
-                    : iy * b.LookDownAngle;
-
-                // Unity の Quaternion.AngleAxis は左手系で「軸方向を見て時計回り = 正」。
-                // アセットデータから求めた yawAxisLocal (+Y) / pitchAxisLocal (+X) と組み合わせると、
-                // input.x > 0 で視線が左、input.y > 0 で視線が下に振れる (上下左右とも反転)。
-                // InputActionAsset 側 Invert で毎回吸収するのは手間なのでコード側で符号反転する。
-                yawDeg = -yawDeg;
-                pitchDeg = -pitchDeg;
-
-                var yawRot = Quaternion.AngleAxis(yawDeg, b.YawAxisLocal);
-                var pitchRot = Quaternion.AngleAxis(pitchDeg, b.PitchAxisLocal);
-
-                target.localRotation = yawRot * pitchRot * b.RestRotation;
+                target.localRotation = ComputeEyeRotation(
+                    b, ix, iy, b.OuterYawAngle, b.InnerYawAngle, b.LookUpAngle, b.LookDownAngle);
             }
+        }
+
+        // 記録した目線の入力と、記録の開始時の目線の設定（角度・バイアス）から目の回転を計算し直す（HID-582）。
+        // ボーン・rest 回転・軸は今のモデルのもの（provider が解決したもの）を使う。
+        private void ApplyReplayed(ref EyeBinding b, int bindingIndex, Transform target)
+        {
+            SourceOutputFrame frame = _replayFrame;
+            EnsureReplayMap(frame);
+
+            int entry = _replayEntryByBinding[bindingIndex];
+            GazeChannelConfigSnapshot config = _replayChannelByBinding[bindingIndex];
+            bool hasInput = entry >= 0 && frame.IsGazePresent(entry) && frame.IsGazeValid(entry);
+            float ix = hasInput ? frame.GetGazeX(entry) : 0f;
+            float iy = hasInput ? frame.GetGazeY(entry) : 0f;
+            bool hasBias = _expressionWeights != null && GazeExpressionBias.HasSnapshotEntries(config);
+            if (!hasInput && !hasBias)
+            {
+                target.localRotation = b.RestRotation;
+                return;
+            }
+
+            if (hasBias)
+            {
+                iy = GazeExpressionBias.ApplyToYFromSnapshot(config, _expressionWeights, iy);
+            }
+
+            if (config == null)
+            {
+                target.localRotation = ComputeEyeRotation(
+                    b, ix, iy, b.OuterYawAngle, b.InnerYawAngle, b.LookUpAngle, b.LookDownAngle);
+                return;
+            }
+
+            target.localRotation = ComputeEyeRotation(
+                b,
+                ix,
+                iy,
+                Mathf.Max(0f, config.OuterYawAngle),
+                Mathf.Max(0f, config.InnerYawAngle),
+                Mathf.Max(0f, config.LookUpAngle),
+                Mathf.Max(0f, config.LookDownAngle));
+        }
+
+        private static Quaternion ComputeEyeRotation(
+            in EyeBinding b,
+            float ix,
+            float iy,
+            float outerYawAngle,
+            float innerYawAngle,
+            float lookUpAngle,
+            float lookDownAngle)
+        {
+            float yawDeg;
+            if (b.IsLeftEye)
+            {
+                // 左目: 後段の `yawDeg = -yawDeg` 反転と Unity 既定 (+Y/+X) 軸配置の組合せを踏まえ、
+                // input.x > 0 のとき左目は外側、input.x < 0 のとき内側方向に振れる。
+                yawDeg = ix >= 0f
+                    ? ix * outerYawAngle
+                    : ix * innerYawAngle;
+            }
+            else
+            {
+                // 右目: 同様に input.x > 0 のとき内側、input.x < 0 のとき外側に振れる。
+                yawDeg = ix >= 0f
+                    ? ix * innerYawAngle
+                    : ix * outerYawAngle;
+            }
+
+            float pitchDeg = iy >= 0f
+                ? iy * lookUpAngle
+                : iy * lookDownAngle;
+
+            // Unity の Quaternion.AngleAxis は左手系で「軸方向を見て時計回り = 正」。
+            // アセットデータから求めた yawAxisLocal (+Y) / pitchAxisLocal (+X) と組み合わせると、
+            // input.x > 0 で視線が左、input.y > 0 で視線が下に振れる (上下左右とも反転)。
+            // InputActionAsset 側 Invert で毎回吸収するのは手間なのでコード側で符号反転する。
+            yawDeg = -yawDeg;
+            pitchDeg = -pitchDeg;
+
+            var yawRot = Quaternion.AngleAxis(yawDeg, b.YawAxisLocal);
+            var pitchRot = Quaternion.AngleAxis(pitchDeg, b.PitchAxisLocal);
+
+            return yawRot * pitchRot * b.RestRotation;
+        }
+
+        /// <summary>
+        /// 記録した目線の入力の再生を始める・やめる（HID-582）。<paramref name="frame"/> が null なら再生をやめてライブに戻る。
+        /// </summary>
+        /// <remarks>
+        /// 再生中の <see cref="Apply"/> は入力源を読まず、<paramref name="frame"/> の目線のエントリ（channel id と左右で対応づける）の
+        /// xy を使い、角度とバイアスは <paramref name="snapshot"/>（記録の開始時の設定）を使う。ボーンは今のモデルのものを使う。
+        /// バイアスの適用度は構築時に渡した <see cref="IExpressionWeightSource"/> から読む（再生中は再生の適用度を返す）。
+        /// <paramref name="frame"/> は毎フレーム中身が変わってよい（同じインスタンスを読み直す）。
+        /// </remarks>
+        public void SetReplay(SourceOutputFrame frame, DownstreamConfigSnapshot snapshot)
+        {
+            _replayFrame = frame;
+            _replayMapFrame = null;
+            _replayMapVersion = int.MinValue;
+            if (frame == null)
+            {
+                return;
+            }
+
+            if (_replayEntryByBinding.Length != _bindings.Length)
+            {
+                _replayEntryByBinding = new int[_bindings.Length];
+                _replayChannelByBinding = new GazeChannelConfigSnapshot[_bindings.Length];
+            }
+
+            for (int i = 0; i < _bindings.Length; i++)
+            {
+                _replayChannelByBinding[i] = FindSnapshotChannel(snapshot, _bindings[i].Channel != null ? _bindings[i].Channel.id : null);
+            }
+        }
+
+        /// <summary>記録した目線の入力を再生しているか。</summary>
+        public bool IsReplaying => _replayFrame != null;
+
+        private static GazeChannelConfigSnapshot FindSnapshotChannel(DownstreamConfigSnapshot snapshot, string channelId)
+        {
+            if (snapshot == null || channelId == null)
+            {
+                return null;
+            }
+
+            var channels = snapshot.GazeChannels;
+            for (int c = 0; c < channels.Count; c++)
+            {
+                if (string.Equals(channels[c].ChannelId, channelId, StringComparison.Ordinal))
+                {
+                    return channels[c];
+                }
+            }
+            return null;
+        }
+
+        // 記録の目線のレイアウトが変わったときだけ、provider の目 → 記録のエントリの対応を作り直す（確保しない）。
+        private void EnsureReplayMap(SourceOutputFrame frame)
+        {
+            if (ReferenceEquals(frame, _replayMapFrame) && frame.LayoutVersion == _replayMapVersion)
+            {
+                return;
+            }
+
+            _replayMapFrame = frame;
+            _replayMapVersion = frame.LayoutVersion;
+            for (int i = 0; i < _bindings.Length; i++)
+            {
+                string channelId = _bindings[i].Channel != null ? _bindings[i].Channel.id : string.Empty;
+                bool isLeft = _bindings[i].IsLeftEye;
+                int found = -1;
+                for (int e = 0; e < frame.GazeCount; e++)
+                {
+                    if (frame.IsGazeLeftEye(e) == isLeft && string.Equals(frame.GetGazeChannelId(e), channelId, StringComparison.Ordinal))
+                    {
+                        found = e;
+                        break;
+                    }
+                }
+                _replayEntryByBinding[i] = found;
+            }
+        }
+
+        /// <summary>
+        /// 目線の入力（目ごとの xy と validity。バイアスを掛ける前）の記録先を設定する（HID-580）。<c>null</c> で記録をやめる。
+        /// </summary>
+        /// <remarks>
+        /// 設定したときに、<paramref name="frame"/> の目線のレイアウトをこの provider の目の並び
+        /// （channel 順、左目 → 右目。ボーンを解決できなかった目と、別の channel と同じボーンの目は含まない）で決める。
+        /// 以後の <see cref="Apply"/> で、目ごとの入力を記録する。
+        /// </remarks>
+        public void SetSourceOutputCapture(SourceOutputFrame frame)
+        {
+            _captureFrame = frame;
+            if (frame == null)
+            {
+                return;
+            }
+
+            var channelIds = new string[_bindings.Length];
+            var isLeftEye = new bool[_bindings.Length];
+            for (int i = 0; i < _bindings.Length; i++)
+            {
+                channelIds[i] = _bindings[i].Channel != null ? _bindings[i].Channel.id : string.Empty;
+                isLeftEye[i] = _bindings[i].IsLeftEye;
+            }
+            frame.SetGazeLayout(channelIds, isLeftEye);
         }
 
         /// <summary>

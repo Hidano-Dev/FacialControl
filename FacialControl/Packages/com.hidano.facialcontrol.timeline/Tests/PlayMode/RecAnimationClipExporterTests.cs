@@ -145,7 +145,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             TimelineE2ECharacter character = Prepare(new RecFixtureWriter.Recording { IncludeValueProvider = true });
             var remap = new RecSourceRemap(
-                new[] { new KeyValuePair<string, string>(RecFixtureWriter.AnalogSourceId, RecFixtureWriter.ValueProviderSourceId) },
+                new[] { new KeyValuePair<string, string>(RecFixtureWriter.AnalogSlotId, RecFixtureWriter.ValueProviderSourceId) },
                 Array.Empty<KeyValuePair<string, string>>());
 
             // 対応表の判定は REC Export と同じ処理（そのログ）を使い、書き出さなかった理由を重ねて出す。
@@ -791,7 +791,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
                 Assert.That(window.CompositionWarningText, Does.Contain("other.fcrec"), "構成が違う REC を名指しする");
                 Assert.That(window.CompositionWarningText, Does.Contain(RecFixtureWriter.ValueProviderSourceId), "先頭に無い入力源を示す");
-                Assert.That(window.CompositionWarningText, Does.Contain(RecFixtureWriter.LayerWeightLayer), "先頭に無いレイヤーを示す");
+                // REC v2 のレイヤーは録画時の Profile のスナップショットから取るので、同じ Profile で録った REC 同士はレイヤーの構成が変わらない（HID-583）。
                 Assert.That(window.Export(), Is.True, "警告だけで書き出しは止めない: " + window.StatusText);
                 Assert.That(window.LastResults.Count, Is.EqualTo(2));
 
@@ -1186,6 +1186,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             string path = Path.Combine(Path.GetDirectoryName(_fixture.RecordingPath), "other.fcrec");
             RecFixtureWriter.Write(path, new RecFixtureWriter.Recording
             {
+                IncludeTrigger = true,
                 IncludeValueProvider = true,
                 IncludeLayerWeights = true,
                 BlendShapeNames = TimelineE2EFixture.MeshBlendShapes,

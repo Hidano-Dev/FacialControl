@@ -153,11 +153,31 @@ namespace Hidano.FacialControl.Timeline.Editor
             float x,
             float y)
         {
+            return ComputeLocalRotation(
+                target, config.outerYawAngle, config.innerYawAngle, config.lookUpAngle, config.lookDownAngle, x, y);
+        }
+
+        /// <summary>
+        /// 角度を直接指定して <paramref name="target"/> の localRotation を求める（録画時の目線の設定で計算し直すときに使う。HID-583）。
+        /// </summary>
+        public static Quaternion ComputeLocalRotation(
+            FacialTimelinePreviewEyeTarget target,
+            float outerYawAngle,
+            float innerYawAngle,
+            float lookUpAngle,
+            float lookDownAngle,
+            float x,
+            float y)
+        {
             Vector3 yawAxis = SafeNormalize(target.YawAxisLocal, Vector3.up);
             Vector3 pitchAxis = SafeNormalize(target.PitchAxisLocal, Vector3.right);
 
-            float yaw = ComputeYawDegrees(target.IsLeftEye, config, x);
-            float pitch = y >= 0f ? y * Mathf.Max(0f, config.lookUpAngle) : y * Mathf.Max(0f, config.lookDownAngle);
+            float outerYaw = Mathf.Max(0f, outerYawAngle);
+            float innerYaw = Mathf.Max(0f, innerYawAngle);
+            float yaw = target.IsLeftEye
+                ? (x >= 0f ? x * outerYaw : x * innerYaw)
+                : (x >= 0f ? x * innerYaw : x * outerYaw);
+            float pitch = y >= 0f ? y * Mathf.Max(0f, lookUpAngle) : y * Mathf.Max(0f, lookDownAngle);
 
             return Quaternion.AngleAxis(-yaw, yawAxis) *
                    Quaternion.AngleAxis(-pitch, pitchAxis) *
@@ -271,18 +291,6 @@ namespace Hidano.FacialControl.Timeline.Editor
         private static string GetPath(IReadOnlyList<string> paths, int sourceIndex)
         {
             return paths != null && sourceIndex >= 0 && sourceIndex < paths.Count ? paths[sourceIndex] : null;
-        }
-
-        private static float ComputeYawDegrees(bool isLeftEye, GazeChannel config, float x)
-        {
-            float outerYaw = Mathf.Max(0f, config.outerYawAngle);
-            float innerYaw = Mathf.Max(0f, config.innerYawAngle);
-            if (isLeftEye)
-            {
-                return x >= 0f ? x * outerYaw : x * innerYaw;
-            }
-
-            return x >= 0f ? x * innerYaw : x * outerYaw;
         }
 
         private static Vector3 SafeNormalize(Vector3 value, Vector3 fallback)

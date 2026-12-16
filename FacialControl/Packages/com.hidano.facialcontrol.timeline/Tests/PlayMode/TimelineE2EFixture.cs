@@ -126,6 +126,9 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         {
             recording ??= new RecFixtureWriter.Recording();
 
+            // e2e は表情トリガー（smile）の出力を常に記録する（REC v2 では入力源 osc:trigger の値。HID-583）。
+            recording.IncludeTrigger = true;
+
             string guid = Guid.NewGuid().ToString("N");
             string folderName = "TimelineE2E_" + guid;
             AssetDatabase.CreateFolder("Assets", folderName);
@@ -284,6 +287,9 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 {
                     // InputSystem の analog expression と同じ宣言（Timeline の宣言は書かない）。
                     new InputSourceDeclarationSerializable { id = "osc:analog" },
+
+                    // 表情トリガーの入力源（Fake binding の osc:trigger）。
+                    new InputSourceDeclarationSerializable { id = RecFixtureWriter.TriggerSourceId },
                 },
             });
             profileAsset.Layers.Add(new LayerDefinitionSerializable

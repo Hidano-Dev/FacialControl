@@ -64,17 +64,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         private ExpressionUseCase _expressionUseCase;
         private FacialProfile _profile;
 
-        private sealed class FakeWeightObserver : ILayerWeightObserver
-        {
-            public readonly List<(string layerName, float weight)> LayerSamples =
-                new List<(string layerName, float weight)>();
-
-            public void OnLayerWeightSample(string layerName, float weight)
-            {
-                LayerSamples.Add((layerName, weight));
-            }
-        }
-
         [SetUp]
         public void SetUp()
         {
@@ -109,8 +98,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         public void SetLayerWeight_WhileSuspended_IsNoOp()
         {
             var gate = (IWeightInjectionGate)_useCase;
-            var observer = new FakeWeightObserver();
-            _useCase.SetWeightObserver(observer);
             Assert.IsTrue(gate.SuspendLiveWeights());
 
             _useCase.SetLayerWeight("emotion", 0.25f);
@@ -119,7 +106,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             var layers = new List<LayerWeightEntry>();
             gate.CollectLayerWeights(layers);
             Assert.AreEqual(1f, layers[0].Weight, 1e-6f);
-            Assert.IsEmpty(observer.LayerSamples);
         }
 
         [Test]
@@ -140,41 +126,32 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
-        public void BaselineWritesDoNotNotify_ButInjectionDoesWhileSuspended()
+        public void TryInjectLayerWeight_WhileSuspended_ReachesNextAggregate()
         {
             var gate = (IWeightInjectionGate)_useCase;
-            var observer = new FakeWeightObserver();
-            _useCase.SetWeightObserver(observer);
             Assert.IsTrue(gate.SuspendLiveWeights());
-
-            Assert.IsTrue(gate.TrySetBaselineLayerWeight("emotion", 0.6f));
-            gate.ResetWeightsToDeclared();
-            _useCase.UpdateWeights(0f);
-            Assert.IsEmpty(observer.LayerSamples);
 
             Assert.IsTrue(gate.TryInjectLayerWeight("emotion", 0.3f));
             _useCase.UpdateWeights(0f);
-            Assert.AreEqual(1, observer.LayerSamples.Count);
-            Assert.AreEqual(0.3f, observer.LayerSamples[0].weight, 1e-6f);
+            var layers = new List<LayerWeightEntry>();
+            gate.CollectLayerWeights(layers);
+            Assert.AreEqual(0.3f, layers[0].Weight, 1e-6f);
         }
 
         [Test]
-        public void ResetWeightsToDeclared_RestoresDeclaredValuesWithoutNotifying()
+        public void ResetWeightsToDeclared_RestoresDeclaredValues()
         {
             var gate = (IWeightInjectionGate)_useCase;
             _useCase.UpdateWeights(0f);
-            var observer = new FakeWeightObserver();
-            _useCase.SetWeightObserver(observer);
 
             Assert.IsTrue(gate.TryInjectLayerWeight("emotion", 0.2f));
             gate.ResetWeightsToDeclared();
             _useCase.UpdateWeights(0f);
 
-            // レイヤー weight の宣言値は 1。注入値 0.2 は消費される前に 1 へ戻るため通知も起きない。
+            // レイヤー weight の宣言値は 1。注入値 0.2 は消費される前に 1 へ戻る。
             var layers = new List<LayerWeightEntry>();
             gate.CollectLayerWeights(layers);
             Assert.AreEqual(1f, layers[0].Weight, 1e-6f);
-            Assert.IsEmpty(observer.LayerSamples);
         }
 
         [Test]
@@ -191,77 +168,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             gate.CollectLayerWeights(layers);
             Assert.AreEqual("emotion", layers[0].LayerName);
             Assert.AreEqual(0.7f, layers[0].Weight, 1e-6f);
-        }
-
-        [Test]
-        public void SetWeightObserver_Attach_SyncsWithoutNotifying()
-        {
-            var observer = new FakeWeightObserver();
-
-            _useCase.SetLayerWeight("emotion", 0.25f);
-            _useCase.UpdateWeights(0f);
-            _useCase.SetWeightObserver(observer);
-            _useCase.UpdateWeights(0f);
-
-            Assert.IsEmpty(observer.LayerSamples);
-        }
-
-        [Test]
-        public void UpdateWeights_ChangedLayerWeight_NotifiesConsumedValueOnce()
-        {
-            var observer = new FakeWeightObserver();
-            _useCase.UpdateWeights(0f);
-            _useCase.SetWeightObserver(observer);
-
-            _useCase.SetLayerWeight("emotion", 0.25f);
-            _useCase.UpdateWeights(0f);
-
-            Assert.AreEqual(1, observer.LayerSamples.Count);
-            Assert.AreEqual("emotion", observer.LayerSamples[0].layerName);
-            Assert.AreEqual(0.25f, observer.LayerSamples[0].weight);
-        }
-
-        [Test]
-        public void UpdateWeights_SameFrameMultipleWeightWrites_NotifiesFinalValuesOnce()
-        {
-            var observer = new FakeWeightObserver();
-            _useCase.UpdateWeights(0f);
-            _useCase.SetWeightObserver(observer);
-
-            _useCase.SetLayerWeight("emotion", 0.2f);
-            _useCase.SetLayerWeight("emotion", 0.8f);
-            _useCase.UpdateWeights(0f);
-
-            Assert.AreEqual(1, observer.LayerSamples.Count);
-            Assert.AreEqual(0.8f, observer.LayerSamples[0].weight);
-        }
-
-        [Test]
-        public void UpdateWeights_SameConsumedWeights_DoesNotNotifyAgain()
-        {
-            var observer = new FakeWeightObserver();
-            _useCase.UpdateWeights(0f);
-            _useCase.SetWeightObserver(observer);
-            _useCase.SetLayerWeight("emotion", 0.5f);
-
-            _useCase.UpdateWeights(0f);
-            _useCase.UpdateWeights(0f);
-
-            Assert.AreEqual(1, observer.LayerSamples.Count);
-        }
-
-        [Test]
-        public void UpdateWeights_NoObserver_DoesNotTouchNotificationArrays()
-        {
-            // 観測者が未設定なら比較ループ自体を走らせない（Req 9.2）。前回通知値は構築時の未観測（NaN）のまま。
-            _useCase.SetLayerWeight("emotion", 0.25f);
-            _useCase.UpdateWeights(0f);
-            _useCase.UpdateWeights(0f);
-
-            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            var layerWeights = (float[])typeof(LayerUseCase).GetField("_lastNotifiedLayerWeights", flags).GetValue(_useCase);
-
-            Assert.IsTrue(Array.TrueForAll(layerWeights, float.IsNaN), "レイヤー weight の前回通知値が未観測のまま");
         }
 
         [Test]
@@ -625,29 +531,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
-        public void UpdateWeights_ResetGenerationChange_SnapsToTargetWithoutTransition()
-        {
-            var expr = CreateExpression(
-                transitionDuration: 1f,
-                blendShapeValues: new[]
-                {
-                    new BlendShapeMapping("bs_smile", 1f),
-                });
-            var profile = CreateProfile(expressions: new[] { expr });
-            var expressionUseCase = new ExpressionUseCase(profile);
-            var useCase = new LayerUseCase(profile, expressionUseCase, CreateBlendShapeNames());
-
-            expressionUseCase.Activate(expr);
-            useCase.UpdateWeights(0.25f);
-            Assert.That(useCase.GetBlendedOutput()[0], Is.GreaterThan(0f).And.LessThan(1f));
-
-            expressionUseCase.ResetActiveExpressions(new[] { expr.Id });
-            useCase.UpdateWeights(0f);
-
-            Assert.AreEqual(1f, useCase.GetBlendedOutput()[0], 0.001f);
-        }
-
-        [Test]
         public void UpdateWeights_ResetGenerationToEmpty_SnapsPreviouslyActiveLayerToZero()
         {
             var expr = CreateExpression(
@@ -664,7 +547,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
             useCase.UpdateWeights(1f);
             Assert.AreEqual(1f, useCase.GetBlendedOutput()[0], 0.001f);
 
-            expressionUseCase.ResetActiveExpressions(Array.Empty<string>());
+            expressionUseCase.SetProfile(profile);
             useCase.UpdateWeights(0f);
 
             Assert.AreEqual(0f, useCase.GetBlendedOutput()[0], 0.001f);

@@ -11,7 +11,7 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
     /// Play 中の Expression トラック 1 本ぶんの表情の値を、ランタイムの trigger 入力源と同じ遷移計算で作る（HID-318）。
     /// </summary>
     /// <remarks>
-    /// <para>REC 再生（<c>RecPlaybackScheduler</c> → <c>ExpressionTriggerInputSourceBase.Tick</c>）と同じく、フレームごとに
+    /// <para>ライブの trigger 入力源（<c>ExpressionTriggerInputSourceBase.Tick</c>）と同じく、フレームごとに
     /// 「前回の評価時刻より後で今回の評価時刻以下のイベントを発火してから、そのフレームの dt で進める」。遷移はイベントを拾った
     /// フレームの dt をまるごと進めるので、実際の開始はイベント直前のフレームの時刻になる。この位相は再生側のフレームの刻みで
     /// 決まるため、事前に Bake したカーブでは再現できない。</para>

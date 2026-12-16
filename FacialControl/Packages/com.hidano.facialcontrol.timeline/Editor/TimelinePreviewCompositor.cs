@@ -77,6 +77,11 @@ namespace Hidano.FacialControl.Timeline.Editor
         private string[] _gazeLeftEyeBonePaths = Array.Empty<string>();
         private string[] _gazeRightEyeBonePaths = Array.Empty<string>();
         private string[] _blendShapeNames = Array.Empty<string>();
+
+        // REC v2 から Export した Timeline の、録画時の設定で計算し直すためのフレームの組み立て器（無ければ null）。
+        private TimelineRecordedFrameBuilder _recordedFrames;
+        // 録画由来の Timeline の、録画時の下流の設定（目線の角度・バイアスもここから読む。null なら今の Profile）。
+        private DownstreamConfigSnapshot _recordedSnapshot;
         private bool _disposed;
 
         // 直前に合成した時刻（目線バイアスが同じ時刻の Expression 適用度を読むため。未合成は NaN）。
@@ -272,6 +277,13 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             _layerUseCase.UpdateWeights(0f);
+
+            // Play の FacialController.LateUpdate と同じ順序（UpdateWeights の後に記録のフレームを適用）。
+            if (_recordedFrames != null)
+            {
+                _layerUseCase.ApplyRecordedFrame(_recordedFrames.Build(timeSeconds, 0f));
+            }
+
             _lastEvaluatedTime = timeSeconds;
             output = _layerUseCase.BlendedOutputSpan;
             return true;
@@ -389,6 +401,27 @@ namespace Hidano.FacialControl.Timeline.Editor
         {
             _gazeTracks[target.SourceIndex].Evaluate(timeSeconds, out float x, out float y);
             GazeChannel channel = gazeChannels[target.ChannelIndex];
+
+            // 録画由来の Timeline は、Play（REC 再生）と同じく録画時の目線の角度・バイアスで計算し直す（HID-583）。
+            GazeChannelConfigSnapshot recorded = FindRecordedGazeChannel(channel != null ? channel.id : null);
+            if (recorded != null)
+            {
+                if (GazeExpressionBias.HasSnapshotEntries(recorded)
+                    && (_lastEvaluatedTime == timeSeconds || TryEvaluateOutput(timeSeconds, out _)))
+                {
+                    y = GazeExpressionBias.ApplyToYFromSnapshot(recorded, _layerUseCase, y);
+                }
+
+                return FacialTimelinePreviewGazeTargets.ComputeLocalRotation(
+                    target,
+                    recorded.OuterYawAngle,
+                    recorded.InnerYawAngle,
+                    recorded.LookUpAngle,
+                    recorded.LookDownAngle,
+                    x,
+                    y);
+            }
+
             if (GazeExpressionBias.HasEntries(channel)
                 && (_lastEvaluatedTime == timeSeconds || TryEvaluateOutput(timeSeconds, out _)))
             {
@@ -400,6 +433,26 @@ namespace Hidano.FacialControl.Timeline.Editor
                 channel,
                 x,
                 y);
+        }
+
+        private GazeChannelConfigSnapshot FindRecordedGazeChannel(string channelId)
+        {
+            DownstreamConfigSnapshot snapshot = _recordedSnapshot;
+            if (snapshot == null || channelId == null)
+            {
+                return null;
+            }
+
+            var channels = snapshot.GazeChannels;
+            for (int i = 0; i < channels.Count; i++)
+            {
+                if (string.Equals(channels[i].ChannelId, channelId, StringComparison.Ordinal))
+                {
+                    return channels[i];
+                }
+            }
+
+            return null;
         }
 
         public void Dispose()
@@ -419,6 +472,38 @@ namespace Hidano.FacialControl.Timeline.Editor
             _analogTracks = Array.Empty<AnalogTrackPlayback>();
             _valueProviderTracks = Array.Empty<ValueProviderTrackPlayback>();
             _layerWeightTracks = Array.Empty<LayerWeightTrackPlayback>();
+        }
+
+        /// <summary>
+        /// 録画由来の情報を持つ Facial Character トラック（ミュートを除く最初の 1 本）からフレームの組み立て器を作る。
+        /// Play（<c>FacialTimelineReceiver</c>）と同じく、表情トラックを足したトラックは今の Profile で合成する（null を返す）。
+        /// </summary>
+        private static TimelineRecordedFrameBuilder CreateRecordedFrameBuilder(TimelineAsset timeline)
+        {
+            if (timeline == null)
+            {
+                return null;
+            }
+
+            foreach (FacialCharacterTrack track in FacialCharacterTrackBinding.CollectCharacterTracks(timeline, includeMuted: false))
+            {
+                if (track == null || !track.RecordedDownstream.HasData)
+                {
+                    continue;
+                }
+
+                foreach (TrackAsset child in track.GetChildTracks())
+                {
+                    if (child is FacialExpressionTrack && !FacialCharacterTrackBinding.IsMutedInHierarchy(child))
+                    {
+                        return null;
+                    }
+                }
+
+                return new TimelineRecordedFrameBuilder(track);
+            }
+
+            return null;
         }
 
         private void BuildPipeline()
@@ -485,6 +570,16 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             _layers = playbacks.ToArray();
+
+            // REC v2 から Export した Timeline は、Play と同じく下流を録画時の設定で計算し直す（HID-583 / HID-585）。
+            _recordedFrames = CreateRecordedFrameBuilder(_timeline);
+            _recordedSnapshot = null;
+            if (_recordedFrames != null)
+            {
+                _recordedSnapshot = _recordedFrames.Snapshot;
+                _layerUseCase.StartSourceOutputReplay(_recordedSnapshot);
+            }
+
             _layerWeightTracks = CollectLayerWeightTracks(_timeline);
             _gazeTracks = CollectGazeTracks(_timeline);
             _gazeSourceIds = new string[_gazeTracks.Length];

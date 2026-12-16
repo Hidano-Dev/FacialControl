@@ -62,7 +62,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
-        public void RefreshDetections_ListsAnalogAndGazeSourcesButNotTriggerOnlySource()
+        public void RefreshDetections_ListsRecordedSourcesIncludingTriggerOutputAndGaze()
         {
             FacialCharacterProfileSO profile = CreateProfileAsset();
             string recordingPath = WriteRecording();
@@ -73,8 +73,8 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             _window.RefreshDetections();
 
             IReadOnlyList<string> listed = _window.ListedSourceIds;
-            Assert.That(listed, Is.EquivalentTo(new[] { RecFixtureWriter.AnalogSourceId, RecFixtureWriter.GazeSourceId }));
-            Assert.That(listed, Does.Not.Contain(RecFixtureWriter.TriggerSourceId), "トリガー専用 source は表示しない");
+            Assert.That(listed, Is.EquivalentTo(new[] { RecFixtureWriter.AnalogSlotId, RecFixtureWriter.TriggerSourceId, RecFixtureWriter.GazeSourceId }));
+            // v2 はトリガーの操作ではなく入力源の出力を記録するので、トリガーの入力源も値のトラックとして並ぶ（HID-583）。
         }
 
         [Test]
@@ -91,6 +91,17 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             Assert.That(success, Is.True);
             Assert.That(_window.StatusText, Does.Contain("PlayableDirector"));
             Assert.That(_window.StatusText, Does.Contain("Facial Character"), "親トラックに FacialController を Bind する手順を案内する");
+        }
+
+        [Test]
+        public void Build_HasInterpolateToggleOffByDefault()
+        {
+            _window = ScriptableObject.CreateInstance<RecTimelineExportWindow>();
+
+            _window.EnsureBuilt();
+
+            Assert.That(_window.rootVisualElement.Q<Toggle>(RecTimelineExportWindow.InterpolateToggleName), Is.Not.Null);
+            Assert.That(_window.InterpolateBetweenFrames, Is.False, "既定は録画フレームの値を保持する");
         }
 
         private FacialCharacterProfileSO CreateProfileAsset()
@@ -118,6 +129,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                     new BlendShapeMappingSerializable { name = "Smile", value = 1f },
                 },
             });
+            RecFixtureWriter.AddAdapterBinding(profile, new FakeAnalogAdapterBinding());
             AssetDatabase.CreateAsset(profile, _folderPath + "/Profile.asset");
             return profile;
         }
@@ -125,7 +137,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         private string WriteRecording()
         {
             string path = _folderPath + "/recording.fcrec";
-            RecFixtureWriter.Write(path, new RecFixtureWriter.Recording());
+            RecFixtureWriter.Write(path, new RecFixtureWriter.Recording { IncludeTrigger = true });
             AssetDatabase.Refresh();
             return Path.GetFullPath(path);
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Hidano.FacialControl.Domain.Models;
+using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Timeline.Domain.Models;
 using Hidano.FacialControl.Timeline.Domain.Services;
@@ -52,99 +53,48 @@ namespace Hidano.FacialControl.Timeline.Editor
     }
 
     /// <summary>
-    /// REC（<see cref="RecTimeline"/>）と対象 Profile から、ソース・レイヤーの対応表の判定材料を集めて
+    /// REC（<see cref="RecFrameRecording"/>）と対象 Profile から、ソース・レイヤーの対応表の判定材料を集めて
     /// <see cref="RecSourceRemapPlanner"/> に渡す（HID-412）。
     /// </summary>
     /// <remarks>
     /// TimelineAsset の生成には依存しない。Timeline への Export と、REC から直接 AnimationClip を書き出す経路の両方で使う。
-    /// 付け替えたイベント列は <see cref="RecEventSequenceAdapter(RecTimeline, RecSourceRemap)"/> で作る。
     /// 対応表を何度も当て直す（UI で選択を変える）ときは、<see cref="CollectRecording"/> と <see cref="CollectTarget"/> の結果を
     /// 保持して <see cref="Analyze(RecRemapRecording, RecRemapTarget, RecSourceRemap)"/> を呼ぶ（REC を走査し直さない）。
     /// </remarks>
     public static class RecSourceRemapResolver
     {
-        /// <summary>REC のソース（記録の種類・表情トリガーの件数と表情 id）と、レイヤー weight を記録したレイヤーを集める。</summary>
-        public static RecRemapRecording CollectRecording(RecTimeline timeline)
+        /// <summary>
+        /// REC v2 の入力源（入力源の値を記録したスロットの id と、目線の channel ごとの id）と、レイヤーを集める（HID-583）。
+        /// </summary>
+        /// <param name="profileAsset">目線の入力源 id の slug を決める Profile（null なら仮の slug）。</param>
+        /// <remarks>
+        /// 入力源の値は値提供型（<see cref="RecRecordedSourceUsage.ValueProvider"/>。Profile のレイヤーの宣言で再生先を確かめる）、
+        /// 目線は <see cref="RecRecordedSourceUsage.Analog"/>（binding が登録する id なので宣言では確かめられない）として扱う。
+        /// v2 は操作（表情トリガー）を記録しないので、トリガーの件数・表情 id は常に空。
+        /// </remarks>
+        public static RecRemapRecording CollectRecording(RecFrameRecording recording, FacialCharacterProfileSO profileAsset = null)
         {
-            if (timeline == null)
+            if (recording == null)
             {
-                throw new ArgumentNullException(nameof(timeline));
+                throw new ArgumentNullException(nameof(recording));
             }
 
-            var builders = new Dictionary<string, SourceBuilder>(StringComparer.Ordinal);
-            RecBaselineState baseline = timeline.Baseline;
-            IReadOnlyList<RecBaselineState.TriggerEntry> triggers = baseline.TriggerEntries;
-            for (int i = 0; i < triggers.Count; i++)
+            RecFrameSourceSummary summary = RecFrameTrackBuilder.Summarize(
+                recording, RecToTimelineExporter.CreateGazeSlugResolver(profileAsset));
+            var sources = new List<RecRecordedSource>(summary.SlotSourceIds.Count + summary.GazeSourceIds.Count);
+            for (int i = 0; i < summary.SlotSourceIds.Count; i++)
             {
-                SourceBuilder builder = GetBuilder(builders, triggers[i].SourceId);
-                if (builder == null)
-                {
-                    continue;
-                }
-
-                builder.Usage |= RecRecordedSourceUsage.Trigger;
-                for (int j = 0; j < triggers[i].ExpressionIds.Count; j++)
-                {
-                    builder.AddTrigger(triggers[i].ExpressionIds[j]);
-                }
+                sources.Add(new RecRecordedSource(summary.SlotSourceIds[i], RecRecordedSourceUsage.ValueProvider));
             }
 
-            for (int i = 0; i < baseline.AnalogEntries.Count; i++)
+            for (int i = 0; i < summary.GazeSourceIds.Count; i++)
             {
-                AddUsage(builders, baseline.AnalogEntries[i].SourceId, RecRecordedSourceUsage.Analog);
-            }
-
-            for (int i = 0; i < baseline.ValueProviderEntries.Count; i++)
-            {
-                AddUsage(builders, baseline.ValueProviderEntries[i].SourceId, RecRecordedSourceUsage.ValueProvider);
-            }
-
-            var layerNames = new SortedSet<string>(StringComparer.Ordinal);
-            IReadOnlyList<LayerWeightEntry> baselineWeights = baseline.LayerWeightEntries;
-            for (int i = 0; i < baselineWeights.Count; i++)
-            {
-                AddName(layerNames, baselineWeights[i].LayerName);
-            }
-
-            for (int i = 0; i < timeline.Events.Count; i++)
-            {
-                RecEvent evt = timeline.Events[i];
-                switch (evt.Kind)
-                {
-                    case RecEventKind.TriggerOn:
-                        SourceBuilder builder = GetBuilder(builders, timeline.SourceIds[evt.SourceIdIndex]);
-                        if (builder != null)
-                        {
-                            builder.Usage |= RecRecordedSourceUsage.Trigger;
-                            builder.AddTrigger(timeline.ExpressionIds[evt.ExpressionIdIndex]);
-                        }
-
-                        break;
-                    case RecEventKind.TriggerOff:
-                        AddUsage(builders, timeline.SourceIds[evt.SourceIdIndex], RecRecordedSourceUsage.Trigger);
-                        break;
-                    case RecEventKind.AnalogSample:
-                        AddUsage(builders, timeline.SourceIds[evt.SourceIdIndex], RecRecordedSourceUsage.Analog);
-                        break;
-                    case RecEventKind.ValueProviderSample:
-                        AddUsage(builders, timeline.SourceIds[evt.SourceIdIndex], RecRecordedSourceUsage.ValueProvider);
-                        break;
-                    case RecEventKind.LayerWeightSample:
-                        AddName(layerNames, timeline.LayerIds[evt.LayerIdIndex]);
-                        break;
-                }
-            }
-
-            var sources = new List<RecRecordedSource>(builders.Count);
-            foreach (KeyValuePair<string, SourceBuilder> pair in builders)
-            {
-                sources.Add(new RecRecordedSource(pair.Key, pair.Value.Usage, pair.Value.TriggerCount, pair.Value.ExpressionIds));
+                sources.Add(new RecRecordedSource(summary.GazeSourceIds[i], RecRecordedSourceUsage.Analog));
             }
 
             sources.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
-            return new RecRemapRecording(sources, new List<string>(layerNames));
+            return new RecRemapRecording(sources, summary.LayerNames);
         }
-
         /// <summary>対象 Profile のソース id（レイヤーの <c>inputSources</c> 宣言）・レイヤー名・表情 id を集める。</summary>
         public static RecRemapTarget CollectTarget(FacialProfile profile)
         {
@@ -240,9 +190,13 @@ namespace Hidano.FacialControl.Timeline.Editor
         }
 
         /// <summary>対応表を REC と対象 Profile に当てた結果を返す。</summary>
-        public static RecRemapReport Analyze(RecTimeline timeline, FacialProfile profile, RecSourceRemap remap)
+        public static RecRemapReport Analyze(
+            RecFrameRecording recording,
+            FacialCharacterProfileSO profileAsset,
+            FacialProfile profile,
+            RecSourceRemap remap)
         {
-            return Analyze(CollectRecording(timeline), CollectTarget(profile), remap);
+            return Analyze(CollectRecording(recording, profileAsset), CollectTarget(profile), remap);
         }
 
         /// <summary>判定結果を 1 行ずつの文にする（Console・ウィンドウの表示用）。問題も除外も無ければ空。</summary>
@@ -296,59 +250,6 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             return lines;
-        }
-
-        private static SourceBuilder GetBuilder(Dictionary<string, SourceBuilder> builders, string id)
-        {
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                return null;
-            }
-
-            if (!builders.TryGetValue(id, out SourceBuilder builder))
-            {
-                builder = new SourceBuilder();
-                builders.Add(id, builder);
-            }
-
-            return builder;
-        }
-
-        private static void AddUsage(Dictionary<string, SourceBuilder> builders, string id, RecRecordedSourceUsage usage)
-        {
-            SourceBuilder builder = GetBuilder(builders, id);
-            if (builder != null)
-            {
-                builder.Usage |= usage;
-            }
-        }
-
-        private static void AddName(SortedSet<string> names, string name)
-        {
-            if (!string.IsNullOrEmpty(name))
-            {
-                names.Add(name);
-            }
-        }
-
-        private sealed class SourceBuilder
-        {
-            private readonly HashSet<string> _seen = new HashSet<string>(StringComparer.Ordinal);
-
-            public RecRecordedSourceUsage Usage { get; set; }
-
-            public int TriggerCount { get; private set; }
-
-            public List<string> ExpressionIds { get; } = new List<string>();
-
-            public void AddTrigger(string expressionId)
-            {
-                TriggerCount++;
-                if (!string.IsNullOrEmpty(expressionId) && _seen.Add(expressionId))
-                {
-                    ExpressionIds.Add(expressionId);
-                }
-            }
         }
     }
 }

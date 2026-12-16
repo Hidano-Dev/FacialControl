@@ -359,13 +359,16 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         public void Convert_MutedChildLaneTrack_LogsErrorAndAddsNoTrack()
         {
             TimelineE2ECharacter character = Prepare(new RecFixtureWriter.Recording());
-            FacialExpressionTrack parent = null;
-            foreach (TrackAsset track in _fixture.Timeline.GetOutputTracks())
+            // REC v2 の Export は表情トラックを作らないので、Facial Character トラックの下に表情トラックを手で足す（HID-583）。
+            FacialCharacterTrack characterTrack = null;
+            foreach (TrackAsset track in _fixture.Timeline.GetRootTracks())
             {
-                parent ??= track as FacialExpressionTrack;
+                characterTrack ??= track as FacialCharacterTrack;
             }
 
-            Assert.That(parent, Is.Not.Null, "前提: 表情トラックがある");
+            Assert.That(characterTrack, Is.Not.Null, "前提: Facial Character トラックがある");
+            var parent = characterTrack.CreateChildTrack<FacialExpressionTrack>(TimelineE2EFixture.EmotionLayer);
+            parent.Bake = _fixture.Bake;
             var lane = _fixture.Timeline.CreateTrack<FacialExpressionTrack>(parent, parent.name + " Lane 1");
             lane.muted = true;
             int trackCount = CountOutputTracks(_fixture.Timeline);
