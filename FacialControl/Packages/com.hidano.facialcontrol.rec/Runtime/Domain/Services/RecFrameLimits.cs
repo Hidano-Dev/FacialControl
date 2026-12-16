@@ -9,7 +9,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
     /// <remarks>
     /// <para>
     /// 細工したファイルから、宣言された数で大きな配列を確保させたり、終わらない展開をさせたりしないための上限。
-    /// 守り方は次の 4 種類で、各上限の根拠はそれぞれの定数に書く。
+    /// 守り方は次の 5 種類で、各上限の根拠はそれぞれの定数に書く。
     /// </para>
     /// <list type="number">
     /// <item>
@@ -27,6 +27,11 @@ namespace Hidano.FacialControl.Rec.Domain.Services
     /// <item>
     /// Export が実際に確保する量（カーブのキー・付随情報のレコード・和集合のレイアウト）の見積もりが
     /// <see cref="MaxExportEstimatedBytes"/> 以下か（<see cref="RecExportBudget"/>）。Export は変化のあったフレームだけを積む。
+    /// </item>
+    /// <item>
+    /// 読み込みが読み終えた後も持ち続ける量（レコードの一覧・Layout・Session・文字列の表）の見積もりが
+    /// <see cref="MaxReadRetainedBytes"/> 以下か（<see cref="RecReadBudget"/>）。1 の検査はレコードごとなので、
+    /// ファイル 1 byte あたりのメモリが大きいものを読み込み全体で合計して抑える。同じ内容の文字列は 1 つにまとめる。
     /// </item>
     /// </list>
     /// </remarks>
@@ -100,6 +105,19 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         /// 約 1,200 万キー（約 750 MiB の見積もり）で収まる。それを超える Export は Timeline のアセット自体が扱えない大きさになる。
         /// </remarks>
         public const long MaxExportEstimatedBytes = 1L << 30;
+
+        /// <summary>
+        /// 読み込みが読み終えた後も持ち続ける量（レコードの一覧・Layout のレコード・Session の配列・文字列の表）の見積もりの上限（1 GiB）。
+        /// ファイルの写し（ファイルと同じ大きさ）は含めない（<see cref="RecReadBudget"/>）。
+        /// </summary>
+        /// <remarks>
+        /// これらはファイルの大きさに比例するが、1 byte あたりのメモリが大きい（長さ 4 byte の空の文字列 1 つが、文字列の表では数十 byte に、
+        /// 十数 byte の Frame レコード 1 つが、レコードの一覧では 64 byte になる）。1 レコード・1 要素ごとの検査（上の 1 と 2）だけでは、
+        /// 数十 MiB のファイルから数 GiB を持たせられるので、読み込み全体で合計して抑える。
+        /// 実用の最大級（24 時間 × 120 fps の全フレームを書いた録画のレコードの一覧で約 660 MiB、入力源 id は数十種類）でも収まる。
+        /// 1 時間 × 60 fps の録画なら 20 MiB 程度。
+        /// </remarks>
+        public const long MaxReadRetainedBytes = 1L << 30;
 
         /// <summary>
         /// 宣言された数 <paramref name="count"/> × 1 要素の最小のバイト数 <paramref name="minimumBytesEach"/> が、

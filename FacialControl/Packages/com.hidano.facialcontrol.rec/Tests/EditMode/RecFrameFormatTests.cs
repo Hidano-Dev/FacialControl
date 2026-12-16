@@ -393,6 +393,80 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void TryRead_SessionRepeatedStrings_KeepsOneInstancePerContent()
+        {
+            // 同じ内容の文字列（BlendShape 名・レイヤー名）は、ファイル内の位置が違っても 1 つの文字列にまとめる
+            // （細工したファイルで、同じ名前を大量に並べて文字列の表を膨らませない）。
+            var names = new string[1000];
+            for (int i = 0; i < names.Length; i++)
+            {
+                names[i] = new string('b', 5);
+            }
+
+            var snapshot = new DownstreamConfigSnapshot(
+                names, new float[names.Length], Array.Empty<LayerConfigSnapshot>(),
+                Array.Empty<ExpressionConfigSnapshot>(), Array.Empty<GazeChannelConfigSnapshot>());
+            byte[] bytes = FileWithLayout(1, 1, 1, 0, snapshot: snapshot);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.True, error);
+            IReadOnlyList<string> read = recording.Snapshot.BlendShapeNames;
+            Assert.That(read.Count, Is.EqualTo(names.Length));
+            for (int i = 1; i < read.Count; i++)
+            {
+                Assert.That(ReferenceEquals(read[i], read[0]), Is.True, $"name {i}");
+            }
+        }
+
+        [Test]
+        public void TryRead_DistinctSessionStringsBeyondRetainedLimit_ReturnsFalseWithReason()
+        {
+            // 異なる名前 5,000 個（1 つ数十 byte で約 450 KiB）は、持ち続ける量の上限（ここでは 256 KiB）を超える。
+            var names = new string[5000];
+            for (int i = 0; i < names.Length; i++)
+            {
+                names[i] = "n" + i;
+            }
+
+            var snapshot = new DownstreamConfigSnapshot(
+                names, new float[names.Length], Array.Empty<LayerConfigSnapshot>(),
+                Array.Empty<ExpressionConfigSnapshot>(), Array.Empty<GazeChannelConfigSnapshot>());
+            byte[] bytes = FileWithLayout(1, 1, 1, 0, snapshot: snapshot);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out _, out string acceptedError), Is.True, acceptedError);
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error, 256 * 1024), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("keep about"));
+        }
+
+        [Test]
+        public void TryRead_FrameRecordsBeyondRetainedLimit_ReturnsFalseWithReason()
+        {
+            // 毎フレーム内容が変わる 300 フレーム: レコードの一覧（1 レコード 64 byte）と文字列で、上限 16 KiB を超える。
+            byte[] bytes = Record(300, _ => 0.02f, i => 7000 + i, out _);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out _, out string acceptedError), Is.True, acceptedError);
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error, 16 * 1024), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("keep about"));
+        }
+
+        [Test]
+        public void StringTable_PositionBeyondBudget_RejectsBeforeAdding()
+        {
+            // 位置の項目は表に入れる前に数える。上限を超える項目は入れずに拒否する。
+            var budget = new RecReadBudget(RecStringTable.BytesPerOffsetEntry + RecStringTable.BytesPerContentEntry
+                + RecStringTable.BytesPerStringObject + 2);
+            var table = new RecStringTable(budget);
+            byte[] utf8 = { (byte)'a' };
+
+            Assert.That(table.Resolve(0, utf8), Is.EqualTo("a"));
+            Assert.That(table.Resolve(0, utf8), Is.EqualTo("a"), "同じ位置は数え直さない");
+            Assert.Throws<RecFormatException>(() => table.Resolve(10, utf8));
+            Assert.That(table.OffsetCount, Is.EqualTo(1));
+            Assert.That(table.DistinctCount, Is.EqualTo(1));
+        }
+
+        [Test]
         public void TryRead_LargeButRealisticLayout_IsAccepted()
         {
             // 10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情は読める。

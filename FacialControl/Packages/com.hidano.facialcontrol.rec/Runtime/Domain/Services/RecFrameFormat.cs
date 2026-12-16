@@ -254,8 +254,21 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         /// </summary>
         public static bool TryRead(ReadOnlySpan<byte> source, out RecFrameRecording recording, out string error)
         {
+            return TryRead(source, out recording, out error, RecFrameLimits.MaxReadRetainedBytes);
+        }
+
+        /// <summary>
+        /// <see cref="TryRead(ReadOnlySpan{byte}, out RecFrameRecording, out string)"/> と同じ。読み終えた後も持ち続ける量
+        /// （<see cref="RecReadBudget"/>）の上限を <paramref name="maxRetainedBytes"/> にする（テストやメモリの少ない環境向け）。
+        /// </summary>
+        public static bool TryRead(ReadOnlySpan<byte> source, out RecFrameRecording recording, out string error, long maxRetainedBytes)
+        {
             recording = null;
             error = null;
+            if (maxRetainedBytes <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxRetainedBytes));
+            }
 
             if (source.Length < HeaderSize)
             {
@@ -291,7 +304,9 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
             long startedAtUnixMilliseconds = BinaryPrimitives.ReadInt64LittleEndian(source.Slice(8, 8));
             byte[] data = source.ToArray();
-            var strings = new RecStringTable();
+            // 読み終えた後も持ち続けるもの（レコードの一覧・Layout・Session・文字列の表）は、持つ前にこの見積もりで数える。
+            var budget = new RecReadBudget(maxRetainedBytes);
+            var strings = new RecStringTable(budget);
             var records = new List<RecFrameRecording.Record>();
             var state = new RecFrameState();
 
@@ -355,7 +370,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                             }
 
                             snapshot = ReadSession(payload, payloadOffset, strings, out startOffsetSeconds,
-                                out leftEyeBonePath, out rightEyeBonePath);
+                                out leftEyeBonePath, out rightEyeBonePath, out long sessionBytes);
+                            budget.Add(1, sessionBytes, "session");
                             hasSession = true;
                             recordCount++;
                             break;
@@ -372,6 +388,13 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                             {
                                 throw new RecFormatException($"Layout frame index {pendingLayout.FrameIndex} does not advance.");
                             }
+
+                            // Layout はレコードの一覧が持ち続ける（Expression id と目線の配列）。
+                            budget.Add(
+                                1,
+                                BytesPerRetainedLayout
+                                    + ((long)(pendingLayout.ExpressionIds.Count + pendingLayout.GazeChannelIds.Count) * BytesPerRetainedLayoutEntry),
+                                "layout records");
 
                             pendingLayoutOffset = payloadOffset;
                             pendingLayoutLength = payloadLength;
@@ -412,6 +435,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                                         $"Layout for frame {pendingLayout.FrameIndex} is followed by frame {frameIndex}.");
                                 }
 
+                                budget.Add(1, BytesPerRecordEntry, "record index");
                                 state.Reset(
                                     pendingLayout.LayerCount,
                                     pendingLayout.SlotsPerLayer,
@@ -448,6 +472,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                             durationSeconds += deltaTime;
                             lastDeltaTime = deltaTime;
                             lastFrameIndex = frameIndex;
+                            budget.Add(1, BytesPerRecordEntry, "record index");
                             records.Add(new RecFrameRecording.Record(FrameRecordKind, frameIndex, payloadOffset, payloadLength, null));
                             recordCount++;
                             break;
@@ -632,12 +657,13 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             RecStringTable strings,
             out double startOffsetSeconds,
             out string leftEyeBonePath,
-            out string rightEyeBonePath)
+            out string rightEyeBonePath,
+            out long estimatedBytesOut)
         {
             var reader = new RecByteReader(payload, payloadOffset);
             startOffsetSeconds = reader.ReadDouble();
-            leftEyeBonePath = reader.ReadString(strings);
-            rightEyeBonePath = reader.ReadString(strings);
+            leftEyeBonePath = reader.ReadInternedString(strings);
+            rightEyeBonePath = reader.ReadInternedString(strings);
 
             // 配列を確保する前に、宣言された数が残りの本体に収まるか（1 要素の最小のバイト数で）と、確保の総量が上限以下かを確かめる
             // （細工したファイルで、本体の小さい Session から大きな配列を確保させない）。
@@ -653,7 +679,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             var layers = new LayerConfigSnapshot[ReadSessionCount(ref reader, 9, SessionObjectBytes, ref estimatedBytes, "layers")];
             for (int i = 0; i < layers.Length; i++)
             {
-                string name = reader.ReadString(strings);
+                string name = reader.ReadInternedString(strings);
                 int priority = reader.ReadInt32();
                 byte exclusionMode = reader.ReadByte();
                 if (exclusionMode > (byte)ExclusionMode.Blend)
@@ -673,8 +699,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                     continue;
                 }
 
-                string id = reader.ReadString(strings);
-                string layer = reader.ReadString(strings);
+                string id = reader.ReadInternedString(strings);
+                string layer = reader.ReadInternedString(strings);
                 var overrideMask = (LayerOverrideMask)reader.ReadInt32();
                 string[] suppressed = ReadSessionStrings(ref reader, strings, ref estimatedBytes, "suppressed expression ids");
                 expressions[i] = new ExpressionConfigSnapshot(id, layer, overrideMask, suppressed);
@@ -684,7 +710,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             var gazeChannels = new GazeChannelConfigSnapshot[ReadSessionCount(ref reader, 24, SessionObjectBytes, ref estimatedBytes, "gaze channels")];
             for (int i = 0; i < gazeChannels.Length; i++)
             {
-                string channelId = reader.ReadString(strings);
+                string channelId = reader.ReadInternedString(strings);
                 float lookUp = reader.ReadSingle();
                 float lookDown = reader.ReadSingle();
                 float outerYaw = reader.ReadSingle();
@@ -693,7 +719,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 var biases = new GazeBiasConfigSnapshot[ReadSessionCount(ref reader, 8, SessionObjectBytes, ref estimatedBytes, "gaze biases")];
                 for (int b = 0; b < biases.Length; b++)
                 {
-                    string expressionId = reader.ReadString(strings);
+                    string expressionId = reader.ReadInternedString(strings);
                     float amount = reader.ReadSingle();
                     biases[b] = new GazeBiasConfigSnapshot(expressionId, amount);
                 }
@@ -706,6 +732,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 throw new RecFormatException($"The session record has {reader.Remaining} trailing bytes.");
             }
 
+            estimatedBytesOut = estimatedBytes;
             return new DownstreamConfigSnapshot(blendShapeNames, baseValues, layers, expressions, gazeChannels);
         }
 
@@ -732,7 +759,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             var values = new string[ReadSessionCount(ref reader, 4, 8, ref estimatedBytes, what)];
             for (int i = 0; i < values.Length; i++)
             {
-                values[i] = reader.ReadString(strings);
+                values[i] = reader.ReadInternedString(strings);
             }
 
             return values;
@@ -760,7 +787,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             var expressionIds = new string[expressionCount];
             for (int i = 0; i < expressionIds.Length; i++)
             {
-                expressionIds[i] = reader.ReadString(strings);
+                expressionIds[i] = reader.ReadInternedString(strings);
             }
 
             // 目線のエントリは 1 つ最小 5 byte（channel id の長さ 4 + 左目か 1）。確保の前に本体の長さと見積もりの総量で確かめる。
@@ -776,7 +803,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             var gazeIsLeftEye = new bool[gazeCount];
             for (int i = 0; i < gazeCount; i++)
             {
-                gazeChannelIds[i] = reader.ReadString(strings);
+                gazeChannelIds[i] = reader.ReadInternedString(strings);
                 gazeIsLeftEye[i] = reader.ReadBool();
             }
 
@@ -854,6 +881,14 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
         // Layout のレコード自身が持つ配列（Expression id・目線の id と左右。RecFrameLayout が写しを持つので 2 倍）。
         private const long BytesPerLayoutRecordEntry = 2 * 9;
+
+        // 読み終えた後も持ち続ける量（RecReadBudget）の見積もり。
+        // レコードの一覧の項目 1 つ: Record（種別・フレーム番号・位置・長さ・Layout の参照で 32 byte）と、List の伸び代・最終の配列への写し。
+        private const long BytesPerRecordEntry = 64;
+
+        // 持ち続ける Layout 1 つ: オブジェクトと配列のヘッダ（64 byte）+ Expression id・目線のエントリ 1 つ（参照と左右と写しで 18 byte）。
+        private const long BytesPerRetainedLayout = 64;
+        private const long BytesPerRetainedLayoutEntry = BytesPerLayoutRecordEntry;
 
         private static void WriteStrings(RecByteWriter writer, IReadOnlyList<string> values)
         {

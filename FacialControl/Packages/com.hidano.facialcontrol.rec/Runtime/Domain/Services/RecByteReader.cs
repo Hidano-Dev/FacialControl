@@ -94,6 +94,26 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             return strings.Resolve(absoluteOffset, bytes);
         }
 
+        /// <summary>
+        /// 文字列を読み、同じ内容の文字列があればそれを返す（<see cref="RecStringTable.Intern"/>。位置では引けるようにしない）。
+        /// 読み込み時に配列へ入れて持つ Session と Layout の文字列に使う。
+        /// </summary>
+        public string ReadInternedString(RecStringTable strings)
+        {
+            int byteCount = ReadInt32();
+            if (byteCount == -1)
+            {
+                return null;
+            }
+
+            if (byteCount < 0)
+            {
+                throw new RecFormatException($"文字列の長さ {byteCount} は不正です。");
+            }
+
+            return strings.Intern(Take(byteCount));
+        }
+
         /// <summary>ビットに詰めた bool 列を読む。</summary>
         public void ReadBits(Span<bool> destination)
         {
