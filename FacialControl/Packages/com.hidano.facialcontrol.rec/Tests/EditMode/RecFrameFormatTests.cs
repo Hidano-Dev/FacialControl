@@ -183,11 +183,11 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         [Test]
         public void TryRead_FrameCountTimesLayoutAtWorkLimit_IsAcceptedAndOneMoreFrameIsRejected()
         {
-            // 1 レイヤー × 1 入力源 × 8,190 BlendShape: 1 フレームの要素数は 1 + 1 + 8,190 = 8,192（2^13）。
-            // 2^23 フレームで総量がちょうど上限（2^36）。
+            // 1 レイヤー × 1 入力源 × 8,189 BlendShape と Session のレイヤーの参加 1 要素（2 レイヤー）:
+            // 1 フレームの要素数は 1 + 1 + 8,189 + 1 = 8,192（2^13）。2^23 フレームで総量がちょうど上限（2^36）。
             const long framesAtLimit = RecFrameFormat.MaxTotalFrameElements / 8192;
-            byte[] atLimit = FileWithLayoutAndFrames(1, 1, 8190, 0, framesAtLimit);
-            byte[] beyond = FileWithLayoutAndFrames(1, 1, 8190, 0, framesAtLimit + 1);
+            byte[] atLimit = FileWithLayoutAndFrames(1, 1, 8189, 0, framesAtLimit);
+            byte[] beyond = FileWithLayoutAndFrames(1, 1, 8189, 0, framesAtLimit + 1);
 
             Assert.That(RecFrameFormat.TryRead(atLimit, out _, out string error), Is.True, error);
             Assert.That(RecFrameFormat.TryRead(beyond, out _, out string beyondError), Is.False);
@@ -209,10 +209,11 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         [Test]
         public void TryRead_StateSourcesAtWorkLimit_IsAcceptedAndOneMoreFrameIsRejected()
         {
-            // 1 レイヤー × 1 入力源 × 7,190 BlendShape と状態入力源 1,000（Expression 0）: 1 フレーム 1 + 1 + 7,190 + 1,000 = 8,192 要素。
+            // 1 レイヤー × 1 入力源 × 7,189 BlendShape と状態入力源 1,000（Expression 0）と Session のレイヤーの参加 1 要素:
+            // 1 フレーム 1 + 1 + 7,189 + 1,000 + 1 = 8,192 要素。
             const long framesAtLimit = RecFrameFormat.MaxTotalFrameElements / 8192;
-            byte[] atLimit = FileWithLayoutAndFrames(1, 1, 7190, 0, framesAtLimit, stateSourceCount: 1000);
-            byte[] beyond = FileWithLayoutAndFrames(1, 1, 7190, 0, framesAtLimit + 1, stateSourceCount: 1000);
+            byte[] atLimit = FileWithLayoutAndFrames(1, 1, 7189, 0, framesAtLimit, stateSourceCount: 1000);
+            byte[] beyond = FileWithLayoutAndFrames(1, 1, 7189, 0, framesAtLimit + 1, stateSourceCount: 1000);
 
             Assert.That(RecFrameFormat.TryRead(atLimit, out _, out string error), Is.True, error);
             Assert.That(RecFrameFormat.TryRead(beyond, out _, out string beyondError), Is.False);
@@ -276,6 +277,119 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(RecFrameFormat.TryRead(output.ToArray(), out RecFrameRecording recording, out string error), Is.False);
             Assert.That(recording, Is.Null);
             Assert.That(error, Does.Contain("do not fit the session record"));
+        }
+
+        [Test]
+        public void TryRead_LayoutGazeCountBeyondPayload_ReturnsFalseBeforeAllocating()
+        {
+            // 目線のエントリの数（1 エントリは最小 5 byte）を、残りの本体に収まらない数で宣言する。
+            // 宣言された数で目線の配列（id と左右）を確保する前に拒否する。
+            var output = new List<byte>(Header());
+            output.AddRange(Session());
+            var writer = new RecByteWriter();
+            int start = writer.BeginRecord(RecFrameFormat.LayoutRecordKind);
+            writer.WriteInt64(0);
+            writer.WriteInt32(1);
+            writer.WriteInt32(1);
+            writer.WriteInt32(1);
+            writer.WriteInt32(0);
+            writer.WriteInt32(30); // 本体の長さ以下だが、30 × 5 byte は残りの 40 byte に収まらない
+            for (int i = 0; i < 40; i++)
+            {
+                writer.WriteByte(0);
+            }
+
+            writer.EndRecord(start);
+            output.AddRange(writer.WrittenSpan.ToArray());
+
+            Assert.That(RecFrameFormat.TryRead(output.ToArray(), out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("do not fit the layout record"));
+        }
+
+        [Test]
+        public void TryRead_LayoutExpressionIdCountBeyondPayload_ReturnsFalseBeforeAllocating()
+        {
+            // Expression id の数（1 つは最小 4 byte）を、残りの本体に収まらない数で宣言する。
+            var output = new List<byte>(Header());
+            output.AddRange(Session());
+            var writer = new RecByteWriter();
+            int start = writer.BeginRecord(RecFrameFormat.LayoutRecordKind);
+            writer.WriteInt64(0);
+            writer.WriteInt32(1);
+            writer.WriteInt32(1);
+            writer.WriteInt32(1);
+            writer.WriteInt32(60000);
+            for (int i = 0; i < 40; i++)
+            {
+                writer.WriteByte(0);
+            }
+
+            writer.EndRecord(start);
+            output.AddRange(writer.WrittenSpan.ToArray());
+
+            Assert.That(RecFrameFormat.TryRead(output.ToArray(), out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("do not fit the layout record"));
+        }
+
+        [Test]
+        public void TryRead_LayoutGazeEntriesPushEstimateBeyondLimit_ReturnsFalseWithReason()
+        {
+            // 寸法だけの見積もりは上限のわずか下（1 × 1 × 14,900,000 BlendShape で約 255.8 MiB）で、目線のエントリ 3,000 を足すと上限を超える。
+            // 目線の配列も確保の見積もりに含めて拒否する（BlendShape 数は本体の長さ × 8 までなので、本体を 1.9 MB 足す）。
+            byte[] bytes = FileWithLayout(1, 1, 14_900_000, 0, gazeCount: 3000, trailingBytes: 1_900_000);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("layout record would need"));
+        }
+
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(-0.01f)]
+        public void TryRead_FrameDeltaTimeNotFiniteOrNegative_ReturnsFalseWithReason(float deltaTime)
+        {
+            byte[] bytes = Record(3, i => i == 1 ? deltaTime : 0.02f, i => i, out _);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("invalid delta time"));
+        }
+
+        [Test]
+        public void TryRead_DurationBeyondLimit_ReturnsFalseWithReason()
+        {
+            // 3 フレームの dt が 100 万秒ずつ: 録画の長さ（Timeline の Clip の長さ）が 48 時間を超える。
+            byte[] bytes = Record(3, _ => 1_000_000f, i => i, out _);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("invalid length"));
+        }
+
+        [Test]
+        public void TryRead_StartOffsetBeyondLimit_ReturnsFalseWithReason()
+        {
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame();
+            RecFrameTestData.Fill(frame, 0, 0.02f, 3);
+            byte[] bytes = RecFrameTestData.BuildFile(new[] { frame }, startOffsetSeconds: 1e9d);
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("invalid length"));
+        }
+
+        [Test]
+        public void TryRead_SessionLayersMakeExportWorkBeyondLimit_ReturnsFalseWithReason()
+        {
+            // Layout は 1 フレーム 2 要素だが、Session のレイヤーが 220,000（Export はフレームごとに 32 レイヤーで 1 要素の参加を書く）。
+            // 最大のフレーム数で 10,368,000 × 6,877 ≈ 713 億 > 上限。
+            byte[] bytes = FileWithLayoutAndFrames(1, 1, 0, 0, RecFrameFormat.MaxFrameCount, snapshot: SnapshotWithLayers(220_000));
+
+            Assert.That(RecFrameFormat.TryRead(bytes, out RecFrameRecording recording, out string error), Is.False);
+            Assert.That(recording, Is.Null);
+            Assert.That(error, Does.Contain("expand"));
         }
 
         [Test]
@@ -421,10 +535,17 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         /// <summary>Header・Session・Layout だけのファイル（Layout の寸法の検査用。Frame は続けない）。</summary>
-        private static byte[] FileWithLayout(int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount)
+        private static byte[] FileWithLayout(
+            int layerCount,
+            int slotsPerLayer,
+            int blendShapeCount,
+            int expressionCount,
+            int gazeCount = 0,
+            DownstreamConfigSnapshot snapshot = null,
+            int trailingBytes = 0)
         {
             var output = new List<byte>(Header());
-            output.AddRange(Session());
+            output.AddRange(Session(snapshot));
             var writer = new RecByteWriter();
             int start = writer.BeginRecord(RecFrameFormat.LayoutRecordKind);
             writer.WriteInt64(0);
@@ -437,7 +558,18 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
                 writer.WriteString("e" + i);
             }
 
-            writer.WriteInt32(0);
+            writer.WriteInt32(gazeCount);
+            for (int i = 0; i < gazeCount; i++)
+            {
+                writer.WriteString("g");
+                writer.WriteBool(i % 2 == 0);
+            }
+
+            for (int i = 0; i < trailingBytes; i++)
+            {
+                writer.WriteByte(0);
+            }
+
             writer.EndRecord(start);
             output.AddRange(writer.WrittenSpan.ToArray());
             return output.ToArray();
@@ -448,9 +580,15 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         /// 書かれなかったフレームは変化なしとして展開される。
         /// </summary>
         private static byte[] FileWithLayoutAndFrames(
-            int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount, long footerFrameCount, int stateSourceCount = 0)
+            int layerCount,
+            int slotsPerLayer,
+            int blendShapeCount,
+            int expressionCount,
+            long footerFrameCount,
+            int stateSourceCount = 0,
+            DownstreamConfigSnapshot snapshot = null)
         {
-            var output = new List<byte>(FileWithLayout(layerCount, slotsPerLayer, blendShapeCount, expressionCount));
+            var output = new List<byte>(FileWithLayout(layerCount, slotsPerLayer, blendShapeCount, expressionCount, snapshot: snapshot));
             var writer = new RecByteWriter();
             int start = writer.BeginRecord(RecFrameFormat.FrameRecordKind);
             writer.WriteInt64(0);
@@ -486,11 +624,24 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             return header;
         }
 
-        private static byte[] Session()
+        private static byte[] Session(DownstreamConfigSnapshot snapshot = null)
         {
             var writer = new RecByteWriter();
-            RecFrameFormat.WriteSessionRecord(writer, RecFrameTestData.CreateSnapshot(), 0d, "Armature/Head/LeftEye", null);
+            RecFrameFormat.WriteSessionRecord(writer, snapshot ?? RecFrameTestData.CreateSnapshot(), 0d, "Armature/Head/LeftEye", null);
             return writer.WrittenSpan.ToArray();
+        }
+
+        /// <summary>レイヤーを <paramref name="layerCount"/> 個持つスナップショット（それ以外は空）。</summary>
+        private static DownstreamConfigSnapshot SnapshotWithLayers(int layerCount)
+        {
+            var layers = new LayerConfigSnapshot[layerCount];
+            for (int i = 0; i < layerCount; i++)
+            {
+                layers[i] = new LayerConfigSnapshot(null, i, ExclusionMode.LastWins);
+            }
+
+            return new DownstreamConfigSnapshot(
+                Array.Empty<string>(), Array.Empty<float>(), layers, Array.Empty<ExpressionConfigSnapshot>(), Array.Empty<GazeChannelConfigSnapshot>());
         }
     }
 }

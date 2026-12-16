@@ -63,15 +63,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         /// <summary>Footer のレコードの大きさ（枠を含む）。</summary>
         public const int FooterRecordSize = RecordHeaderSize + FooterPayloadSize;
 
-        /// <summary>
-        /// 1 本の録画のフレーム数の上限（24 時間を 120 fps で録った長さ = 10,368,000 フレーム）。
-        /// </summary>
-        /// <remarks>
-        /// 変化の無いフレームは書かないので、Footer のフレーム数やフレーム番号の飛びはファイルの大きさと比例しない。
-        /// 読む側（カーソル・Export・長さの集計）はフレームを 1 つずつ展開するため、上限が無いと数百 byte のファイルで
-        /// 事実上終わらない処理を起こせる。配信や収録の 1 テイクとして十分に長く、展開しても実用の時間で終わる値にする。
-        /// </remarks>
-        public const long MaxFrameCount = 24L * 60 * 60 * 120;
+        /// <summary>1 本の録画のフレーム数の上限（<see cref="RecFrameLimits.MaxFrameCount"/>）。</summary>
+        public const long MaxFrameCount = RecFrameLimits.MaxFrameCount;
 
         private const byte MagicF = (byte)'F';
         private const byte MagicR = (byte)'R';
@@ -389,6 +382,13 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                         {
                             RequireSession(hasSession);
                             RecFrameState.ReadFrameHeader(payload, out long frameIndex, out float deltaTime);
+
+                            // dt は有限の 0 以上（時刻は非減少。NaN や無限大の dt は録画の長さと Timeline の Clip を壊す）。
+                            if (float.IsNaN(deltaTime) || float.IsInfinity(deltaTime) || deltaTime < 0f)
+                            {
+                                throw new RecFormatException($"Frame {frameIndex} has an invalid delta time {deltaTime}.");
+                            }
+
                             if (frameIndex <= lastFrameIndex)
                             {
                                 throw new RecFormatException($"Frame index {frameIndex} does not advance (previous {lastFrameIndex}).");
@@ -432,8 +432,10 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                             state.ApplyFrameRecord(payload, payloadOffset, strings);
 
                             // 前の Frame レコードからこのフレームの直前までは、前の要素数で展開される。
+                            // Export はフレームごとに Session の全レイヤーの合成への参加（32 レイヤーで 1 要素）も書く。
                             totalElements = AddFrameElements(totalElements, frameIndex - elementsFrom, elementsPerFrame);
-                            elementsPerFrame = FrameElementCount(currentLayout, state.StateSourceCount);
+                            elementsPerFrame = FrameElementCount(currentLayout, state.StateSourceCount)
+                                + ParticipationWords(snapshot.Layers.Count);
                             elementsFrom = frameIndex;
                             if (totalElements > MaxTotalFrameElements)
                             {
@@ -538,6 +540,17 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 return false;
             }
 
+            // 長さ（開始オフセット + dt の和、または Footer の長さ）は Timeline の Clip の長さになる。有限で上限以下か確かめる。
+            double resolvedOffset = double.IsNaN(startOffsetSeconds) || double.IsInfinity(startOffsetSeconds) || startOffsetSeconds < 0d
+                ? 0d
+                : startOffsetSeconds;
+            if (!RecFrameLimits.IsValidDuration(durationSeconds) || !RecFrameLimits.IsValidDuration(resolvedOffset + durationSeconds))
+            {
+                error = $"REC data has an invalid length ({durationSeconds} seconds after a start offset of {resolvedOffset} seconds). "
+                    + $"The limit is {RecFrameLimits.MaxDurationSeconds} seconds.";
+                return false;
+            }
+
             recording = new RecFrameRecording(
                 formatVersion,
                 startedAtUnixMilliseconds,
@@ -559,17 +572,13 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         // total + frames × elementsPerFrame（checked。溢れたら long.MaxValue にして上限で弾く）。
         private static long AddFrameElements(long total, long frames, long elementsPerFrame)
         {
-            try
-            {
-                checked
-                {
-                    return total + (frames * elementsPerFrame);
-                }
-            }
-            catch (OverflowException)
-            {
-                return long.MaxValue;
-            }
+            return RecFrameLimits.SaturatingAdd(total, frames, elementsPerFrame);
+        }
+
+        /// <summary>レイヤーの合成への参加を 32 レイヤーごとに 1 要素で書いたときの要素数。</summary>
+        public static int ParticipationWords(int layerCount)
+        {
+            return (int)(((long)layerCount + 31) >> 5);
         }
 
         private static string TotalFrameElementsError(long total, long frameCount)
@@ -703,8 +712,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         // Session の配列 1 要素が確保するメモリの見積もり（参照 + オブジェクト）。
         private const int SessionObjectBytes = 64;
 
-        /// <summary>Session を読むのに確保する配列・オブジェクトの推定バイト数の上限（256 MiB）。</summary>
-        public const long MaxSessionEstimatedBytes = 256L * 1024 * 1024;
+        /// <summary>Session を読むのに確保する推定バイト数の上限（<see cref="RecFrameLimits.MaxSessionEstimatedBytes"/>）。</summary>
+        public const long MaxSessionEstimatedBytes = RecFrameLimits.MaxSessionEstimatedBytes;
 
         // Session の配列の要素数を読み、確保する前に、残りの本体に 1 要素 minimumBytesPerElement byte で収まるかと、
         // 確保の総量（checked）が MaxSessionEstimatedBytes 以下かを確かめる。
@@ -712,32 +721,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             ref RecByteReader reader, int minimumBytesPerElement, int bytesPerElementInMemory, ref long estimatedBytes, string what)
         {
             int count = reader.ReadCount(int.MaxValue);
-            long minimumBytes = (long)count * minimumBytesPerElement;
-            if (minimumBytes > reader.Remaining)
-            {
-                throw new RecFormatException(
-                    $"{count} {what} do not fit the session record ({reader.Remaining} bytes left, at least {minimumBytesPerElement} bytes each).");
-            }
-
-            try
-            {
-                checked
-                {
-                    estimatedBytes += (long)count * bytesPerElementInMemory;
-                }
-            }
-            catch (OverflowException)
-            {
-                estimatedBytes = long.MaxValue;
-            }
-
-            if (estimatedBytes > MaxSessionEstimatedBytes)
-            {
-                throw new RecFormatException(
-                    $"The session record would need about {estimatedBytes / (1024 * 1024)} MiB to read "
-                    + $"(limit {MaxSessionEstimatedBytes / (1024 * 1024)} MiB).");
-            }
-
+            RecFrameLimits.RequireFitsPayload(count, minimumBytesPerElement, reader.Remaining, what, "session");
+            RecFrameLimits.AddEstimatedBytes(ref estimatedBytes, count, bytesPerElementInMemory, MaxSessionEstimatedBytes, "session");
             return count;
         }
 
@@ -759,21 +744,34 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             long frameIndex = reader.ReadInt64();
             int layerCount = reader.ReadCount(ushort.MaxValue);
             int slotsPerLayer = reader.ReadCount(ushort.MaxValue);
-            int blendShapeCount = reader.ReadCount(payload.Length * 8 + ushort.MaxValue);
+            // BlendShape 数は本体の長さ × 8 + 65,535 まで（溢れないよう long で計算し、配列 1 本の上限でも抑える）。
+            int blendShapeCount = reader.ReadCount(
+                (int)Math.Min(RecFrameLimits.MaxLayoutArrayElements, ((long)payload.Length * 8) + ushort.MaxValue));
             if ((long)layerCount * slotsPerLayer > ushort.MaxValue)
             {
                 throw new RecFormatException($"Slot count {layerCount}x{slotsPerLayer} is too large.");
             }
 
             int expressionCount = reader.ReadCount(ushort.MaxValue);
-            ValidateLayoutSize(layerCount, slotsPerLayer, blendShapeCount, expressionCount);
+
+            // Expression id は 1 つ最小 4 byte（文字列の長さ）。宣言された数で配列を確保する前に、残りの本体に収まるか確かめる。
+            RecFrameLimits.RequireFitsPayload(expressionCount, 4, reader.Remaining, "expression ids", "layout");
+            long estimatedBytes = EstimateLayoutBytes(layerCount, slotsPerLayer, blendShapeCount, expressionCount);
             var expressionIds = new string[expressionCount];
             for (int i = 0; i < expressionIds.Length; i++)
             {
                 expressionIds[i] = reader.ReadString(strings);
             }
 
-            int gazeCount = reader.ReadCount(payload.Length);
+            // 目線のエントリは 1 つ最小 5 byte（channel id の長さ 4 + 左目か 1）。確保の前に本体の長さと見積もりの総量で確かめる。
+            int gazeCount = reader.ReadCount(int.MaxValue);
+            RecFrameLimits.RequireFitsPayload(gazeCount, 5, reader.Remaining, "gaze entries", "layout");
+            RecFrameLimits.AddEstimatedBytes(
+                ref estimatedBytes,
+                gazeCount,
+                (LayoutAllocationCopies * BytesPerGazeEntry) + BytesPerLayoutRecordEntry,
+                RecFrameLimits.MaxLayoutEstimatedBytes,
+                "layout");
             var gazeChannelIds = new string[gazeCount];
             var gazeIsLeftEye = new bool[gazeCount];
             for (int i = 0; i < gazeCount; i++)
@@ -794,7 +792,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         /// Layout の寸法から、読み込み側が確保する配列の大きさを確保の前に見積もり、上限を超えれば拒否する（細工したファイルで
         /// 数 GB を確保させない）。各寸法の上限だけでは、掛け合わせた大きさ（例: 32768 スロット × 65535 BlendShape）を防げない。
         /// </summary>
-        internal static void ValidateLayoutSize(int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount)
+        /// <returns>寸法（目線を除く）から見積もった確保のバイト数。</returns>
+        internal static long EstimateLayoutBytes(int layerCount, int slotsPerLayer, int blendShapeCount, int expressionCount)
         {
             long slotValueElements;
             long slotExpressionElements;
@@ -807,7 +806,9 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                     slotValueElements = slots * blendShapeCount;
                     slotExpressionElements = slots * expressionCount;
                     estimatedBytes = LayoutAllocationCopies
-                        * ((slotValueElements * BytesPerSlotValueElement) + (slotExpressionElements * BytesPerSlotExpressionElement));
+                        * ((slotValueElements * BytesPerSlotValueElement) + (slotExpressionElements * BytesPerSlotExpressionElement)
+                            + (slots * BytesPerSlot) + (layerCount * BytesPerLayer) + (expressionCount * BytesPerExpression))
+                        + (expressionCount * BytesPerLayoutRecordEntry);
                 }
             }
             catch (OverflowException)
@@ -825,37 +826,34 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                     + $"would need about {estimatedBytes / (1024 * 1024)} MiB to read (limit {MaxLayoutEstimatedBytes / (1024 * 1024)} MiB, "
                     + $"{MaxLayoutArrayElements} elements per array).");
             }
+
+            return estimatedBytes;
         }
 
-        // Layout の大きさの上限。実用の構成（10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情）は
-        // 配列 1 本あたり 16 万要素・見積もり 4 MiB 程度なので、桁違いの余裕を持たせつつ、細工したファイルで
-        // Editor / 実行プロセスを OOM にさせない値にする。
-        /// <summary>スロット × BlendShape、スロット × Expression の配列 1 本の要素数の上限。</summary>
-        public const long MaxLayoutArrayElements = 1L << 24;
+        /// <summary>配列 1 本の要素数の上限（<see cref="RecFrameLimits.MaxLayoutArrayElements"/>）。</summary>
+        public const long MaxLayoutArrayElements = RecFrameLimits.MaxLayoutArrayElements;
 
-        /// <summary>1 つの Layout を読むのに確保する配列の推定バイト数の上限（256 MiB）。</summary>
-        public const long MaxLayoutEstimatedBytes = 256L * 1024 * 1024;
+        /// <summary>1 つの Layout を読むのに確保する推定バイト数の上限（<see cref="RecFrameLimits.MaxLayoutEstimatedBytes"/>）。</summary>
+        public const long MaxLayoutEstimatedBytes = RecFrameLimits.MaxLayoutEstimatedBytes;
 
-        /// <summary>
-        /// 読み込んだ録画を先頭から展開するときの総量（各フレームの 1 フレームあたりの要素数の合計。<see cref="FrameElementCount"/>）の上限（2^36）。
-        /// </summary>
-        /// <remarks>
-        /// 再生・書き出しは、書かれなかったフレームも 1 つずつ展開し、そのたびに Layout の配列をすべて書く（<c>RecFrameCursor.MoveNext</c>）。
-        /// 寸法とフレーム数をそれぞれ制限しても、掛け合わせると約 1.36 兆回（65,535 レイヤー × 最大フレーム数）になるので、積も制限する。
-        /// 1 フレームの要素数は Layout の寸法に加え、そのフレームの状態入力源 × (Expression + 1) を含む（状態入力源の数は Frame レコードで変わるので、
-        /// Frame レコードごとに数え直し、書かれなかったフレームは直前の数で数える）。
-        /// 2^36（約 687 億）は、最大の長さ（24 時間 × 120 fps）で 1 フレーム約 6,600 要素（例: 3 レイヤー × 4 入力源 × 500 BlendShape と
-        /// 40 表情で 6,535 要素。状態入力源 1 つにつき 41 要素増える）、1 時間 × 60 fps なら約 31 万要素まで読める。
-        /// 上限ちょうどの展開でも単純な書き込みの繰り返しで、デスクトップで数分程度に収まる。
-        /// </remarks>
-        public const long MaxTotalFrameElements = 1L << 36;
+        /// <summary>展開の総量の上限（<see cref="RecFrameLimits.MaxTotalFrameElements"/>）。</summary>
+        public const long MaxTotalFrameElements = RecFrameLimits.MaxTotalFrameElements;
 
         // 推定に使う、要素 1 つあたりのバイト数と、同じ大きさの配列を持つ箇所の数。
         // スロット × BlendShape: 値 float・mask bool・coverage float。スロット × Expression: handled bool・適用度 float × 2・active int。
+        // スロット: 記録・id・種別・有効・補間率の有無・適用度の有無・active の数（参照と値で 32 byte）。
+        // 目線のエントリ: 記録・有効・x・y と channel id・左目か（32 byte）。Expression: id の参照・系1 のハンドル（16 byte）。
         // 復元の状態（RecFrameState）と再生のフレーム（SourceOutputFrame）が同じ大きさを持つので 2 倍。
         private const long BytesPerSlotValueElement = 4 + 1 + 4;
         private const long BytesPerSlotExpressionElement = 1 + 4 + 4 + 4;
+        private const long BytesPerSlot = 32;
+        private const long BytesPerGazeEntry = 32;
+        private const long BytesPerExpression = 16;
+        private const long BytesPerLayer = 8;
         private const long LayoutAllocationCopies = 2;
+
+        // Layout のレコード自身が持つ配列（Expression id・目線の id と左右。RecFrameLayout が写しを持つので 2 倍）。
+        private const long BytesPerLayoutRecordEntry = 2 * 9;
 
         private static void WriteStrings(RecByteWriter writer, IReadOnlyList<string> values)
         {
@@ -865,17 +863,6 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             {
                 writer.WriteString(values[i]);
             }
-        }
-
-        private static string[] ReadStrings(ref RecByteReader reader, RecStringTable strings, int maxCount)
-        {
-            var values = new string[reader.ReadCount(maxCount)];
-            for (int i = 0; i < values.Length; i++)
-            {
-                values[i] = reader.ReadString(strings);
-            }
-
-            return values;
         }
     }
 }

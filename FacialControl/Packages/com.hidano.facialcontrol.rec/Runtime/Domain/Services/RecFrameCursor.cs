@@ -47,6 +47,24 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         /// <summary>直前の <see cref="MoveNext"/> でレイアウトが変わったか（<see cref="Frame"/> を作り直したか）。</summary>
         public bool FrameLayoutChanged { get; private set; }
 
+        /// <summary>
+        /// 直前の <see cref="MoveNext"/> でレコード（Layout・Frame）を 1 つ以上適用したか。false なら <see cref="Frame"/> の中身は
+        /// 前のフレームと同じで、<see cref="SourceOutputFrame.FrameIndex"/> だけが進んでいる（変化の無いフレームは書かれない）。
+        /// Export はこれで変化の無いフレームの処理を飛ばす。
+        /// </summary>
+        public bool FrameChanged { get; private set; }
+
+        /// <summary>
+        /// 変化の無いフレーム（<see cref="FrameChanged"/> が false）でも <see cref="Frame"/> を書き直すか（既定 true）。
+        /// </summary>
+        /// <remarks>
+        /// false にすると、変化の無いフレームでは <see cref="Frame"/> に触れない（中身と <see cref="SourceOutputFrame.DeltaTime"/> は
+        /// 前のフレームと同じで、<see cref="SourceOutputFrame.FrameIndex"/> だけが古いまま。番号は <see cref="FrameIndex"/> で読む）。
+        /// Export は変化の無いフレームを読まないので false にし、フレームごとの書き直し（Layout の全要素）を省く。
+        /// 再生は <see cref="Frame"/> を下流へ渡すので既定のままにする。
+        /// </remarks>
+        public bool WriteUnchangedFrames { get; set; } = true;
+
         /// <summary>今のフレームに効いているレイアウト。</summary>
         public RecFrameLayout Layout => _appliedLayout;
 
@@ -55,6 +73,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         {
             long next = FrameIndex + 1;
             FrameLayoutChanged = false;
+            FrameChanged = false;
             if (next >= _recording.FrameCount)
             {
                 return false;
@@ -75,10 +94,15 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 }
 
                 _recordPosition++;
+                FrameChanged = true;
             }
 
             FrameIndex = next;
-            _state.WriteTo(Frame, next);
+            if (FrameChanged || WriteUnchangedFrames)
+            {
+                _state.WriteTo(Frame, next);
+            }
+
             return true;
         }
 
@@ -116,6 +140,7 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             _recordPosition = 0;
             FrameIndex = -1;
             FrameLayoutChanged = false;
+            FrameChanged = false;
         }
 
         /// <summary>
@@ -134,13 +159,16 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             }
 
             bool layoutChanged = false;
+            bool changed = false;
             while (FrameIndex < frameIndex)
             {
                 MoveNext();
                 layoutChanged |= FrameLayoutChanged;
+                changed |= FrameChanged;
             }
 
             FrameLayoutChanged = layoutChanged;
+            FrameChanged = changed;
             return true;
         }
 

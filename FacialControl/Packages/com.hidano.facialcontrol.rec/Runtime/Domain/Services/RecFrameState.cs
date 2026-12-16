@@ -719,11 +719,11 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             // （細工したファイルで数 GB を確保させない）。1 入力源の本体は最小でも handled の bit 列 + active の数（2 byte）。
             long minimumBytes = (long)count * (((e + 7) >> 3) + 2);
             long elements = (long)count * e;
-            if (minimumBytes > reader.Remaining || elements > RecFrameFormat.MaxLayoutArrayElements)
+            if (minimumBytes > reader.Remaining || elements > RecFrameLimits.MaxLayoutArrayElements)
             {
                 throw new RecFormatException(
                     $"{count} state sources x {e} expressions do not fit the frame record ({reader.Remaining} bytes left, "
-                    + $"limit {RecFrameFormat.MaxLayoutArrayElements} elements).");
+                    + $"limit {RecFrameLimits.MaxLayoutArrayElements} elements).");
             }
 
             EnsureStateCapacity(count);
