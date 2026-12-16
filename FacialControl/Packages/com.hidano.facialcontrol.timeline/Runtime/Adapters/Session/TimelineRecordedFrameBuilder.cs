@@ -28,6 +28,9 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
         private readonly SourceOutputFrame _frame;
         private readonly FacialRecordedDownstream.Scratch _scratch;
         private readonly TimelineClip[][] _slotClips;
+        // 値トラックを書き出した入力源か（構築時に決まる）。
+        private readonly bool[] _slotHasValueTrack;
+        // その時刻に付随情報を当てるか（Build ごとに、値クリップを解決できたかで決める）。
         private readonly bool[] _slotSideInfoEnabled;
         private readonly TimelineClip[][] _gazeClips;
         private readonly TimelineClip[][] _layerWeightClips;
@@ -95,18 +98,15 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
             }
 
             _slotClips = new TimelineClip[_data.Slots.Count][];
+            _slotHasValueTrack = new bool[_data.Slots.Count];
             _slotSideInfoEnabled = new bool[_data.Slots.Count];
             for (int i = 0; i < _slotClips.Length; i++)
             {
                 FacialRecordedDownstream.SlotEntry slot = _data.Slots[i];
-                _slotClips[i] = string.IsNullOrEmpty(slot.recordedId) || string.IsNullOrEmpty(slot.trackChannelSubId)
+                _slotHasValueTrack[i] = !string.IsNullOrEmpty(slot.trackChannelSubId);
+                _slotClips[i] = string.IsNullOrEmpty(slot.recordedId) || !_slotHasValueTrack[i]
                     ? null
                     : ClipsOf(FindValueTrack(valueTracks, slot.trackChannelSubId, slot.trackLayerName ?? string.Empty, gaze: false));
-
-                // 値トラックを書き出した入力源は、そのトラックがミュート・削除されていれば付随情報（適用度・active 集合）も再生しない
-                // （残すと OverrideMask の抑止や目線バイアスに効き続ける。Export の対応表で除外した入力源と同じ扱い）。
-                // 値トラックを書き出さなかった入力源（値を出さない入力源）は、付随情報だけを録画のまま使う。
-                _slotSideInfoEnabled[i] = string.IsNullOrEmpty(slot.trackChannelSubId) || _slotClips[i] != null;
             }
 
             _gazeClips = new TimelineClip[gazeIds.Length][];
@@ -164,10 +164,17 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
                 FacialRecordedDownstream.SlotEntry slot = _data.Slots[i];
                 if (string.IsNullOrEmpty(slot.recordedId))
                 {
+                    _slotSideInfoEnabled[i] = false;
                     continue;
                 }
 
-                bool valid = EvaluateSlot(_slotClips[i], timeSeconds);
+                bool valid = EvaluateSlot(_slotClips[i], timeSeconds, out bool clipFound);
+
+                // 値トラックを書き出した入力源は、その時刻に値クリップを解決できたときだけ付随情報（適用度・active 集合）を当てる
+                // （トラックのミュート・削除、クリップの削除・短縮で値の無い区間に、OverrideMask の抑止や目線バイアスを残さない。
+                // Export の対応表で除外した入力源と同じ扱い）。値トラックを書き出さなかった入力源（値を出さない入力源）は、
+                // 付随情報だけを録画のまま使う。
+                _slotSideInfoEnabled[i] = !_slotHasValueTrack[i] || clipFound;
                 _frame.RestoreSlot(
                     i / slotsPerLayer,
                     i % slotsPerLayer,
@@ -196,15 +203,19 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
             return _frame;
         }
 
-        private bool EvaluateSlot(TimelineClip[] clips, double timeSeconds)
+        /// <param name="clipFound">時刻 <paramref name="timeSeconds"/> に値クリップを解決できたか。</param>
+        private bool EvaluateSlot(TimelineClip[] clips, double timeSeconds, out bool clipFound)
         {
             Array.Clear(_values, 0, _values.Length);
             Array.Clear(_mask, 0, _mask.Length);
             Array.Clear(_coverage, 0, _coverage.Length);
             if (!TryFindClip(clips, timeSeconds, out TimelineClip clip, out float local) || !(clip.asset is FacialValueClip valueClip))
             {
+                clipFound = false;
                 return false;
             }
+
+            clipFound = true;
 
             bool valid = valueClip.Validity == null || valueClip.Validity.length == 0 || valueClip.Validity.Evaluate(local) >= 0.5f;
             AnimationCurve[] axes = valueClip.Axes;

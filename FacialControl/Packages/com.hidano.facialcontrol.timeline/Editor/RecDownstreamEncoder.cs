@@ -36,32 +36,59 @@ namespace Hidano.FacialControl.Timeline.Editor
             if (built == null) throw new ArgumentNullException(nameof(built));
 
             remap ??= RecSourceRemap.Identity;
+            RecExportBudget budget = built.Budget ?? new RecExportBudget();
             DownstreamConfigSnapshot snapshot = recording.Snapshot;
             int layerCount = snapshot.Layers.Count;
 
             // ---- 1 周目: 和集合のレイアウト ----
-            var layerSlots = new List<SlotInfo>[layerCount];
+            // レイヤーごとに、スロット 0 は録画のスロット 0（系1。REC 再生はスロット 0 の OverrideMask を使わない）の入力源に予約する。
+            // 系1 を対応表で除外したり、系1 が記録されていなかったりしても空けておく（他の入力源がスロット 0 に詰まると、
+            // そのトリガーの OverrideMask が系1 として飛ばされるため）。
+            var layerUnions = new LayerUnion[layerCount];
             for (int l = 0; l < layerCount; l++)
             {
-                layerSlots[l] = new List<SlotInfo>();
+                layerUnions[l] = new LayerUnion();
             }
 
             var expressionIds = new List<string>();
             var expressionIndex = new Dictionary<string, int>(StringComparer.Ordinal);
             var gazeKeys = new List<(string Channel, bool Left)>();
+            var gazeKeySet = new HashSet<(string Channel, bool Left)>();
             int stateCapacity = 0;
 
             RecFrameCursor cursor = recording.CreateCursor();
+            cursor.WriteUnchangedFrames = false;
             while (cursor.MoveNext())
             {
-                SourceOutputFrame frame = cursor.Frame;
-                for (int h = 0; h < frame.ExpressionCount; h++)
+                // 変化の無いフレームは前のフレームと同じ入力源・Expression・目線しか持たない。
+                if (!cursor.FrameChanged && cursor.FrameIndex > 0)
                 {
-                    string id = frame.GetExpressionId(h) ?? string.Empty;
-                    if (!expressionIndex.ContainsKey(id))
+                    continue;
+                }
+
+                SourceOutputFrame frame = cursor.Frame;
+                if (cursor.FrameLayoutChanged || cursor.FrameIndex == 0)
+                {
+                    // Expression と目線のエントリはレイアウトにだけある。
+                    for (int h = 0; h < frame.ExpressionCount; h++)
                     {
-                        expressionIndex.Add(id, expressionIds.Count);
-                        expressionIds.Add(id);
+                        string id = frame.GetExpressionId(h) ?? string.Empty;
+                        if (!expressionIndex.ContainsKey(id))
+                        {
+                            budget.Add(1, RecExportBudget.BytesPerEntry, "expression ids");
+                            expressionIndex.Add(id, expressionIds.Count);
+                            expressionIds.Add(id);
+                        }
+                    }
+
+                    for (int g = 0; g < frame.GazeCount; g++)
+                    {
+                        var key = (frame.GetGazeChannelId(g) ?? string.Empty, frame.IsGazeLeftEye(g));
+                        if (gazeKeySet.Add(key))
+                        {
+                            budget.Add(1, RecExportBudget.BytesPerEntry, "gaze entries");
+                            gazeKeys.Add(key);
+                        }
                     }
                 }
 
@@ -75,24 +102,13 @@ namespace Hidano.FacialControl.Timeline.Editor
                             continue;
                         }
 
-                        // 対応表で除外した入力源は、値トラックと同じく付随情報（適用度・active 集合）も残さない。
-                        // 残すと、除外した入力源の active 表情の OverrideMask が Timeline の再生で効き続ける。
                         string id = frame.GetSlotId(l, s);
-                        if (string.IsNullOrEmpty(id) || FindSlot(layerSlots[l], id) >= 0 || !remap.TryMapSource(id, out _))
+                        if (string.IsNullOrEmpty(id))
                         {
                             continue;
                         }
 
-                        layerSlots[l].Add(new SlotInfo(id, frame.GetSlotType(l, s), frame.SlotProvidesCoverage(l, s)));
-                    }
-                }
-
-                for (int g = 0; g < frame.GazeCount; g++)
-                {
-                    var key = (frame.GetGazeChannelId(g) ?? string.Empty, frame.IsGazeLeftEye(g));
-                    if (!gazeKeys.Contains(key))
-                    {
-                        gazeKeys.Add(key);
+                        layerUnions[l].Observe(s, id, frame, l, remap, budget);
                     }
                 }
 
@@ -102,17 +118,38 @@ namespace Hidano.FacialControl.Timeline.Editor
             int slotsPerLayer = 1;
             for (int l = 0; l < layerCount; l++)
             {
-                slotsPerLayer = Math.Max(slotsPerLayer, layerSlots[l].Count);
+                slotsPerLayer = Math.Max(slotsPerLayer, layerUnions[l].Slots.Count);
             }
 
+            budget.Add((long)layerCount * slotsPerLayer, RecExportBudget.BytesPerEntry, "union slots");
             var slots = new FacialRecordedDownstream.SlotEntry[layerCount * slotsPerLayer];
+            for (int i = 0; i < slots.Length; i++)
+            {
+                slots[i] = new FacialRecordedDownstream.SlotEntry
+                {
+                    recordedId = string.Empty,
+                    trackChannelSubId = string.Empty,
+                    trackLayerName = string.Empty,
+                };
+            }
+
+            // トラックの検索は id で引く（入力源・目線のエントリの数の 2 乗にしない）。
+            var valueTracksById = GroupBy(built.ValueTracks, track => track.RecordedSourceId);
+            var gazeTracksByChannel = GroupBy(built.GazeTracks, track => track.ChannelId);
             for (int l = 0; l < layerCount; l++)
             {
                 string layerName = RecFrameTrackBuilder.LayerName(snapshot, l);
-                for (int s = 0; s < layerSlots[l].Count; s++)
+                List<SlotInfo> layerSlots = layerUnions[l].Slots;
+                for (int s = 0; s < layerSlots.Count; s++)
                 {
-                    SlotInfo info = layerSlots[l][s];
-                    RecFrameTrackBuilder.ValueTrack track = FindValueTrack(built, info.Id, layerName, remap);
+                    SlotInfo info = layerSlots[s];
+                    if (string.IsNullOrEmpty(info.Id))
+                    {
+                        // 系1 の予約（記録が無い、または対応表で除外した）。付随情報は書かない。
+                        continue;
+                    }
+
+                    RecFrameTrackBuilder.ValueTrack track = FindValueTrack(valueTracksById, info.Id, layerName, remap);
                     slots[(l * slotsPerLayer) + s] = new FacialRecordedDownstream.SlotEntry
                     {
                         recordedId = info.Id,
@@ -131,7 +168,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 {
                     channelId = gazeKeys[i].Channel,
                     isLeftEye = gazeKeys[i].Left,
-                    trackChannelSubId = FindGazeTrack(built, gazeKeys[i].Channel, gazeKeys[i].Left)?.SourceId ?? string.Empty,
+                    trackChannelSubId = FindGazeTrack(gazeTracksByChannel, gazeKeys[i].Channel, gazeKeys[i].Left)?.SourceId ?? string.Empty,
                 };
             }
 
@@ -150,6 +187,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             int participationWords = (layerCount + 31) >> 5;
 
             cursor = recording.CreateCursor();
+            cursor.WriteUnchangedFrames = false;
             // フレーム n の始まりの時刻は、値トラック・REC 再生と同じ規則（RecFrameTiming: 開始オフセット + フレーム 1..n の dt の和）。
             var timing = new RecFrameTiming(RecFrameTiming.ResolveStartOffset(recording));
             // 各レコードの 1 つ前のフレームの始まり（補間で、その時刻から レコードの時刻までを前のレコードから補間する）。
@@ -169,6 +207,12 @@ namespace Hidano.FacialControl.Timeline.Editor
                 }
                 bool isFirstFrame = firstFrame;
                 firstFrame = false;
+
+                // 変化の無いフレームは前のフレームと同じ付随情報なので、レコードにならない。
+                if (!isFirstFrame && !cursor.FrameChanged)
+                {
+                    continue;
+                }
                 if (handleMap.Length != frame.ExpressionCount || cursor.FrameLayoutChanged)
                 {
                     handleMap = new int[frame.ExpressionCount];
@@ -208,7 +252,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                             continue;
                         }
 
-                        int unionSlot = FindSlot(layerSlots[l], frame.GetSlotId(l, s));
+                        int unionSlot = layerUnions[l].Find(s, frame.GetSlotId(l, s));
                         if (unionSlot < 0)
                         {
                             continue;
@@ -280,6 +324,10 @@ namespace Hidano.FacialControl.Timeline.Editor
 
                 if (!hasPrevious || !SequenceEqual(currentInts, previousInts) || !SequenceEqual(currentFloats, previousFloats))
                 {
+                    budget.Add(
+                        (long)currentInts.Count + currentFloats.Count + 4,
+                        RecExportBudget.BytesPerSideInfoElement,
+                        "side information records");
                     times.Add(isFirstFrame ? 0d : time);
                     previousFrameTimes.Add(isFirstFrame ? 0d : previousFrameTime);
                     intOffsets.Add(ints.Count);
@@ -309,56 +357,40 @@ namespace Hidano.FacialControl.Timeline.Editor
                 built.Interpolate,
                 previousFrameTimes);
 
+            var weightTrackLayers = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < built.LayerWeightTracks.Count; i++)
+            {
+                weightTrackLayers.Add(built.LayerWeightTracks[i].LayerName ?? string.Empty);
+            }
+
             for (int l = 0; l < layerCount; l++)
             {
                 string layerName = RecFrameTrackBuilder.LayerName(snapshot, l);
-                if (!remap.TryMapLayer(layerName, out string mappedLayer))
+                if (remap.TryMapLayer(layerName, out string mappedLayer) && mappedLayer != null && weightTrackLayers.Contains(mappedLayer))
                 {
-                    continue;
-                }
-
-                for (int i = 0; i < built.LayerWeightTracks.Count; i++)
-                {
-                    if (string.Equals(built.LayerWeightTracks[i].LayerName, mappedLayer, StringComparison.Ordinal))
-                    {
-                        result.SetLayerWeightTrack(l, mappedLayer);
-                        break;
-                    }
+                    result.SetLayerWeightTrack(l, mappedLayer);
                 }
             }
 
             return result;
         }
 
-        private static int FindSlot(List<SlotInfo> slots, string id)
-        {
-            for (int i = 0; i < slots.Count; i++)
-            {
-                if (string.Equals(slots[i].Id, id, StringComparison.Ordinal))
-                {
-                    return i;
-                }
-            }
-
-            return -1;
-        }
-
         private static RecFrameTrackBuilder.ValueTrack FindValueTrack(
-            RecFrameTrackBuilder.Result built,
+            Dictionary<string, List<RecFrameTrackBuilder.ValueTrack>> valueTracksById,
             string recordedId,
             string layerName,
             RecSourceRemap remap)
         {
+            if (!valueTracksById.TryGetValue(recordedId, out List<RecFrameTrackBuilder.ValueTrack> candidates))
+            {
+                return null;
+            }
+
             string mappedLayer = remap.TryMapLayer(layerName, out string mapped) ? mapped : layerName;
             RecFrameTrackBuilder.ValueTrack shared = null;
-            for (int i = 0; i < built.ValueTracks.Count; i++)
+            for (int i = 0; i < candidates.Count; i++)
             {
-                RecFrameTrackBuilder.ValueTrack track = built.ValueTracks[i];
-                if (!string.Equals(track.RecordedSourceId, recordedId, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
+                RecFrameTrackBuilder.ValueTrack track = candidates[i];
                 if (string.IsNullOrEmpty(track.LayerName))
                 {
                     shared ??= track;
@@ -372,16 +404,36 @@ namespace Hidano.FacialControl.Timeline.Editor
             return shared;
         }
 
-        private static RecFrameTrackBuilder.GazeTrack FindGazeTrack(RecFrameTrackBuilder.Result built, string channelId, bool isLeftEye)
+        private static Dictionary<string, List<T>> GroupBy<T>(List<T> items, Func<T, string> key)
         {
-            RecFrameTrackBuilder.GazeTrack shared = null;
-            for (int i = 0; i < built.GazeTracks.Count; i++)
+            var groups = new Dictionary<string, List<T>>(StringComparer.Ordinal);
+            for (int i = 0; i < items.Count; i++)
             {
-                RecFrameTrackBuilder.GazeTrack track = built.GazeTracks[i];
-                if (!string.Equals(track.ChannelId, channelId, StringComparison.Ordinal))
+                string k = key(items[i]) ?? string.Empty;
+                if (!groups.TryGetValue(k, out List<T> group))
                 {
-                    continue;
+                    group = new List<T>();
+                    groups.Add(k, group);
                 }
+
+                group.Add(items[i]);
+            }
+
+            return groups;
+        }
+
+        private static RecFrameTrackBuilder.GazeTrack FindGazeTrack(
+            Dictionary<string, List<RecFrameTrackBuilder.GazeTrack>> gazeTracksByChannel, string channelId, bool isLeftEye)
+        {
+            if (!gazeTracksByChannel.TryGetValue(channelId ?? string.Empty, out List<RecFrameTrackBuilder.GazeTrack> candidates))
+            {
+                return null;
+            }
+
+            RecFrameTrackBuilder.GazeTrack shared = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                RecFrameTrackBuilder.GazeTrack track = candidates[i];
 
                 if (track.Side == GazeSide.Shared)
                 {
@@ -413,6 +465,84 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 1 レイヤーの和集合のスロット。スロット 0 は録画のスロット 0（系1）の入力源に予約し、それ以外の入力源は 1 から、
+        /// 初めて現れた順に割り当てる。
+        /// </summary>
+        /// <remarks>
+        /// 録画のスロット 0 に最初に現れた id を系1 とみなす。その後スロット 0 に別の id が現れたら（ライブでは起きない）、
+        /// 通常の入力源と同じく 1 以降に割り当てる。
+        /// </remarks>
+        private sealed class LayerUnion
+        {
+            private readonly Dictionary<string, int> _regular = new Dictionary<string, int>(StringComparer.Ordinal);
+            private readonly HashSet<string> _excluded = new HashSet<string>(StringComparer.Ordinal);
+            private string _system1Id;
+            private bool _system1Excluded;
+
+            public LayerUnion()
+            {
+                // スロット 0 の予約（系1 が記録されていない・除外したときは id が空のまま）。
+                Slots.Add(default);
+            }
+
+            /// <summary>和集合のスロット（index 0 は系1 の予約）。</summary>
+            public List<SlotInfo> Slots { get; } = new List<SlotInfo>();
+
+            public void Observe(int frameSlot, string id, SourceOutputFrame frame, int layerIdx, RecSourceRemap remap, RecExportBudget budget)
+            {
+                if (frameSlot == 0 && (_system1Id == null || string.Equals(_system1Id, id, StringComparison.Ordinal)))
+                {
+                    if (_system1Id == null)
+                    {
+                        _system1Id = id;
+
+                        // 対応表で除外した系1 は、スロット 0 を空けたまま付随情報を残さない。
+                        _system1Excluded = !remap.TryMapSource(id, out _);
+                        if (!_system1Excluded)
+                        {
+                            Slots[0] = new SlotInfo(id, frame.GetSlotType(layerIdx, 0), frame.SlotProvidesCoverage(layerIdx, 0));
+                        }
+                    }
+
+                    return;
+                }
+
+                if (_regular.ContainsKey(id) || _excluded.Contains(id))
+                {
+                    return;
+                }
+
+                // 対応表で除外した入力源は、値トラックと同じく付随情報（適用度・active 集合）も残さない。
+                // 残すと、除外した入力源の active 表情の OverrideMask が Timeline の再生で効き続ける。
+                budget.Add(1, RecExportBudget.BytesPerEntry, "union slots");
+                if (!remap.TryMapSource(id, out _))
+                {
+                    _excluded.Add(id);
+                    return;
+                }
+
+                _regular.Add(id, Slots.Count);
+                Slots.Add(new SlotInfo(id, frame.GetSlotType(layerIdx, frameSlot), frame.SlotProvidesCoverage(layerIdx, frameSlot)));
+            }
+
+            /// <summary>録画のスロット <paramref name="frameSlot"/> の入力源 <paramref name="id"/> の和集合のスロット（付随情報を書かないなら -1）。</summary>
+            public int Find(int frameSlot, string id)
+            {
+                if (string.IsNullOrEmpty(id))
+                {
+                    return -1;
+                }
+
+                if (frameSlot == 0 && string.Equals(_system1Id, id, StringComparison.Ordinal))
+                {
+                    return _system1Excluded ? -1 : 0;
+                }
+
+                return _regular.TryGetValue(id, out int slot) ? slot : -1;
+            }
         }
 
         private readonly struct SlotInfo

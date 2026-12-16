@@ -370,6 +370,12 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                         options);
                 }
             }
+            catch (Hidano.FacialControl.Rec.Domain.Services.RecExportLimitException exception)
+            {
+                // 確保量の上限を超える REC は、例外ではなく書き出さない理由として返す（HID-583）。
+                error = exception.Message;
+                return null;
+            }
             finally
             {
                 DestroyScratch(scratchTimeline, scratchBake);

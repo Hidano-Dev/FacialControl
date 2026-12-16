@@ -8,6 +8,7 @@ using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
 using Hidano.FacialControl.Rec.Domain.Models;
+using Hidano.FacialControl.Rec.Domain.Services;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Clips;
 using Hidano.FacialControl.Timeline.Domain.Models;
@@ -97,12 +98,34 @@ namespace Hidano.FacialControl.Timeline.Editor
                 throw new ArgumentNullException(nameof(recording));
             }
 
+            return ApplyPrepared(timeline, recording, Prepare(recording, profileAsset, sourceRemap, options));
+        }
+
+        /// <summary>
+        /// トラックのデータと下流の情報を組み立てる（Timeline には触れない）。確保量の上限を超えれば <see cref="RecExportLimitException"/>。
+        /// </summary>
+        private static PreparedExport Prepare(
+            RecFrameRecording recording,
+            FacialCharacterProfileSO profileAsset,
+            RecSourceRemap sourceRemap,
+            RecTimelineExportOptions options)
+        {
             options ??= RecTimelineExportOptions.Default;
             RecFrameTrackBuilder.Result built = RecFrameTrackBuilder.Build(
                 recording,
                 sourceRemap,
                 CreateGazeSlugResolver(profileAsset),
                 options.InterpolateBetweenFrames);
+
+            // Play で下流（合成・OverrideMask・抑止・目線のボーン）を録画時の設定で計算し直すための情報（HID-583）。
+            // トラックを作る前に組み立てる（上限を超えたら Timeline を変えずに止める）。
+            FacialRecordedDownstream downstream = RecDownstreamEncoder.Encode(recording, built, sourceRemap);
+            return new PreparedExport(built, downstream);
+        }
+
+        private static IReadOnlyList<ChannelDetection> ApplyPrepared(TimelineAsset timeline, RecFrameRecording recording, PreparedExport prepared)
+        {
+            RecFrameTrackBuilder.Result built = prepared.Built;
             WarnBuildResult(built);
 
             // すべての Facial トラックはキャラ 1 体ぶんの親トラックの子にする（親に FacialController を Bind して再生する。HID-408）。
@@ -111,10 +134,21 @@ namespace Hidano.FacialControl.Timeline.Editor
             CreateValueTracks(character, built.ValueTracks, duration);
             CreateGazeTracks(character, built.GazeTracks, duration, recording);
             CreateLayerWeightTracks(character, built.LayerWeightTracks, built.DurationSeconds);
-
-            // Play で下流（合成・OverrideMask・抑止・目線のボーン）を録画時の設定で計算し直すための情報を親トラックに持たせる（HID-583）。
-            character.RecordedDownstream = RecDownstreamEncoder.Encode(recording, built, sourceRemap);
+            character.RecordedDownstream = prepared.Downstream;
             return CollectDetections(built);
+        }
+
+        private readonly struct PreparedExport
+        {
+            public PreparedExport(RecFrameTrackBuilder.Result built, FacialRecordedDownstream downstream)
+            {
+                Built = built;
+                Downstream = downstream;
+            }
+
+            public RecFrameTrackBuilder.Result Built { get; }
+
+            public FacialRecordedDownstream Downstream { get; }
         }
 
         /// <summary>
@@ -160,6 +194,20 @@ namespace Hidano.FacialControl.Timeline.Editor
             }
 
             string normalizedPath = NormalizeAssetPath(outputAssetPath);
+
+            // 組み立てを先に済ませる。確保量の上限を超える REC は、アセットを作ったり既存の Timeline を消したりする前に止める。
+            PreparedExport prepared;
+            try
+            {
+                prepared = Prepare(recording, profileAsset, sourceRemap, options);
+            }
+            catch (RecExportLimitException exception)
+            {
+                Debug.LogError($"[RecToTimelineExporter] '{recordingPath}' was not exported: {exception.Message}");
+                result = ExportResult.CreateFailed(recordingPath, normalizedPath);
+                return false;
+            }
+
             TimelineAsset targetTimeline = ResolveOrCreateTimelineAsset(
                 normalizedPath,
                 existingTimeline,
@@ -185,8 +233,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             try
             {
                 ClearTimeline(targetTimeline);
-                IReadOnlyList<ChannelDetection> detections = PopulateTimeline(
-                    targetTimeline, recording, profileAsset, sourceRemap, options);
+                IReadOnlyList<ChannelDetection> detections = ApplyPrepared(targetTimeline, recording, prepared);
 
                 if (createdTimeline)
                 {

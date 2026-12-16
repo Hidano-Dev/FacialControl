@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Rec.Domain.Services;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Timeline.Editor
@@ -25,14 +26,21 @@ namespace Hidano.FacialControl.Timeline.Editor
         private readonly List<Keyframe> _keys = new List<Keyframe>();
         // _keys と同じ並び。true のキーは、直前のキーからそのキーまでを補間せず直前の値で保つ（補間モードの段差）。
         private readonly List<bool> _stepIn = new List<bool>();
+        private readonly RecExportClock _clock;
         private bool _hasSample;
         private bool _lastStored;
         private float _lastTime;
         private float _lastValue;
 
-        public RecCurveAccumulator(bool interpolate)
+        /// <param name="interpolate">フレームの間を線形に補間するか。</param>
+        /// <param name="clock">
+        /// Export が共有する時計と確保の予算（null なら、すべてのフレームで値を足す前提で動き、予算も数えない）。
+        /// 時計があるときは、変化の無いフレームで値を足さなくてよい（足すときに、直前のフレームまで直前の値が続いていたものとして扱う）。
+        /// </param>
+        public RecCurveAccumulator(bool interpolate, RecExportClock clock = null)
         {
             Interpolate = interpolate;
+            _clock = clock;
         }
 
         /// <summary>フレームの間を線形に補間するか（false なら値の保持）。</summary>
@@ -48,10 +56,15 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// </param>
         public void Add(float time, float value, bool stepFromPrevious = false)
         {
+            if (_clock != null && _clock.PreviousFrameTime <= time)
+            {
+                // 足さなかった（変化の無い）フレームも、直前の値が続いていたものとして扱う。
+                CatchUpTo(_clock.PreviousFrameTime);
+            }
+
             if (!_hasSample)
             {
-                _keys.Add(new Keyframe(time, value));
-                _stepIn.Add(false);
+                AddKey(time, value, false);
                 _hasSample = true;
                 _lastStored = true;
             }
@@ -60,8 +73,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 if (Interpolate && !_lastStored)
                 {
                     // 補間では、一定だった区間の終わり（変化の直前のフレーム）にもキーが要る。
-                    _keys.Add(new Keyframe(_lastTime, _lastValue));
-                    _stepIn.Add(false);
+                    AddKey(_lastTime, _lastValue, false);
                 }
 
                 if (_keys.Count > 0 && _keys[_keys.Count - 1].time == time)
@@ -71,8 +83,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                     _stepIn.RemoveAt(_stepIn.Count - 1);
                 }
 
-                _keys.Add(new Keyframe(time, value));
-                _stepIn.Add(stepFromPrevious);
+                AddKey(time, value, stepFromPrevious);
                 _lastStored = true;
             }
             else
@@ -84,21 +95,37 @@ namespace Hidano.FacialControl.Timeline.Editor
             _lastValue = value;
         }
 
-        /// <summary>
-        /// 時刻 <paramref name="time"/> まで直前の値を保つ（まだ値が無ければ何もしない）。補間で、記録の無いフレームをまたいで
-        /// 後の値へ補間させないために使う。
-        /// </summary>
-        public void Hold(float time)
+        // 時刻 time のフレームに直前の値を足したのと同じ状態にする（キーは増えない）。
+        private void CatchUpTo(float time)
         {
-            if (_hasSample)
+            if (_hasSample && time > _lastTime)
             {
-                Add(time, _lastValue);
+                _lastStored = false;
+                _lastTime = time;
             }
+        }
+
+        // 時計があるときは、最後のフレームまで直前の値が続いていたものとして扱う（Build・比較の前）。
+        private void CatchUpToClock()
+        {
+            if (_clock != null)
+            {
+                CatchUpTo(_clock.FrameTime);
+            }
+        }
+
+        private void AddKey(float time, float value, bool stepIn)
+        {
+            _clock?.Budget.Add(1, RecExportBudget.BytesPerCurveKey, "curve keys");
+            _keys.Add(new Keyframe(time, value));
+            _stepIn.Add(stepIn);
         }
 
         /// <summary>キー列が同じか（時刻と値のビット）。トラックをまとめられるかの判定に使う。</summary>
         public bool HasSameKeys(RecCurveAccumulator other)
         {
+            CatchUpToClock();
+            other?.CatchUpToClock();
             if (other == null || other.Interpolate != Interpolate || other._keys.Count != _keys.Count
                 || other._lastStored != _lastStored
                 || (_hasSample && (other._lastTime != _lastTime
@@ -123,6 +150,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// <summary>AnimationCurve を作る。</summary>
         public AnimationCurve Build()
         {
+            CatchUpToClock();
             var keys = new List<Keyframe>(_keys.Count + 1);
             keys.AddRange(_keys);
             if (Interpolate && _hasSample && !_lastStored)

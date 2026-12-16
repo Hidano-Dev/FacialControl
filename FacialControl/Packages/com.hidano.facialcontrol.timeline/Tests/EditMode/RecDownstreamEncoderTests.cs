@@ -448,6 +448,93 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         /// <summary>
+        /// 値クリップを短くした・削除した区間では、トラックが残っていても、その入力源の付随情報（適用度・active 集合）を当てない
+        /// （値の無い区間に OverrideMask の抑止や目線バイアスを残さない）。クリップのある区間はそのまま。
+        /// </summary>
+        [Test]
+        public void FrameBuilder_ValueClipShortenedOrDeleted_DropsSideInfoWhereNoClip()
+        {
+            FacialCharacterTrack character = ExportCharacterTrack(CreateRecordingWithSideInfo());
+            int layer = RecFixtureWriter.EmotionLayerIndex;
+            FacialValueTrack analog = null;
+            foreach (TrackAsset child in character.GetChildTracks())
+            {
+                if (child is FacialValueTrack value && value.ChannelSubId == RecFixtureWriter.AnalogSlotId)
+                {
+                    analog = value;
+                }
+            }
+
+            Assert.That(analog, Is.Not.Null);
+            TimelineClip clip = null;
+            foreach (TimelineClip c in analog.GetClips())
+            {
+                clip = c;
+            }
+
+            // クリップを 0.6 秒で終わらせる（付随情報が変わる 0.5 秒より後ろ）。
+            clip.duration = 0.6d - clip.start;
+            var shortened = new TimelineRecordedFrameBuilder(character);
+            SourceOutputFrame inside = shortened.Build(0.55d, Dt);
+            Assert.That(inside.SlotHasExpressionWeights(layer, 0), Is.True, "クリップのある区間は付随情報を当てる");
+            Assert.That(inside.GetSlotActiveExpressionCount(layer, 0), Is.EqualTo(1));
+
+            SourceOutputFrame outside = shortened.Build(0.75d, Dt);
+            Assert.That(outside.SlotHasExpressionWeights(layer, 0), Is.False, "短くしたクリップの後ろでは適用度を当てない");
+            Assert.That(outside.GetSlotActiveExpressionCount(layer, 0), Is.EqualTo(0), "短くしたクリップの後ろでは active 集合を当てない");
+            Assert.That(outside.System1ActivatedCount, Is.EqualTo(1), "入力源に属さない付随情報はそのまま");
+
+            analog.DeleteClip(clip);
+            SourceOutputFrame deleted = new TimelineRecordedFrameBuilder(character).Build(0.55d, Dt);
+            Assert.That(deleted.SlotHasExpressionWeights(layer, 0), Is.False, "クリップを削除したトラックの入力源は適用度を当てない");
+            Assert.That(deleted.GetSlotActiveExpressionCount(layer, 0), Is.EqualTo(0));
+        }
+
+        /// <summary>
+        /// 系1 の位置（録画のスロット 0）の入力源を対応表で除外しても、他のトリガーは Timeline の再生で系1 の位置（スロット 0）に詰まらない
+        /// （REC 再生・Timeline の再生はスロット 0 を系1 として OverrideMask の対象から外すため、詰まるとそのトリガーの OverrideMask が効かない）。
+        /// </summary>
+        [Test]
+        public void CreateTimelineAsset_System1SlotExcludedByRemap_TriggerDoesNotMoveIntoSlotZero()
+        {
+            var recording = new RecFixtureWriter.Recording
+            {
+                IncludeTrigger = true,
+                IncludeGaze = false,
+                CustomizeFrame = (frame, time) =>
+                {
+                    if (time >= 0.2d && time < 0.8d)
+                    {
+                        frame.RestoreSlotActiveExpressions(RecFixtureWriter.EmotionLayerIndex, 1, new[] { 0 });
+                    }
+                },
+            };
+            var remap = new RecSourceRemap(
+                new[] { new KeyValuePair<string, string>(RecFixtureWriter.AnalogSlotId, string.Empty) },
+                null);
+            FacialCharacterTrack character = ExportCharacterTrack(recording, remap);
+
+            FacialRecordedDownstream data = character.RecordedDownstream;
+            int triggerSlot = -1;
+            for (int i = 0; i < data.Slots.Count; i++)
+            {
+                if (data.Slots[i].recordedId == RecFixtureWriter.TriggerSourceId)
+                {
+                    triggerSlot = i;
+                }
+            }
+
+            Assert.That(triggerSlot, Is.GreaterThanOrEqualTo(0), "前提: トリガーの付随情報は残る");
+            Assert.That(triggerSlot / data.SlotsPerLayer, Is.EqualTo(RecFixtureWriter.EmotionLayerIndex));
+            Assert.That(triggerSlot % data.SlotsPerLayer, Is.Not.EqualTo(0), "系1 の位置（スロット 0）に詰めない");
+
+            SourceOutputFrame frame = new TimelineRecordedFrameBuilder(character).Build(0.5d, Dt);
+            Assert.That(frame.IsSlotPresent(RecFixtureWriter.EmotionLayerIndex, 0), Is.False, "除外した系1 のスロットは空けたまま");
+            Assert.That(frame.GetSlotActiveExpressionCount(RecFixtureWriter.EmotionLayerIndex, triggerSlot % data.SlotsPerLayer), Is.EqualTo(1),
+                "トリガーの active 集合は系1 以外のスロットで当たる（OverrideMask の対象）");
+        }
+
+        /// <summary>
         /// 可変フレームレートの記録で、Play が時刻 T_k（録画のフレーム 1..k の dt の和。フレーム 0 は 0 秒）に組み立てるフレームは、
         /// 録画のフレーム k（値トラックの値と付随情報の両方）。録画中のライブ出力のフレーム k はその時刻に出ている（HID-585）。
         /// </summary>

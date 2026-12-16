@@ -95,6 +95,9 @@ namespace Hidano.FacialControl.Timeline.Editor
             /// <summary>フレームの間を補間して書き出したか（付随情報の適用度も補間する）。</summary>
             public bool Interpolate { get; set; }
 
+            /// <summary>組み立てで数えた確保の予算（付随情報のエンコードも続けて数える）。</summary>
+            public RecExportBudget Budget { get; set; } = new RecExportBudget();
+
             public List<ValueTrack> ValueTracks { get; } = new List<ValueTrack>();
 
             public List<GazeTrack> GazeTracks { get; } = new List<GazeTrack>();
@@ -117,8 +120,15 @@ namespace Hidano.FacialControl.Timeline.Editor
             var slotIds = new SortedSet<string>(StringComparer.Ordinal);
             var gazeKeys = new SortedSet<(string, bool)>();
             RecFrameCursor cursor = recording.CreateCursor();
+            cursor.WriteUnchangedFrames = false;
             while (cursor.MoveNext())
             {
+                // 変化の無いフレームは前のフレームと同じ id しか持たない。
+                if (!cursor.FrameChanged && cursor.FrameIndex > 0)
+                {
+                    continue;
+                }
+
                 SourceOutputFrame frame = cursor.Frame;
                 for (int l = 0; l < frame.LayerCount; l++)
                 {
@@ -159,26 +169,43 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// <param name="remap">入力源・レイヤーの対応表（null なら付け替えない）。除外した入力源・レイヤーは組み立てない。</param>
         /// <param name="resolveGazeSlug">目線の channel id から、その入力源の slug を返す（決まらなければ null）。</param>
         /// <param name="interpolate">フレームの間を線形に補間するか（既定 false = 値の保持）。</param>
+        /// <param name="budget">
+        /// Export が確保する量（カーブのキー・入れ物・付随情報）を数える予算（null なら既定の上限）。上限を超えたら
+        /// <see cref="RecExportLimitException"/>。<see cref="RecDownstreamEncoder.Encode"/> も同じ予算（<see cref="Result.Budget"/>）で続けて数える。
+        /// </param>
         public static Result Build(
             RecFrameRecording recording,
             RecSourceRemap remap,
             Func<string, string> resolveGazeSlug,
-            bool interpolate)
+            bool interpolate,
+            RecExportBudget budget = null)
         {
             if (recording == null) throw new ArgumentNullException(nameof(recording));
 
             remap ??= RecSourceRemap.Identity;
             DownstreamConfigSnapshot snapshot = recording.Snapshot;
             IReadOnlyList<string> snapshotNames = snapshot.BlendShapeNames;
-
+            budget ??= new RecExportBudget();
+            var clock = new RecExportClock(budget);
             var slots = new Dictionary<(string Layer, string Id), SlotAccumulator>();
             var slotOrder = new List<SlotAccumulator>();
             var gazeEntries = new Dictionary<(string Channel, bool Left), GazeAccumulator>();
             var gazeOrder = new List<GazeAccumulator>();
-            var layerWeightSamples = new List<RecordedLayerWeightSample>();
+            var layerWeights = new LayerWeightSeries(interpolate, clock);
             bool namesMatchLayout = true;
 
+            // 直前に処理したフレームで記録されていたスロット・目線のエントリ（今のフレームで消えたものだけを無効にする）。
+            var activeSlots = new List<SlotAccumulator>();
+            var capturedSlots = new List<SlotAccumulator>();
+            var activeGaze = new List<GazeAccumulator>();
+            var addedGaze = new List<GazeAccumulator>();
+
+            // レイアウトごとのレイヤー名と、対応表を当てたレイヤー weight の行き先（レイアウトが変わったときだけ作り直す）。
+            string[] layerNames = Array.Empty<string>();
+            int[] layerWeightTargets = Array.Empty<int>();
+
             RecFrameCursor cursor = recording.CreateCursor();
+            cursor.WriteUnchangedFrames = false;
             // 録画の開始オフセット（RecCharacterBinding.RecordingStartOffsetSeconds）。REC 再生（RecFramePlayer）と同じく、
             // 全フレームの時刻と出力の長さをこの秒数だけ後ろへずらす。オフセットより前は、REC 再生と同じくフレーム 0 の値を出す。
             double startOffset = RecFrameTiming.ResolveStartOffset(recording);
@@ -194,27 +221,32 @@ namespace Hidano.FacialControl.Timeline.Editor
                 double time = timing.Advance(frame.DeltaTime);
                 duration += frame.DeltaTime;
                 float t = (float)time;
-                int bs = frame.BlendShapeCount;
-                if (cursor.FrameLayoutChanged && snapshotNames.Count != bs)
+                clock.Advance(t);
+                if (cursor.FrameLayoutChanged)
                 {
-                    namesMatchLayout = false;
-                }
-
-                for (int l = 0; l < frame.LayerCount; l++)
-                {
-                    string layerName = LayerName(snapshot, l);
-                    if (remap.TryMapLayer(layerName, out string mappedLayer))
+                    if (snapshotNames.Count != frame.BlendShapeCount)
                     {
-                        // レイヤー weight の Clip は最初のサンプルの時刻から始まる。開始オフセットより前も REC 再生と同じく
-                        // フレーム 0 の weight を出すよう、フレーム 0 は 0 秒にも置く。
-                        if (frameCount == 0 && time > 0d)
-                        {
-                            layerWeightSamples.Add(new RecordedLayerWeightSample(0d, mappedLayer, frame.GetLayerWeight(l)));
-                        }
-
-                        layerWeightSamples.Add(new RecordedLayerWeightSample(time, mappedLayer, frame.GetLayerWeight(l)));
+                        namesMatchLayout = false;
                     }
 
+                    layerNames = LayerNames(snapshot, frame.LayerCount, layerNames);
+                    layerWeightTargets = layerWeights.MapLayers(layerNames, frame.LayerCount, remap);
+                }
+
+                // 変化の無いフレーム（記録が書かれなかったフレーム）は、前のフレームと同じ値なので何も足さない
+                // （カーブは値が変わったフレームにだけキーを置く。補間の「変化の直前のキー」は時計から置く）。
+                if (frameCount > 0 && !cursor.FrameChanged)
+                {
+                    frameCount++;
+                    continue;
+                }
+
+                layerWeights.Capture(frame, layerWeightTargets, time, isFirstFrame: frameCount == 0);
+
+                capturedSlots.Clear();
+                for (int l = 0; l < frame.LayerCount; l++)
+                {
+                    string layerName = layerNames[l];
                     for (int s = 0; s < frame.SlotsPerLayer; s++)
                     {
                         if (!frame.IsSlotPresent(l, s))
@@ -231,42 +263,60 @@ namespace Hidano.FacialControl.Timeline.Editor
                         var key = (layerName, id);
                         if (!slots.TryGetValue(key, out SlotAccumulator slot))
                         {
-                            slot = new SlotAccumulator(layerName, id, interpolate, startTime: t, appearedAfterFirstFrame: frameCount > 0);
+                            budget.Add(1, RecExportBudget.BytesPerEntry + RecExportBudget.BytesPerCurve, "source slots");
+                            slot = new SlotAccumulator(layerName, id, interpolate, clock, startTime: t, appearedAfterFirstFrame: frameCount > 0);
                             slots.Add(key, slot);
                             slotOrder.Add(slot);
                         }
 
                         slot.Capture(frame, l, s, t);
+                        capturedSlots.Add(slot);
                     }
                 }
 
-                // このフレームで記録されなかったスロットは無効（validity 0）にする。
-                for (int i = 0; i < slotOrder.Count; i++)
+                // 直前のフレームにあって、このフレームで記録されなかったスロットは無効（validity 0）にする。
+                for (int i = 0; i < activeSlots.Count; i++)
                 {
-                    slotOrder[i].FinishFrame(t);
+                    activeSlots[i].FinishFrame(t);
                 }
 
+                for (int i = 0; i < capturedSlots.Count; i++)
+                {
+                    capturedSlots[i].EndFrame();
+                }
+
+                (activeSlots, capturedSlots) = (capturedSlots, activeSlots);
+
+                addedGaze.Clear();
                 for (int g = 0; g < frame.GazeCount; g++)
                 {
                     var key = (frame.GetGazeChannelId(g) ?? string.Empty, frame.IsGazeLeftEye(g));
                     if (!gazeEntries.TryGetValue(key, out GazeAccumulator gaze))
                     {
-                        gaze = new GazeAccumulator(key.Item1, key.Item2, interpolate, t, appearedAfterFirstFrame: frameCount > 0);
+                        budget.Add(1, RecExportBudget.BytesPerEntry + (2 * RecExportBudget.BytesPerCurve), "gaze entries");
+                        gaze = new GazeAccumulator(key.Item1, key.Item2, interpolate, clock, t, appearedAfterFirstFrame: frameCount > 0);
                         gazeEntries.Add(key, gaze);
                         gazeOrder.Add(gaze);
                     }
 
                     bool present = frame.IsGazePresent(g) && frame.IsGazeValid(g);
                     gaze.Add(t, frame.GetGazeX(g), frame.GetGazeY(g), present);
+                    addedGaze.Add(gaze);
                 }
 
                 // このフレームの目線のレイアウトに無い目（録画中に目線の入力源が外れた等）は、REC 再生では入力なし（rest 回転）になる。
-                // 書き出しも中立の値（0, 0）を記録して、最後の値のまま残さない。
-                for (int i = 0; i < gazeOrder.Count; i++)
+                // 書き出しも中立の値（0, 0）を記録して、最後の値のまま残さない（一度 0 にした目は、次に現れるまで 0 のまま）。
+                for (int i = 0; i < activeGaze.Count; i++)
                 {
-                    gazeOrder[i].FinishFrame(t);
+                    activeGaze[i].FinishFrame(t);
                 }
 
+                for (int i = 0; i < addedGaze.Count; i++)
+                {
+                    addedGaze[i].EndFrame();
+                }
+
+                (activeGaze, addedGaze) = (addedGaze, activeGaze);
                 frameCount++;
             }
 
@@ -275,7 +325,8 @@ namespace Hidano.FacialControl.Timeline.Editor
                 DurationSeconds = duration,
                 FrameCount = frameCount,
                 Interpolate = interpolate,
-                LayerWeightTracks = LayerWeightTrackBuilder.Build(layerWeightSamples, interpolate),
+                Budget = budget,
+                LayerWeightTracks = LayerWeightTrackBuilder.Build(layerWeights.Finish(), interpolate),
             };
 
             BuildValueTracks(slotOrder, remap, namesMatchLayout ? snapshotNames : null, result.ValueTracks);
@@ -290,6 +341,24 @@ namespace Hidano.FacialControl.Timeline.Editor
             return layerIdx < layers.Count && !string.IsNullOrEmpty(layers[layerIdx].Name)
                 ? layers[layerIdx].Name
                 : UnknownLayerNamePrefix + layerIdx;
+        }
+
+        // レイヤー 0..count-1 の名前（前のレイアウトの名前を使い回す。名前はスナップショットとレイヤー番号だけで決まる）。
+        private static string[] LayerNames(DownstreamConfigSnapshot snapshot, int count, string[] previous)
+        {
+            if (previous.Length >= count)
+            {
+                return previous;
+            }
+
+            var names = new string[count];
+            Array.Copy(previous, names, previous.Length);
+            for (int l = previous.Length; l < count; l++)
+            {
+                names[l] = LayerName(snapshot, l);
+            }
+
+            return names;
         }
 
         internal static string ComposeGazeId(string slug, string channelId, GazeSide side)
@@ -538,18 +607,23 @@ namespace Hidano.FacialControl.Timeline.Editor
         private sealed class SlotAccumulator
         {
             private readonly bool _interpolate;
+            private readonly RecExportClock _clock;
             private readonly float _startTime;
             private bool[] _everUsed = Array.Empty<bool>();
             private bool _capturedThisFrame;
+            // 直前に記録したフレームの BlendShape 数（それより後ろの BlendShape は 0 にしてある）。
+            private int _capturedCount;
 
-            public SlotAccumulator(string layerName, string id, bool interpolate, float startTime, bool appearedAfterFirstFrame)
+            public SlotAccumulator(
+                string layerName, string id, bool interpolate, RecExportClock clock, float startTime, bool appearedAfterFirstFrame)
             {
                 LayerName = layerName;
                 Id = id;
                 _interpolate = interpolate;
+                _clock = clock;
                 _startTime = startTime;
                 // 有効かどうかは離散の情報なので、補間しても階段にする（REC 再生はフレーム k の間 k の値を使う）。
-                Validity = new RecCurveAccumulator(false);
+                Validity = new RecCurveAccumulator(false, clock);
 
                 // 最初に記録されたフレームより前は無効（Clip は 0 秒から始まる）。フレーム 0 から記録されたスロットは、
                 // 開始オフセットより前も REC 再生と同じくフレーム 0 の値を出す（最初のキーの値を保つ）。
@@ -585,12 +659,12 @@ namespace Hidano.FacialControl.Timeline.Editor
                 ReadOnlySpan<float> coverage = frame.GetSlotCoverage(layerIdx, slotIdx);
 
                 Validity.Add(time, valid ? 1f : 0f);
-                for (int k = 0; k < Values.Length; k++)
+                for (int k = 0; k < bs; k++)
                 {
-                    float value = k < bs ? values[k] : 0f;
-                    bool contributes = k < bs && mask[k];
+                    float value = values[k];
+                    bool contributes = mask[k];
                     // 補間率を出さない入力源は、寄与する BlendShape を補間率 1（置き換え）とする（Aggregator と同じ）。
-                    float cov = providesCoverage ? (k < bs ? coverage[k] : 0f) : (contributes ? 1f : 0f);
+                    float cov = providesCoverage ? coverage[k] : (contributes ? 1f : 0f);
                     Values[k].Add(time, value);
                     Contributes[k].Add(time, contributes ? 1f : 0f);
                     Coverages[k].Add(time, cov);
@@ -600,28 +674,38 @@ namespace Hidano.FacialControl.Timeline.Editor
                     }
                 }
 
+                // このフレームのレイアウトより後ろの BlendShape は 0（寄与なし）。前に記録したときより減った分だけ 0 にする
+                // （0 にした BlendShape は、次に記録されるまで 0 のまま。処理量はこのフレームの BlendShape 数に比例する）。
+                for (int k = bs; k < _capturedCount; k++)
+                {
+                    Values[k].Add(time, 0f);
+                    Contributes[k].Add(time, 0f);
+                    Coverages[k].Add(time, 0f);
+                }
+
+                _capturedCount = bs;
                 _capturedThisFrame = true;
             }
 
-            /// <summary>フレームの終わり。このフレームに記録されなかったら無効にする。</summary>
+            /// <summary>
+            /// 直前のフレームで記録されていて、このフレームで記録されなかったら無効にする。
+            /// </summary>
+            /// <remarks>
+            /// 補間では、不在のフレームまで直前の値と補間率を保つ（REC 再生は片方にスロットが無ければ補間しないので、
+            /// 不在になる前の区間は直前の値のまま。後で同じ id が再登録されても、その値へ向かって補間しない）。
+            /// 値は足さなくても、次に記録されたときに時計から直前のフレームまで保ったキーを置く（<see cref="RecCurveAccumulator"/>）。
+            /// </remarks>
             public void FinishFrame(float time)
             {
                 if (!_capturedThisFrame)
                 {
                     Validity.Add(time, 0f);
-
-                    // 補間では、不在のフレームまで直前の値と補間率を保つ（REC 再生は片方にスロットが無ければ補間しないので、
-                    // 不在になる前の区間は直前の値のまま。後で同じ id が再登録されても、その値へ向かって補間しない）。
-                    if (_interpolate)
-                    {
-                        for (int k = 0; k < Values.Length; k++)
-                        {
-                            Values[k].Hold(time);
-                            Coverages[k].Hold(time);
-                        }
-                    }
                 }
+            }
 
+            /// <summary>記録したフレームの終わり。</summary>
+            public void EndFrame()
+            {
                 _capturedThisFrame = false;
             }
 
@@ -676,17 +760,156 @@ namespace Hidano.FacialControl.Timeline.Editor
 
             private RecCurveAccumulator[] Grow(RecCurveAccumulator[] source, int size, bool interpolate)
             {
+                _clock.Budget.Add(size - source.Length, RecExportBudget.BytesPerCurve, "blend shape curves");
                 var grown = new RecCurveAccumulator[size];
                 Array.Copy(source, grown, source.Length);
                 for (int k = source.Length; k < size; k++)
                 {
-                    grown[k] = new RecCurveAccumulator(interpolate);
+                    grown[k] = new RecCurveAccumulator(interpolate, _clock);
 
                     // 途中で増えた BlendShape は、それまで 0 だったものとして始める。
                     grown[k].Add(_startTime, 0f);
                 }
 
                 return grown;
+            }
+        }
+
+        /// <summary>
+        /// レイヤー weight のサンプルを、対応表を当てたレイヤーごとに、値が変わったときだけ貯める（<see cref="LayerWeightTrackBuilder"/> へ渡す）。
+        /// </summary>
+        /// <remarks>
+        /// 同じレイヤーへ対応づけた録画のレイヤーが複数あれば、そのフレームでは番号の大きいレイヤーの weight を使う（同時刻は後勝ち）。
+        /// 補間では、値が変わる直前のフレームと最後のフレームにも、直前の値のサンプルを置く（全フレームのサンプルを渡したときと同じカーブになる）。
+        /// </remarks>
+        private sealed class LayerWeightSeries
+        {
+            private readonly bool _interpolate;
+            private readonly RecExportClock _clock;
+            private readonly List<RecordedLayerWeightSample> _samples = new List<RecordedLayerWeightSample>();
+            private readonly List<string> _names = new List<string>();
+            private readonly Dictionary<string, int> _index = new Dictionary<string, int>(StringComparer.Ordinal);
+            private readonly List<float> _last = new List<float>();
+            private readonly List<double> _lastSampleTime = new List<double>();
+            private readonly List<bool> _hasLast = new List<bool>();
+            private float[] _current = Array.Empty<float>();
+            private bool[] _touched = Array.Empty<bool>();
+
+            public LayerWeightSeries(bool interpolate, RecExportClock clock)
+            {
+                _interpolate = interpolate;
+                _clock = clock;
+            }
+
+            /// <summary>レイアウトのレイヤーごとの行き先（対応表で除外したレイヤーは -1）。</summary>
+            public int[] MapLayers(string[] layerNames, int layerCount, RecSourceRemap remap)
+            {
+                var targets = new int[layerCount];
+                for (int l = 0; l < layerCount; l++)
+                {
+                    targets[l] = -1;
+                    if (!remap.TryMapLayer(layerNames[l], out string mapped) || string.IsNullOrEmpty(mapped))
+                    {
+                        continue;
+                    }
+
+                    if (!_index.TryGetValue(mapped, out int target))
+                    {
+                        target = _names.Count;
+                        _index.Add(mapped, target);
+                        _names.Add(mapped);
+                        _last.Add(0f);
+                        _lastSampleTime.Add(0d);
+                        _hasLast.Add(false);
+                    }
+
+                    targets[l] = target;
+                }
+
+                if (_current.Length < _names.Count)
+                {
+                    _current = new float[_names.Count];
+                    _touched = new bool[_names.Count];
+                }
+
+                return targets;
+            }
+
+            public void Capture(SourceOutputFrame frame, int[] targets, double time, bool isFirstFrame)
+            {
+                int layerCount = Math.Min(frame.LayerCount, targets.Length);
+                for (int l = 0; l < layerCount; l++)
+                {
+                    int target = targets[l];
+                    if (target >= 0)
+                    {
+                        _current[target] = frame.GetLayerWeight(l);
+                        _touched[target] = true;
+                    }
+                }
+
+                for (int i = 0; i < _names.Count; i++)
+                {
+                    if (!_touched[i])
+                    {
+                        continue;
+                    }
+
+                    _touched[i] = false;
+                    float weight = _current[i];
+                    if (!_hasLast[i])
+                    {
+                        // レイヤー weight の Clip は最初のサンプルの時刻から始まる。開始オフセットより前も REC 再生と同じく
+                        // フレーム 0 の weight を出すよう、フレーム 0 は 0 秒にも置く。
+                        if (isFirstFrame && time > 0d)
+                        {
+                            AddSample(i, 0d, weight);
+                        }
+
+                        AddSample(i, time, weight);
+                        continue;
+                    }
+
+                    if (BitConverter.SingleToInt32Bits(weight) == BitConverter.SingleToInt32Bits(_last[i]))
+                    {
+                        continue;
+                    }
+
+                    if (_interpolate && _clock.PreviousFrameTime > _lastSampleTime[i])
+                    {
+                        // 一定だった区間の終わり（変化の直前のフレーム）。
+                        AddSample(i, _clock.PreviousFrameTime, _last[i]);
+                    }
+
+                    AddSample(i, time, weight);
+                }
+            }
+
+            /// <summary>貯めたサンプル（時刻の非減少順）。</summary>
+            public List<RecordedLayerWeightSample> Finish()
+            {
+                if (_interpolate)
+                {
+                    for (int i = 0; i < _names.Count; i++)
+                    {
+                        if (_hasLast[i] && _clock.FrameTime > _lastSampleTime[i])
+                        {
+                            AddSample(i, _clock.FrameTime, _last[i]);
+                        }
+                    }
+                }
+
+                // レイヤーごとには時刻の非減少順（LayerWeightTrackBuilder はレイヤーごとに分けてから使う）。
+                return _samples;
+            }
+
+            private void AddSample(int target, double time, float weight)
+            {
+                _clock.Budget.Add(1, RecExportBudget.BytesPerCurveKey, "layer weight samples");
+                _samples.Add(new RecordedLayerWeightSample(time, _names[target], weight));
+                _last[target] = weight;
+                _lastSampleTime[target] = time;
+                _hasLast[target] = true;
             }
         }
 
@@ -697,12 +920,13 @@ namespace Hidano.FacialControl.Timeline.Editor
             private bool _hasPrevious;
             private bool _previousValid;
 
-            public GazeAccumulator(string channelId, bool isLeftEye, bool interpolate, float startTime, bool appearedAfterFirstFrame)
+            public GazeAccumulator(
+                string channelId, bool isLeftEye, bool interpolate, RecExportClock clock, float startTime, bool appearedAfterFirstFrame)
             {
                 ChannelId = channelId;
                 IsLeftEye = isLeftEye;
-                X = new RecCurveAccumulator(interpolate);
-                Y = new RecCurveAccumulator(interpolate);
+                X = new RecCurveAccumulator(interpolate, clock);
+                Y = new RecCurveAccumulator(interpolate, clock);
                 if (appearedAfterFirstFrame && startTime > 0f)
                 {
                     // 現れる前は入力なし（無効と同じ）。
@@ -725,14 +949,18 @@ namespace Hidano.FacialControl.Timeline.Editor
                 _addedThisFrame = true;
             }
 
-            /// <summary>このフレームに現れなかった目は中立の値（入力なし）にする。</summary>
+            /// <summary>直前のフレームにあって、このフレームに現れなかった目は中立の値（入力なし）にする。</summary>
             public void FinishFrame(float time)
             {
                 if (!_addedThisFrame)
                 {
                     Append(time, 0f, 0f, false);
                 }
+            }
 
+            /// <summary>値を足したフレームの終わり。</summary>
+            public void EndFrame()
+            {
                 _addedThisFrame = false;
             }
 
