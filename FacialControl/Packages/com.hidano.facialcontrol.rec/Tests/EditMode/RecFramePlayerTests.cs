@@ -51,6 +51,50 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
             Assert.That(player.IsCompleted, Is.True, "最後のフレームを表示した時点で完了する");
         }
 
+        // dt が 0 のフレーム（timeScale = 0 の区間など）を含む dt の列。フレーム 1〜3 は同じ時刻に始まる。
+        private static float DeltaTimeWithZeroFrames(int frame)
+        {
+            return frame == 2 || frame == 3 || frame == 6 ? 0f : 0.1f;
+        }
+
+        [Test]
+        public void AdvanceFrame_ZeroDeltaTimeFramesWithSameDeltaTimes_ShowsEachRecordedFrameInOrder()
+        {
+            // 記録時と同じ dt の列で再生すれば、dt が 0 のフレームも 1 フレームずつ記録の同じフレームに当たる（HID-586）。
+            RecFrameRecording recording = BuildRecording(9, DeltaTimeWithZeroFrames);
+            var player = new RecFramePlayer(recording);
+
+            for (int i = 0; i < 9; i++)
+            {
+                Assert.That(player.AdvanceFrame(DeltaTimeWithZeroFrames(i)).FrameIndex, Is.EqualTo(i), $"再生の {i} フレーム目は記録の {i} フレーム目");
+            }
+
+            Assert.That(player.IsCompleted, Is.True);
+        }
+
+        [Test]
+        public void AdvanceFrame_ZeroDeltaTimeAtTheStart_ShowsFrameZeroThenFrameOne()
+        {
+            RecFrameRecording recording = BuildRecording(3, i => i == 1 ? 0f : 0.1f);
+            var player = new RecFramePlayer(recording);
+
+            Assert.That(player.AdvanceFrame(0f).FrameIndex, Is.EqualTo(0), "最初の呼び出しはフレーム 0（同じ時刻のフレーム 1 へ飛ばない）");
+            Assert.That(player.AdvanceFrame(0f).FrameIndex, Is.EqualTo(1));
+            Assert.That(player.AdvanceFrame(0f).FrameIndex, Is.EqualTo(1), "次のフレームは dt が正なので、再生の時刻が進むまで保つ");
+            Assert.That(player.AdvanceFrame(0.1f).FrameIndex, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void AdvanceFrame_PlaybackTimePassesZeroDeltaTimeFrames_ShowsTheLastFrameAtThatTime()
+        {
+            // 再生の時刻が同じ時刻に始まるフレームの群を越えたら、群の最後（Timeline と同じ S_k ≤ t の最大の k）を出す。
+            RecFrameRecording recording = BuildRecording(9, DeltaTimeWithZeroFrames);
+            var player = new RecFramePlayer(recording);
+
+            Assert.That(player.AdvanceFrame(0.1f).FrameIndex, Is.EqualTo(0));
+            Assert.That(player.AdvanceFrame(0.15f).FrameIndex, Is.EqualTo(3), "0.15 秒はフレーム 1〜3 の始まり（0.1 秒）と 4 の始まりの間");
+        }
+
         [Test]
         public void AdvanceFrame_FirstCall_ShowsFrameZeroEvenWithTinyDeltaTime()
         {

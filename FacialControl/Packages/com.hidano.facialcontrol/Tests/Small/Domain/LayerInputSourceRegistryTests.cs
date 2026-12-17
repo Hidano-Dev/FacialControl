@@ -105,6 +105,50 @@ namespace Hidano.FacialControl.Tests.EditMode.Domain
             Assert.That(registry.TryReplaceSource(0, 5, replacement), Is.False);
         }
 
+        [Test]
+        public void FindSourceIndex_ReservedLeadingSlot_IsNotMatchedById()
+        {
+            // 先頭の予約スロット（LayerUseCase の系1）は id では引けない。同じ id の入力源を足しても予約スロットを置き換えない（HID-586）。
+            using var registry = new LayerInputSourceRegistry(
+                BuildProfile(1), 2, BuildBindings(1, 1, 2), null, reservedSlotsPerLayer: 1);
+
+            Assert.That(registry.ReservedSlotsPerLayer, Is.EqualTo(1));
+            Assert.That(registry.FindSourceIndex(0, "src-0-0"), Is.EqualTo(-1));
+            Assert.That(registry.GetSlotId(0, 0), Is.EqualTo("src-0-0"), "予約スロットの同定キー自体は保つ（記録はこの id を書く）");
+        }
+
+        [Test]
+        public void TryAddSource_SameIdAsReservedSlot_AddsNewSlotWithoutReplacingReserved()
+        {
+            using var registry = new LayerInputSourceRegistry(
+                BuildProfile(1), 2, BuildBindings(1, 1, 2), null, reservedSlotsPerLayer: 1);
+            IInputSource reserved = registry.GetSource(0, 0);
+            var late = new FakeInputSource("src-0-0", InputSourceType.ExpressionTrigger, 2);
+
+            Assert.That(registry.TryAddSource(0, late), Is.True);
+
+            Assert.That(registry.GetSource(0, 0), Is.SameAs(reserved));
+            Assert.That(registry.GetSource(0, 1), Is.SameAs(late));
+            Assert.That(registry.FindSourceIndex(0, "src-0-0"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TryRemoveSource_SameIdAsReservedSlot_RemovesOnlyNonReservedSlot()
+        {
+            using var registry = new LayerInputSourceRegistry(
+                BuildProfile(1), 2, BuildBindings(1, 1, 2), null, reservedSlotsPerLayer: 1);
+            IInputSource reserved = registry.GetSource(0, 0);
+            registry.TryAddSource(0, new FakeInputSource("src-0-0", InputSourceType.ExpressionTrigger, 2));
+
+            Assert.That(registry.TryRemoveSource(0, InputSourceId.Parse("src-0-0")), Is.True);
+            Assert.That(registry.GetSourceCountForLayer(0), Is.EqualTo(1));
+            Assert.That(registry.GetSource(0, 0), Is.SameAs(reserved));
+
+            LogAssert.Expect(LogType.Warning, new Regex("TryRemoveSource"));
+            Assert.That(registry.TryRemoveSource(0, InputSourceId.Parse("src-0-0")), Is.False, "予約スロットは外せない");
+            Assert.That(registry.GetSource(0, 0), Is.SameAs(reserved));
+        }
+
         private static IReadOnlyList<(int layerIdx, int sourceIdx, IInputSource source)>
             BuildBindings(int layerCount, int sourcesPerLayer, int blendShapeCount)
         {

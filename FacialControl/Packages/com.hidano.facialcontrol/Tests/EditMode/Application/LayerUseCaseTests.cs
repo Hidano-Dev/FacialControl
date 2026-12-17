@@ -113,10 +113,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         {
             var gate = (IWeightInjectionGate)_useCase;
 
-            // 遮断 → 基準 → ライブ書込 → 消費、の順。ライブ書込が基準の後に来ても消費値が基準のままであることが
-            // 遮断の証明になる（基準を後に書くと遮断が壊れていても通ってしまう）。
+            // 遮断 → 注入 → ライブ書込 → 消費、の順。ライブ書込が注入の後に来ても消費値が注入値のままであることが
+            // 遮断の証明になる（注入を後に書くと遮断が壊れていても通ってしまう）。
             Assert.IsTrue(gate.SuspendLiveWeights());
-            Assert.IsTrue(gate.TrySetBaselineLayerWeight("emotion", 0.6f));
+            Assert.IsTrue(gate.TryInjectLayerWeight("emotion", 0.6f));
             _useCase.SetLayerWeight("emotion", 0.1f);
             _useCase.UpdateWeights(0f);
 
@@ -139,28 +139,10 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
-        public void ResetWeightsToDeclared_RestoresDeclaredValues()
+        public void TryInjectLayerWeight_UsesStableKeysAndUnknownKeysReturnFalse()
         {
             var gate = (IWeightInjectionGate)_useCase;
-            _useCase.UpdateWeights(0f);
-
-            Assert.IsTrue(gate.TryInjectLayerWeight("emotion", 0.2f));
-            gate.ResetWeightsToDeclared();
-            _useCase.UpdateWeights(0f);
-
-            // レイヤー weight の宣言値は 1。注入値 0.2 は消費される前に 1 へ戻る。
-            var layers = new List<LayerWeightEntry>();
-            gate.CollectLayerWeights(layers);
-            Assert.AreEqual(1f, layers[0].Weight, 1e-6f);
-        }
-
-        [Test]
-        public void TrySetBaselineAndInject_UsesStableKeysAndUnknownKeysReturnFalse()
-        {
-            var gate = (IWeightInjectionGate)_useCase;
-            Assert.IsTrue(gate.TrySetBaselineLayerWeight("emotion", 0.3f));
             Assert.IsTrue(gate.TryInjectLayerWeight("emotion", 0.7f));
-            Assert.IsFalse(gate.TrySetBaselineLayerWeight("missing", 0.5f));
             Assert.IsFalse(gate.TryInjectLayerWeight("missing", 0.5f));
 
             var layers = new List<LayerWeightEntry>();

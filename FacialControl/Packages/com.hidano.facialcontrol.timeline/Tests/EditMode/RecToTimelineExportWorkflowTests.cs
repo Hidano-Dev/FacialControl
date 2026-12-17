@@ -388,10 +388,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             // 旧形式（v1）は読まない（HID-576 の決定）。理由の分かるエラーを出して書き出さない。
             ExportFixture fixture = ExportFixture.Create();
             string v1Path = Path.Combine(Path.GetDirectoryName(fixture.RecordingAbsolutePath) ?? string.Empty, "v1.fcrec");
-            File.WriteAllBytes(v1Path, RecBinaryFormat.Serialize(
-                new RecTimeline(RecBaselineState.Empty, Array.Empty<RecEvent>(), Array.Empty<string>(), Array.Empty<string>(), 1d,
-                    Array.Empty<IReadOnlyList<float>>()),
-                123L));
+            RecFixtureWriter.WriteLegacyV1Header(v1Path);
 
             try
             {

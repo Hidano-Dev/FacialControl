@@ -6,13 +6,12 @@ using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
-using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Timeline.Tests.Shared;
 
 namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 {
     /// <summary>
-    /// シナリオの <see cref="RecTimeline"/>（入力の台本）を、ライブのキャラクターの実際の入力源へ流す（HID-549）。
+    /// シナリオの <see cref="RecEquivalenceInputScript"/>（入力の台本）を、ライブのキャラクターの実際の入力源へ流す（HID-549）。
     /// </summary>
     /// <remarks>
     /// <para>流し先は FacialController の registry に登録された入力源そのもの（Profile SO の Fake binding が登録したもの）で、
@@ -29,23 +28,23 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
     internal sealed class RecEquivalenceLiveInputDriver
     {
         private readonly FacialController _controller;
-        private readonly RecTimeline _script;
+        private readonly RecEquivalenceInputScript _script;
         private int _nextEventIndex;
 
-        public RecEquivalenceLiveInputDriver(FacialController controller, RecTimeline script)
+        public RecEquivalenceLiveInputDriver(FacialController controller, RecEquivalenceInputScript script)
         {
             _controller = controller ?? throw new ArgumentNullException(nameof(controller));
             _script = script ?? throw new ArgumentNullException(nameof(script));
         }
 
         /// <summary>台本の入力をすべて流したか。</summary>
-        public bool AppliedAll => _nextEventIndex >= _script.Events.Count;
+        public bool AppliedAll => _nextEventIndex >= _script.Inputs.Count;
 
         /// <summary>録画開始時の状態（押したままの表情・目線・値提供型・レイヤー weight）を入力源に流す。</summary>
         public void ApplyBaseline()
         {
-            RecBaselineState baseline = _script.Baseline;
-            IReadOnlyList<RecBaselineState.TriggerEntry> triggers = baseline.TriggerEntries;
+            RecEquivalenceInitialState initialState = _script.InitialState;
+            IReadOnlyList<RecEquivalenceInitialState.TriggerEntry> triggers = initialState.Triggers;
             for (int i = 0; i < triggers.Count; i++)
             {
                 ExpressionTriggerInputSourceBase source = ResolveTrigger(triggers[i].SourceId);
@@ -56,7 +55,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 }
             }
 
-            IReadOnlyList<RecBaselineState.AnalogEntry> analogs = baseline.AnalogEntries;
+            IReadOnlyList<RecEquivalenceInitialState.AnalogEntry> analogs = initialState.Analogs;
             for (int i = 0; i < analogs.Count; i++)
             {
                 FakeAnalogInputSource source = ResolveAnalog(analogs[i].SourceId);
@@ -67,10 +66,10 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 }
             }
 
-            IReadOnlyList<RecBaselineState.ValueProviderEntry> valueProviders = baseline.ValueProviderEntries;
+            IReadOnlyList<RecEquivalenceInitialState.ValueProviderEntry> valueProviders = initialState.ValueProviders;
             for (int i = 0; i < valueProviders.Count; i++)
             {
-                RecBaselineState.ValueProviderEntry entry = valueProviders[i];
+                RecEquivalenceInitialState.ValueProviderEntry entry = valueProviders[i];
                 if (IsDerivedValueProvider(entry.SourceId))
                 {
                     continue;
@@ -79,7 +78,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                 ResolveValueProvider(entry.SourceId).Apply(entry.IsValid, ToArray(entry.MaskBytes), ToArray(entry.Values));
             }
 
-            IReadOnlyList<LayerWeightEntry> weights = baseline.LayerWeightEntries;
+            IReadOnlyList<LayerWeightEntry> weights = initialState.LayerWeights;
             for (int i = 0; i < weights.Count; i++)
             {
                 _controller.SetLayerWeight(weights[i].LayerName, weights[i].Weight);
@@ -89,29 +88,28 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// <summary>時刻が <paramref name="timeSeconds"/> 以下でまだ流していない入力を、台本の順に流す。</summary>
         public void ApplyUntil(double timeSeconds)
         {
-            IReadOnlyList<RecEvent> events = _script.Events;
-            while (_nextEventIndex < events.Count && events[_nextEventIndex].TimestampSeconds <= timeSeconds)
+            IReadOnlyList<RecEquivalenceInput> inputs = _script.Inputs;
+            while (_nextEventIndex < inputs.Count && inputs[_nextEventIndex].TimeSeconds <= timeSeconds)
             {
-                Apply(_nextEventIndex);
+                Apply(inputs[_nextEventIndex]);
                 _nextEventIndex++;
             }
         }
 
-        private void Apply(int eventIndex)
+        private void Apply(RecEquivalenceInput input)
         {
-            RecEvent evt = _script.Events[eventIndex];
-            switch (evt.Kind)
+            switch (input.Kind)
             {
-                case RecEventKind.TriggerOn:
-                    ResolveTrigger(_script.SourceIds[evt.SourceIdIndex]).TriggerOn(_script.ExpressionIds[evt.ExpressionIdIndex]);
+                case RecEquivalenceInputKind.TriggerOn:
+                    ResolveTrigger(input.SourceId).TriggerOn(input.ExpressionId);
                     break;
-                case RecEventKind.TriggerOff:
-                    ResolveTrigger(_script.SourceIds[evt.SourceIdIndex]).TriggerOff(_script.ExpressionIds[evt.ExpressionIdIndex]);
+                case RecEquivalenceInputKind.TriggerOff:
+                    ResolveTrigger(input.SourceId).TriggerOff(input.ExpressionId);
                     break;
-                case RecEventKind.AnalogSample:
+                case RecEquivalenceInputKind.AnalogSample:
                 {
-                    FakeAnalogInputSource source = ResolveAnalog(_script.SourceIds[evt.SourceIdIndex]);
-                    ReadOnlySpan<float> axes = _script.GetPayloadSpan(eventIndex);
+                    FakeAnalogInputSource source = ResolveAnalog(input.SourceId);
+                    ReadOnlySpan<float> axes = input.ValuesSpan;
                     for (int axis = 0; axis < axes.Length; axis++)
                     {
                         source.SetAxis(axis, axes[axis]);
@@ -120,24 +118,22 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     break;
                 }
 
-                case RecEventKind.ValueProviderSample:
+                case RecEquivalenceInputKind.ValueProviderSample:
                 {
-                    string sourceId = _script.SourceIds[evt.SourceIdIndex];
-                    if (IsDerivedValueProvider(sourceId))
+                    if (IsDerivedValueProvider(input.SourceId))
                     {
                         break;
                     }
 
-                    bool isValid = (evt.Flags & RecValueProviderFlags.IsValid) != 0;
-                    ResolveValueProvider(sourceId).Apply(isValid, _script.GetMaskBytesSpan(eventIndex), _script.GetPayloadSpan(eventIndex));
+                    ResolveValueProvider(input.SourceId).Apply(input.IsValid, input.MaskBytesSpan, input.ValuesSpan);
                     break;
                 }
 
-                case RecEventKind.LayerWeightSample:
-                    _controller.SetLayerWeight(_script.LayerIds[evt.LayerIdIndex], _script.GetPayloadSpan(eventIndex)[0]);
+                case RecEquivalenceInputKind.LayerWeightSample:
+                    _controller.SetLayerWeight(input.LayerId, input.ValuesSpan[0]);
                     break;
                 default:
-                    throw new NotSupportedException("live driver: 流せない入力の種類です: " + evt.Kind);
+                    throw new NotSupportedException("live driver: 流せない入力の種類です: " + input.Kind);
             }
         }
 

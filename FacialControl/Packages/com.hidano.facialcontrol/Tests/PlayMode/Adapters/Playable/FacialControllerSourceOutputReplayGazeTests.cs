@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject;
+using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
@@ -71,6 +72,86 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             Assert.That(Quaternion.Angle(leftEye.localRotation, live), Is.LessThan(1e-4f), "止めた後は目線がライブに戻る");
         }
 
+        [Test]
+        public void TryStartSourceOutputReplay_PublishesRecordedGazeToOutputObservers()
+        {
+            // OSC 送信などの出力の購読者へ渡す目線の値も、再生中は記録の値にする（BlendShape と同じ。HID-586）。
+            var observer = new GazeObserverBinding { Slug = "gaze-observer" };
+            FacialController controller = CreateController(withBias: false, out _, observer);
+            SourceOutputFrame frame = RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+            InvokeLateUpdate(controller);
+            Assert.That(observer.HasGaze, Is.False, "fixture: ライブには目線の入力もバイアスも無いので目線の値を送らない");
+
+            Assert.That(controller.TryStartSourceOutputReplay(snapshot, new FixedFrameSource(frame)), Is.True);
+            InvokeLateUpdate(controller);
+
+            Assert.That(observer.HasGaze, Is.True, "再生中は記録した目線の値を送る");
+            Assert.That(observer.LastGaze.ChannelId, Is.EqualTo(GazeSourceIdConvention.DefaultChannelId));
+            Assert.That(observer.LastGaze.X, Is.EqualTo(0.8f));
+            Assert.That(observer.LastGaze.Y, Is.EqualTo(0.5f));
+
+            controller.StopSourceOutputReplay();
+            InvokeLateUpdate(controller);
+            Assert.That(observer.HasGaze, Is.False, "停止するとライブの目線（入力なし）に戻る");
+        }
+
+        [Test]
+        public void TryStartSourceOutputReplay_ChannelWithoutRecordedEntry_PublishesLiveGaze()
+        {
+            // 目線ボーンを解決できない channel は記録に目線のエントリが入らない。そのときはライブの入力源の値を送る（再生前と同じ）。
+            var observer = new GazeObserverBinding { Slug = "gaze-observer" };
+            var gaze = new GazeSourceBinding { Slug = "live-gaze", Source = new FixedGazeSource(0.3f, -0.2f) };
+            FacialController controller = CreateController(withBias: false, out _, observer, gaze);
+            SourceOutputFrame frame = RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+            frame.SetGazeLayout(Array.Empty<string>(), Array.Empty<bool>());
+
+            Assert.That(controller.TryStartSourceOutputReplay(snapshot, new FixedFrameSource(frame)), Is.True);
+            InvokeLateUpdate(controller);
+
+            Assert.That(observer.HasGaze, Is.True, "記録にエントリの無い channel もライブの目線を送る");
+            Assert.That(observer.LastGaze.X, Is.EqualTo(0.3f));
+            Assert.That(observer.LastGaze.Y, Is.EqualTo(-0.2f));
+        }
+
+        [Test]
+        public void TryStartSourceOutputReplay_OnlyRightEyeRecordedWithLiveLeftSource_PublishesLiveGazeLikeLive()
+        {
+            // 左目のボーンだけ解決できないと、記録には右目のエントリしか入らない。ライブは左目の入力を優先して送るので、
+            // 右目の記録値を送るとライブと食い違う。左目を記録から再現できないので、ライブの入力源を読む。
+            var observer = new GazeObserverBinding { Slug = "gaze-observer" };
+            var gaze = new GazeSourceBinding { Slug = "live-gaze", Source = new FixedGazeSource(0.3f, -0.2f) };
+            FacialController controller = CreateController(withBias: false, out _, observer, gaze);
+            SourceOutputFrame frame = RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+            frame.SetGazeLayout(new[] { GazeSourceIdConvention.DefaultChannelId }, new[] { false });
+            frame.CaptureGaze(0, true, 0.9f, 0.9f);
+
+            Assert.That(controller.TryStartSourceOutputReplay(snapshot, new FixedFrameSource(frame)), Is.True);
+            InvokeLateUpdate(controller);
+
+            Assert.That(observer.HasGaze, Is.True);
+            Assert.That(observer.LastGaze.X, Is.EqualTo(0.3f), "右目の記録値ではなく、左目のライブの入力");
+            Assert.That(observer.LastGaze.Y, Is.EqualTo(-0.2f));
+        }
+
+        [Test]
+        public void TryStartSourceOutputReplay_OnlyLeftEyeRecorded_PublishesRecordedLeftGaze()
+        {
+            // 左目の記録があれば、右目の記録が無くても左目の記録値を送る（ライブの規則でも左目が優先）。
+            var observer = new GazeObserverBinding { Slug = "gaze-observer" };
+            var gaze = new GazeSourceBinding { Slug = "live-gaze", Source = new FixedGazeSource(0.3f, -0.2f) };
+            FacialController controller = CreateController(withBias: false, out _, observer, gaze);
+            SourceOutputFrame frame = RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+            frame.SetGazeLayout(new[] { GazeSourceIdConvention.DefaultChannelId }, new[] { true });
+            frame.CaptureGaze(0, true, 0.9f, 0.7f);
+
+            Assert.That(controller.TryStartSourceOutputReplay(snapshot, new FixedFrameSource(frame)), Is.True);
+            InvokeLateUpdate(controller);
+
+            Assert.That(observer.HasGaze, Is.True);
+            Assert.That(observer.LastGaze.X, Is.EqualTo(0.9f));
+            Assert.That(observer.LastGaze.Y, Is.EqualTo(0.7f));
+        }
+
         private static SourceOutputFrame RecordFrameWithGaze(FacialController controller, out DownstreamConfigSnapshot snapshot)
         {
             var sink = new LastFrameSink();
@@ -91,7 +172,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             return frame;
         }
 
-        private FacialController CreateController(bool withBias, out Transform leftEye)
+        private FacialController CreateController(bool withBias, out Transform leftEye, params AdapterBindingBase[] bindings)
         {
             _gameObject = new GameObject("FacialControllerSourceOutputReplayGazeTests");
             _gameObject.AddComponent<Animator>();
@@ -128,6 +209,8 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             }
 
             _profileAsset.WritableGazeChannels.Add(channel);
+            _profileAsset.WritableAdapterBindings.AddRange(bindings);
+
             controller.CharacterSO = _profileAsset;
             controller.Initialize();
             Assert.That(controller.IsInitialized, Is.True, "fixture: 初期化できる");
@@ -157,6 +240,79 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             }
 
             public void OnCaptureStopped() { }
+        }
+
+        // 出力の購読者（OSC 送信と同じ口）。最後に受け取った目線の値を覚える。
+        [Serializable]
+        private sealed class GazeObserverBinding : AdapterBindingBase, IFacialOutputObserver
+        {
+            [NonSerialized] public bool HasGaze;
+            [NonSerialized] public GazeSnapshot LastGaze;
+
+            private IFacialOutputBus _bus;
+
+            public override void OnStart(in AdapterBuildContext ctx)
+            {
+                _bus = ctx.FacialOutputBus;
+                _bus.Subscribe(this);
+            }
+
+            public void OnFacialOutputPublished(ReadOnlySpan<float> postBlendValues, ReadOnlySpan<GazeSnapshot> gazeSnapshots)
+            {
+                HasGaze = gazeSnapshots.Length > 0;
+                LastGaze = HasGaze ? gazeSnapshots[0] : default;
+            }
+
+            public override void Dispose()
+            {
+                _bus?.Unsubscribe(this);
+                _bus = null;
+            }
+        }
+
+        // 既定 channel "gaze" 向けの共有入力源 {slug}:gaze を registry へ登録する（ライブの目線の入力源）。
+        [Serializable]
+        private sealed class GazeSourceBinding : AdapterBindingBase
+        {
+            [NonSerialized] public FixedGazeSource Source;
+
+            public override void OnStart(in AdapterBuildContext ctx)
+            {
+                ctx.InputSourceRegistry.Register(
+                    AdapterSlug.Parse(Slug),
+                    GazeSourceIdConvention.ComposeSub(GazeSourceIdConvention.DefaultChannelId, GazeSide.Shared),
+                    Source);
+            }
+        }
+
+        private sealed class FixedGazeSource : IInputSource, IAnalogInputSource
+        {
+            private readonly float _x;
+            private readonly float _y;
+
+            public FixedGazeSource(float x, float y)
+            {
+                _x = x;
+                _y = y;
+            }
+
+            public string Id => "test:gaze";
+            public InputSourceType Type => InputSourceType.ValueProvider;
+            public int BlendShapeCount => 0;
+            public System.Collections.BitArray ContributeMask { get; } = new System.Collections.BitArray(0);
+            public bool IsValid => true;
+            public int AxisCount => 2;
+            public void Tick(float deltaTime) { }
+            public bool TryWriteValues(Span<float> output) => false;
+            public bool TryReadScalar(out float value) { value = _x; return true; }
+            public bool TryReadVector2(out float x, out float y) { x = _x; y = _y; return true; }
+
+            public bool TryReadAxes(Span<float> output)
+            {
+                if (output.Length > 0) output[0] = _x;
+                if (output.Length > 1) output[1] = _y;
+                return output.Length >= 2;
+            }
         }
 
         private sealed class FixedFrameSource : ISourceOutputFrameSource

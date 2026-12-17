@@ -63,6 +63,14 @@ namespace Hidano.FacialControl.Domain.Services
 
         private SourceOutputFrame _frame;
 
+        // 記録の適用度（Expression ハンドルごと・抑止を差し引く／引かない）のフレーム内メモ（HID-586）。
+        // 1 回の読み出しはスロット数ぶん走査するので、目線バイアスのように同じフレームで何度も読む呼び出し元があっても、
+        // 1 フレームの走査は「記録の適用度の表の大きさ」で頭打ちにする。添字は handle * 2 + (抑止を差し引くなら 1)。
+        private int[] _weightMemoStamps = Array.Empty<int>();
+        private float[] _weightMemoValues = Array.Empty<float>();
+        private bool[] _weightMemoFound = Array.Empty<bool>();
+        private int _weightMemoStamp;
+
         /// <summary>
         /// 再生用のパイプラインを作る。
         /// </summary>
@@ -163,6 +171,7 @@ namespace Hidano.FacialControl.Domain.Services
 
             _frame = frame;
             EnsureHandleMap(frame);
+            ResetWeightMemo(frame);
 
             // 抑止係数: ライブは入力源の Tick の後に計算し直した係数で書込み・読み出しをする（HID-550）。
             // 記録の適用度は Tick の後の値なので、同じ値で計算し直す。
@@ -262,6 +271,48 @@ namespace Hidano.FacialControl.Domain.Services
                 return false;
             }
 
+            int memo = (handle * 2) + (suppressed ? 1 : 0);
+            bool memoUsable = memo < _weightMemoStamps.Length;
+            if (memoUsable && _weightMemoStamps[memo] == _weightMemoStamp)
+            {
+                weight = _weightMemoValues[memo];
+                return _weightMemoFound[memo];
+            }
+
+            bool found = ScanRecordedWeight(frame, handle, suppressed, out weight);
+            if (memoUsable)
+            {
+                _weightMemoStamps[memo] = _weightMemoStamp;
+                _weightMemoValues[memo] = weight;
+                _weightMemoFound[memo] = found;
+            }
+
+            return found;
+        }
+
+        // フレームが変わるたびにメモを無効にする（Expression の数が変わったときだけ確保し直す）。
+        private void ResetWeightMemo(SourceOutputFrame frame)
+        {
+            int size = frame.ExpressionCount * 2;
+            if (_weightMemoStamps.Length != size)
+            {
+                _weightMemoStamps = size == 0 ? Array.Empty<int>() : new int[size];
+                _weightMemoValues = size == 0 ? Array.Empty<float>() : new float[size];
+                _weightMemoFound = size == 0 ? Array.Empty<bool>() : new bool[size];
+                _weightMemoStamp = 0;
+            }
+
+            _weightMemoStamp++;
+            if (_weightMemoStamp == int.MaxValue)
+            {
+                Array.Clear(_weightMemoStamps, 0, _weightMemoStamps.Length);
+                _weightMemoStamp = 1;
+            }
+        }
+
+        private static bool ScanRecordedWeight(SourceOutputFrame frame, int handle, bool suppressed, out float weight)
+        {
+            weight = 0f;
             bool found = false;
             int layerCount = frame.LayerCount;
             int slotsPerLayer = frame.SlotsPerLayer;

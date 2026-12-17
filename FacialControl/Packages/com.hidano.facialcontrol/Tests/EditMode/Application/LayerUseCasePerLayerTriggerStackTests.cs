@@ -284,6 +284,34 @@ namespace Hidano.FacialControl.Tests.EditMode.Application
         }
 
         [Test]
+        public void BindLateInputSource_SameIdAsSystemOne_DoesNotReplaceSystemOne()
+        {
+            // 系1 のスロット 0 の id も "input"。同じ id の入力源を後付けしても系1 を置き換えず、別のスロットに入る（HID-586）。
+            var profile = BuildProfile();
+            var expressions = new ExpressionUseCase(profile);
+            var source = new TriggerSource(profile);
+            using var useCase = new LayerUseCase(profile, expressions, BlendShapeNames, new List<(int, IInputSource)>());
+
+            useCase.BindLateInputSource(0, "input", source);
+            expressions.Activate(profile.FindExpressionById("smile").Value);
+            source.TriggerOn("open");
+            useCase.UpdateWeights(0.016f);
+
+            float[] output = useCase.GetBlendedOutput();
+            Assert.AreEqual(1f, output[MouthSmile], 1e-4f, "系1 の smile が残る");
+            Assert.AreEqual(0.5f, output[MouthOpen], 1e-4f, "後付けした入力源の open も出る");
+            Assert.IsTrue(useCase.IsLateInputSourceBound(0, "input"));
+
+            useCase.UnbindLateInputSource(0, "input");
+            useCase.UpdateWeights(0.016f);
+
+            output = useCase.GetBlendedOutput();
+            Assert.AreEqual(1f, output[MouthSmile], 1e-4f, "外しても系1 は残る");
+            Assert.AreEqual(0f, output[MouthOpen], 1e-4f);
+            Assert.IsFalse(useCase.IsLateInputSourceBound(0, "input"), "系1 は後付けの入力源として数えない");
+        }
+
+        [Test]
         public void BindLateInputSource_SameSourceRebound_KeepsLayerStackState()
         {
             var profile = BuildProfile(smileDuration: 1f);

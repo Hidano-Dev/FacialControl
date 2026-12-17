@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Hidano.FacialControl.Rec.Domain.Models;
 using Hidano.FacialControl.Testing;
 using Hidano.FacialControl.Timeline.Tests.Shared;
 using NUnit.Framework;
@@ -216,11 +215,11 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             for (int i = 0; i < first.Count; i++)
             {
                 Assert.That(second[i].Name, Is.EqualTo(first[i].Name));
-                Assert.That(second[i].Timeline.Events.Count, Is.EqualTo(first[i].Timeline.Events.Count), first[i].Name);
-                for (int e = 0; e < first[i].Timeline.Events.Count; e++)
+                Assert.That(second[i].Script.Inputs.Count, Is.EqualTo(first[i].Script.Inputs.Count), first[i].Name);
+                for (int e = 0; e < first[i].Script.Inputs.Count; e++)
                 {
-                    Assert.That(second[i].Timeline.Events[e].TimestampSeconds, Is.EqualTo(first[i].Timeline.Events[e].TimestampSeconds), first[i].Name);
-                    Assert.That(second[i].Timeline.Events[e].Kind, Is.EqualTo(first[i].Timeline.Events[e].Kind), first[i].Name);
+                    Assert.That(second[i].Script.Inputs[e].TimeSeconds, Is.EqualTo(first[i].Script.Inputs[e].TimeSeconds), first[i].Name);
+                    Assert.That(second[i].Script.Inputs[e].Kind, Is.EqualTo(first[i].Script.Inputs[e].Kind), first[i].Name);
                 }
             }
         }
@@ -231,10 +230,10 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             IReadOnlyList<RecEquivalenceScenario> scenarios = RecEquivalenceScenarios.All();
             for (int i = 0; i < scenarios.Count; i++)
             {
-                IReadOnlyList<RecEvent> events = scenarios[i].Timeline.Events;
-                for (int e = 0; e < events.Count; e++)
+                IReadOnlyList<RecEquivalenceInput> inputs = scenarios[i].Script.Inputs;
+                for (int e = 0; e < inputs.Count; e++)
                 {
-                    double time = events[e].TimestampSeconds;
+                    double time = inputs[e].TimeSeconds;
                     Assert.That(DistanceToGrid(time, 1d / 60d), Is.GreaterThan(5e-5d), $"{scenarios[i].Name} t={time}");
                     Assert.That(DistanceToGrid(time, 1d / 120d), Is.GreaterThan(5e-5d), $"{scenarios[i].Name} t={time}");
                     Assert.That(time, Is.LessThanOrEqualTo(scenarios[i].DurationSeconds), scenarios[i].Name);

@@ -176,7 +176,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
             yield return null;
             yield return null;
 
-            var driver = new RecEquivalenceLiveInputDriver(character.Controller, Scenario.Timeline);
+            var driver = new RecEquivalenceLiveInputDriver(character.Controller, Scenario.Script);
             driver.ApplyBaseline();
             for (int i = 0; i < options.SettleFrames; i++)
             {
@@ -211,6 +211,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     }
 
                     Time.captureDeltaTime = step.NextDelta();
+                    options.ApplyFrameTimeScale(frame + 1);
 
                     // 再開時点のメッシュは直前のフレームの LateUpdate が書いた値で、その時刻は直前のフレームまでの dt の和。
                     yield return null;
@@ -315,6 +316,7 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
                     }
 
                     Time.captureDeltaTime = step.NextDelta();
+                    options.ApplyFrameTimeScale(frame + 1);
 
                     // コルーチンは全 Update の後に再開する。再開時点のメッシュは直前のフレームの LateUpdate が書いた値。
                     yield return null;
@@ -460,7 +462,9 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         private int MaxFrames(RecLiveRunOptions options)
         {
             float timeScale = options != null && options.TimeScale > 0f ? options.TimeScale : 1f;
-            return (int)Math.Ceiling(Scenario.DurationSeconds / (MinimumFrameSeconds * Math.Min(1f, timeScale))) + 30;
+            // フレームごとの timeScale（0 を含む）を使うときは、時刻の進まないフレームの分だけ余裕を持たせる。
+            int extra = options != null && options.TimeScaleAtFrame != null ? 300 : 30;
+            return (int)Math.Ceiling(Scenario.DurationSeconds / (MinimumFrameSeconds * Math.Min(1f, timeScale))) + extra;
         }
 
         private EquivalenceCharacter Spawn(bool withRecBinding, bool withTimeline)
@@ -610,6 +614,20 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
 
         /// <summary>録画と再生の間の <c>Time.maximumDeltaTime</c>（null なら変えない）。</summary>
         public float? MaximumDeltaTime { get; set; }
+
+        /// <summary>
+        /// 録画・再生のフレームごとの <c>Time.timeScale</c>（引数は録画・再生のフレーム番号。1 以上）。null なら <see cref="TimeScale"/> のまま。
+        /// 0 を返すと、そのフレームの dt が 0 になる（timeScale = 0 の区間。HID-586）。録画と再生の同じフレームに同じ値を設定する。
+        /// </summary>
+        public Func<int, float> TimeScaleAtFrame { get; set; }
+
+        internal void ApplyFrameTimeScale(int frame)
+        {
+            if (TimeScaleAtFrame != null)
+            {
+                Time.timeScale = TimeScaleAtFrame(frame);
+            }
+        }
 
         /// <summary>基準の入力を流してから録画を始めるまでに待つフレーム数（1/60 秒刻み。既定 60）。小さくすると遷移の途中から録画する。</summary>
         public int SettleFrames { get; set; } = 60;

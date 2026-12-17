@@ -191,6 +191,49 @@ namespace Hidano.FacialControl.Timeline.Tests.PlayMode
         /// HID-578: 録画の途中で Analog と目線の入力源が無効になると、ライブでは Analog の表情が消えて目線が rest に戻る。
         /// REC 再生でも validity を記録から戻すので、最後の値を保ち続けずに同じ出力になる（全フレーム・ビット単位）。
         /// </summary>
+        /// <summary>
+        /// HID-586: timeScale = 0 の区間（dt が 0 のフレーム）を含む録画でも、同じ dt の列で再生すれば全フレームがビット単位で一致する。
+        /// dt が 0 のフレームは同じ時刻に始まるが、REC 再生は dt が 0 の呼び出しごとに 1 フレームずつ進む。
+        /// 区間の中でレイヤー weight を毎フレーム変え、同じ時刻のフレームの出力が互いに違うようにする（取り違えると一致しない）。
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ZeroDeltaTimeFrames_RecPlaybackMatchesLiveBitExact()
+        {
+            const int pauseFrom = 20;
+            const int pauseUntil = 30;
+            var options = new RecLiveRunOptions
+            {
+                TimeScaleAtFrame = frame => frame >= pauseFrom && frame < pauseUntil ? 0f : 1f,
+                OnLiveFrame = context =>
+                {
+                    bool paused = context.Frame >= pauseFrom && context.Frame < pauseUntil;
+                    float weight = paused ? (context.Frame % 2 == 0 ? 0.2f : 0.9f) : 1f;
+                    context.Controller.SetLayerWeight(RecEquivalenceSpec.EmotionLayer, weight);
+                },
+            };
+
+            var run = new RecLiveRecordAndReplay(RecEquivalenceScenarios.Get("random-mix-1"), RecEquivalenceFrameStepMode.Fixed60, options);
+            yield return run.Execute(AddFixture);
+
+            EquivalenceFrameTrace live = run.Live;
+            Assert.That(live.GetTime(pauseFrom), Is.EqualTo(live.GetTime(pauseUntil - 1)), "前提: 区間のフレームは同じ時刻");
+            Assert.That(FramesDiffer(live, pauseFrom, pauseFrom + 1), Is.True, "前提: 区間の中で出力が変わる");
+            AssertBitExact(run.Report);
+        }
+
+        private static bool FramesDiffer(EquivalenceFrameTrace trace, int a, int b)
+        {
+            for (int i = 0; i < trace.Channels.Count; i++)
+            {
+                if (trace.GetValue(a, i) != trace.GetValue(b, i))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         [UnityTest]
         public IEnumerator AnalogSourceInvalidatedMidRecording_RecPlaybackMatchesLiveBitExact()
         {
