@@ -19,6 +19,9 @@ namespace Hidano.FacialControl.Application.UseCases
     {
         private static readonly List<Expression> EmptyExpressionList = new List<Expression>(0);
 
+        // 各レイヤーの先頭にある系1（LayerExpressionSource）のスロット数。registry の予約スロットにする（HID-586）。
+        private const int SystemOneSlotCount = 1;
+
         private FacialProfile _profile;
         private readonly ExpressionUseCase _expressionUseCase;
         private string[] _blendShapeNames;
@@ -461,24 +464,6 @@ namespace Hidano.FacialControl.Application.UseCases
         {
             if (!_liveWeightsSuspended) return false;
             _liveWeightsSuspended = false;
-            return true;
-        }
-
-        public void ResetWeightsToDeclared()
-        {
-            if (_layerInterWeights == null) return;
-            for (int l = 0; l < _layerInterWeights.Length; l++)
-            {
-                _layerInterWeights[l] = 1f;
-            }
-        }
-
-        public bool TrySetBaselineLayerWeight(string layerName, float weight)
-        {
-            int layerIdx = FindLayerIndex(layerName);
-            if (layerIdx < 0) return false;
-            float clamped = Clamp01(weight);
-            _layerInterWeights[layerIdx] = clamped;
             return true;
         }
 
@@ -1139,7 +1124,9 @@ namespace Hidano.FacialControl.Application.UseCases
                 }
             }
 
-            _registry = new LayerInputSourceRegistry(_profile, bsCount, bindings, bindingSlotIds);
+            // スロット 0（系1）は予約にする: 同じ id "input" の入力源を後付け・解放しても系1 を置き換えない（HID-586）。
+            _registry = new LayerInputSourceRegistry(
+                _profile, bsCount, bindings, bindingSlotIds, reservedSlotsPerLayer: SystemOneSlotCount);
             _aggregator = new LayerInputSourceAggregator(_registry, bsCount);
             _aggregator.SetSourceValueObserver(_sourceValueObserver);
             if (_expressionSuppression != null)
@@ -1170,13 +1157,12 @@ namespace Hidano.FacialControl.Application.UseCases
             // スロットに入っているのはレイヤー別の子スタック（HID-418）で、全レイヤー分を合わせると親のスタックと同じ集合になる。
             if (_registry != null)
             {
-                // slot 0 は通常は系1（LayerExpressionSource。対象外）。ただし id が同じ "input" の入力源を後付けすると
-                // slot 0 が置き換わるので、slot 0 も型で判定する。REC の再生（HID-582）は記録から型を区別できないため
-                // slot 1 以降で読む（この置き換えのケースだけライブとずれる）。
+                // slot 0 は常に系1（LayerExpressionSource。対象外。予約スロットなので置き換わらない。HID-586）。
+                // REC の再生（HID-582）も記録の slot 1 以降で読むので、ライブと同じ範囲になる。
                 for (int l = 0; l < _registry.LayerCount; l++)
                 {
                     int sourceCount = _registry.GetSourceCountForLayer(l);
-                    for (int s = 0; s < sourceCount; s++)
+                    for (int s = SystemOneSlotCount; s < sourceCount; s++)
                     {
                         if (_registry.GetSource(l, s) is ExpressionTriggerInputSourceBase trigger)
                         {

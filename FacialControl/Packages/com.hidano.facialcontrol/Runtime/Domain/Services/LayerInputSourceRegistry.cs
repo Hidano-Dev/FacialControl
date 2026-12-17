@@ -46,6 +46,12 @@ namespace Hidano.FacialControl.Domain.Services
         /// <summary>1 入力源が書込む BlendShape の個数。scratch slice の長さに等しい。</summary>
         public int BlendShapeCount { get; }
 
+        /// <summary>
+        /// 各レイヤーの先頭の予約スロット数。予約スロットは id で引けず（<see cref="FindSourceIndex"/> の対象外）、
+        /// <see cref="TryAddSource(int, IInputSource, string)"/> の重複判定・<see cref="TryRemoveSource"/> の対象にもならない。
+        /// </summary>
+        public int ReservedSlotsPerLayer { get; }
+
         private IInputSource[] _sources;                // 2D を flat で [l * Max + s] に格納
         private string[] _slotIds;                      // スロットの同定キー（レイヤー宣言 id。未指定なら source.Id）
         private int _maxSourcesPerLayer;                // MaxSourcesPerLayer の backing field
@@ -81,6 +87,21 @@ namespace Hidano.FacialControl.Domain.Services
             int blendShapeCount,
             IReadOnlyList<(int layerIdx, int sourceIdx, IInputSource source)> bindings,
             IReadOnlyList<string> bindingSlotIds)
+            : this(profile, blendShapeCount, bindings, bindingSlotIds, 0)
+        {
+        }
+
+        /// <param name="reservedSlotsPerLayer">
+        /// 各レイヤーの先頭から何スロットを予約にするか（0 以上）。予約スロットは id では引けず
+        /// （<see cref="FindSourceIndex"/> が見ない）、同じ id の入力源を足しても置き換わらず、id で外すこともできない。
+        /// <c>LayerUseCase</c> は系1 のスロット 0 を予約にする（HID-586）。
+        /// </param>
+        public LayerInputSourceRegistry(
+            FacialProfile profile,
+            int blendShapeCount,
+            IReadOnlyList<(int layerIdx, int sourceIdx, IInputSource source)> bindings,
+            IReadOnlyList<string> bindingSlotIds,
+            int reservedSlotsPerLayer)
         {
             if (bindings == null)
             {
@@ -93,6 +114,13 @@ namespace Hidano.FacialControl.Domain.Services
                     "blendShapeCount は 0 以上を指定してください。");
             }
 
+            if (reservedSlotsPerLayer < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(reservedSlotsPerLayer), reservedSlotsPerLayer,
+                    "reservedSlotsPerLayer は 0 以上を指定してください。");
+            }
+
+            ReservedSlotsPerLayer = reservedSlotsPerLayer;
             LayerCount = profile.Layers.Length;
             BlendShapeCount = blendShapeCount;
 
@@ -194,6 +222,7 @@ namespace Hidano.FacialControl.Domain.Services
 
         /// <summary>
         /// 指定レイヤーでスロット同定キーが <paramref name="slotId"/> に一致する sourceIdx を返す。無ければ -1。
+        /// 予約スロット（<see cref="ReservedSlotsPerLayer"/>）は見ない。
         /// </summary>
         public int FindSourceIndex(int layerIdx, string slotId)
         {
@@ -203,7 +232,7 @@ namespace Hidano.FacialControl.Domain.Services
             }
 
             int count = _sourceCounts[layerIdx];
-            for (int s = 0; s < count; s++)
+            for (int s = ReservedSlotsPerLayer; s < count; s++)
             {
                 if (string.Equals(_slotIds[(layerIdx * MaxSourcesPerLayer) + s], slotId, StringComparison.Ordinal))
                 {
