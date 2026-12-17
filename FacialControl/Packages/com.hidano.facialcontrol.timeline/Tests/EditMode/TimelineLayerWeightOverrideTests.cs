@@ -174,13 +174,6 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
                 return true;
             }
 
-            public void ResetWeightsToDeclared()
-            {
-                throw new NotSupportedException("開始時の値ではなく宣言値に戻すため、Timeline からは呼ばない");
-            }
-
-            public bool TrySetBaselineLayerWeight(string layerName, float weight) => TryInjectLayerWeight(layerName, weight);
-
             public bool TryInjectLayerWeight(string layerName, float weight)
             {
                 if (!LayerWeights.ContainsKey(layerName))
