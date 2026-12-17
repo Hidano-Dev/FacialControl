@@ -113,6 +113,45 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             Assert.That(observer.LastGaze.Y, Is.EqualTo(-0.2f));
         }
 
+        [Test]
+        public void TryStartSourceOutputReplay_OnlyRightEyeRecordedWithLiveLeftSource_PublishesLiveGazeLikeLive()
+        {
+            // 左目のボーンだけ解決できないと、記録には右目のエントリしか入らない。ライブは左目の入力を優先して送るので、
+            // 右目の記録値を送るとライブと食い違う。左目を記録から再現できないので、ライブの入力源を読む。
+            var observer = new GazeObserverBinding { Slug = "gaze-observer" };
+            var gaze = new GazeSourceBinding { Slug = "live-gaze", Source = new FixedGazeSource(0.3f, -0.2f) };
+            FacialController controller = CreateController(withBias: false, out _, observer, gaze);
+            SourceOutputFrame frame = RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+            frame.SetGazeLayout(new[] { GazeSourceIdConvention.DefaultChannelId }, new[] { false });
+            frame.CaptureGaze(0, true, 0.9f, 0.9f);
+
+            Assert.That(controller.TryStartSourceOutputReplay(snapshot, new FixedFrameSource(frame)), Is.True);
+            InvokeLateUpdate(controller);
+
+            Assert.That(observer.HasGaze, Is.True);
+            Assert.That(observer.LastGaze.X, Is.EqualTo(0.3f), "右目の記録値ではなく、左目のライブの入力");
+            Assert.That(observer.LastGaze.Y, Is.EqualTo(-0.2f));
+        }
+
+        [Test]
+        public void TryStartSourceOutputReplay_OnlyLeftEyeRecorded_PublishesRecordedLeftGaze()
+        {
+            // 左目の記録があれば、右目の記録が無くても左目の記録値を送る（ライブの規則でも左目が優先）。
+            var observer = new GazeObserverBinding { Slug = "gaze-observer" };
+            var gaze = new GazeSourceBinding { Slug = "live-gaze", Source = new FixedGazeSource(0.3f, -0.2f) };
+            FacialController controller = CreateController(withBias: false, out _, observer, gaze);
+            SourceOutputFrame frame = RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+            frame.SetGazeLayout(new[] { GazeSourceIdConvention.DefaultChannelId }, new[] { true });
+            frame.CaptureGaze(0, true, 0.9f, 0.7f);
+
+            Assert.That(controller.TryStartSourceOutputReplay(snapshot, new FixedFrameSource(frame)), Is.True);
+            InvokeLateUpdate(controller);
+
+            Assert.That(observer.HasGaze, Is.True);
+            Assert.That(observer.LastGaze.X, Is.EqualTo(0.9f));
+            Assert.That(observer.LastGaze.Y, Is.EqualTo(0.7f));
+        }
+
         private static SourceOutputFrame RecordFrameWithGaze(FacialController controller, out DownstreamConfigSnapshot snapshot)
         {
             var sink = new LastFrameSink();

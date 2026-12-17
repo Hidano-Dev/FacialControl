@@ -73,6 +73,14 @@ namespace Hidano.FacialControl.Adapters.Playable
         private IReadOnlyList<GazeChannel> _gazeChannels = Array.Empty<GazeChannel>();
         private readonly List<string> _gazeChannelIds = new List<string>();
         private GazeSnapshot[] _gazeSnapshotBuffer = Array.Empty<GazeSnapshot>();
+
+        // 再生中に送る目線の値を作るための、ライブの目線 channel → 記録の設定・エントリの表（HID-586）。
+        private GazeChannelConfigSnapshot[] _replayGazeConfigs;
+        private int[] _replayGazeLeftEntries;
+        private int[] _replayGazeRightEntries;
+        private DownstreamConfigSnapshot _replayGazeMapSnapshot;
+        private SourceOutputFrame _replayGazeMapFrame;
+        private int _replayGazeMapVersion;
         private readonly HashSet<string> _gazeSubscriptionIds =
             new HashSet<string>(StringComparer.Ordinal);
         // 宣言（Layer.inputSources）の無い後付け接続（TryBindLayerInputSource）と状態入力源登録
@@ -825,36 +833,47 @@ namespace Hidano.FacialControl.Adapters.Playable
             return new ReadOnlySpan<GazeSnapshot>(_gazeSnapshotBuffer, 0, count);
         }
 
-        // 記録した目線の入力（目ごとの xy と validity）と記録の開始時の目線の設定から、ライブの
-        // TryBuildGazeSnapshot と同じ規則（左目の入力 → 無ければ右目の入力、バイアスは適用度から）で送る値を作る。
-        // 記録に入るのは目線ボーンを解決できた目の入力だけなので、記録にエントリの無い channel（ボーンの無いモデル等）は
-        // ライブの入力源の xy を読む（再生前と同じ。バイアスは記録の開始時の設定と再生の適用度で掛ける）。
+        // 再生中に送る目線の値を、ライブの TryBuildGazeSnapshot と同じ規則（ライブの目線 channel ごとに、左目の入力 →
+        // 無ければ右目の入力、バイアスは適用度から）で、記録した目線の入力と記録の開始時の設定から作る。
+        // 走査するのはライブの channel（プロファイルの設定）だけで、channel → 記録のエントリの対応はレイアウトが
+        // 変わったときだけ作り直す（記録の channel 数・エントリ数に比例した処理を毎フレームしない）。
+        // 記録に入るのは目線ボーンを解決できた目の入力だけなので、記録にエントリの無い目にライブの入力源があるときは、
+        // その目を記録から再現できない。このときは channel ごとライブの入力源を読む（再生前と同じ）。
         private ReadOnlySpan<GazeSnapshot> BuildReplayedGazeSnapshotSpan(SourceOutputFrame frame, DownstreamConfigSnapshot snapshot)
         {
-            var channels = snapshot.GazeChannels;
-            if (channels.Count == 0)
+            if (_gazeChannels == null || _gazeChannels.Count == 0)
             {
                 return Array.Empty<GazeSnapshot>();
             }
 
-            EnsureGazeSnapshotBufferCapacity(channels.Count);
+            EnsureGazeSnapshotBufferCapacity(_gazeChannels.Count);
+            EnsureReplayGazeMap(frame, snapshot);
 
             int count = 0;
-            for (int i = 0; i < channels.Count; i++)
+            for (int i = 0; i < _gazeChannels.Count; i++)
             {
-                GazeChannelConfigSnapshot channel = channels[i];
-                if (channel == null || string.IsNullOrEmpty(channel.ChannelId))
+                GazeChannel channel = _gazeChannels[i];
+                GazeChannelConfigSnapshot config = _replayGazeConfigs[i];
+                if (channel == null || string.IsNullOrEmpty(channel.id))
                 {
                     continue;
                 }
 
-                bool hasBias = GazeExpressionBias.HasSnapshotEntries(channel);
-                float x;
-                float y;
-                bool hasInput = HasReplayedGazeEntry(frame, channel.ChannelId)
-                    ? TryReadReplayedGaze(frame, channel.ChannelId, true, out x, out y)
-                        || TryReadReplayedGaze(frame, channel.ChannelId, false, out x, out y)
-                    : TryReadLiveGaze(channel.ChannelId, out x, out y);
+                if (config == null)
+                {
+                    // 記録の開始時に無かった channel は記録から計算できないので、ライブの値を送る。
+                    if (TryBuildGazeSnapshot(channel, out GazeSnapshot live))
+                    {
+                        _gazeSnapshotBuffer[count] = live;
+                        count++;
+                    }
+
+                    continue;
+                }
+
+                bool hasBias = GazeExpressionBias.HasSnapshotEntries(config);
+                bool hasInput = TryReadReplayedGazeInput(
+                    frame, channel, _replayGazeLeftEntries[i], _replayGazeRightEntries[i], out float x, out float y);
                 if (!hasInput && !hasBias)
                 {
                     continue;
@@ -862,76 +881,146 @@ namespace Hidano.FacialControl.Adapters.Playable
 
                 if (hasBias)
                 {
-                    y = GazeExpressionBias.ApplyToYFromSnapshot(channel, this, y);
+                    y = GazeExpressionBias.ApplyToYFromSnapshot(config, this, y);
                 }
 
-                _gazeSnapshotBuffer[count] = new GazeSnapshot(channel.ChannelId, x, y);
+                _gazeSnapshotBuffer[count] = new GazeSnapshot(channel.id, x, y);
                 count++;
             }
 
             return new ReadOnlySpan<GazeSnapshot>(_gazeSnapshotBuffer, 0, count);
         }
 
-        private static bool HasReplayedGazeEntry(SourceOutputFrame frame, string channelId)
+        // 左目 → 右目の順に、記録のエントリがあればその入力、無ければライブの入力源の有無で決める。
+        private bool TryReadReplayedGazeInput(
+            SourceOutputFrame frame, GazeChannel channel, int leftEntry, int rightEntry, out float x, out float y)
         {
-            for (int e = 0; e < frame.GazeCount; e++)
+            x = 0f;
+            y = 0f;
+            IAnalogInputSource liveLeft = null;
+            IAnalogInputSource liveRight = null;
+            if ((leftEntry < 0 || rightEntry < 0)
+                && _inputSourceRegistry != null
+                && GazeChannelResolver.TryResolve(channel, _inputSourceRegistry, out ResolvedGazeInputSources sources))
             {
-                if (string.Equals(frame.GetGazeChannelId(e), channelId, StringComparison.Ordinal))
+                liveLeft = sources.LeftSource;
+                liveRight = sources.RightSource;
+            }
+
+            if (leftEntry >= 0)
+            {
+                if (TryReadGazeEntry(frame, leftEntry, out x, out y))
                 {
                     return true;
                 }
             }
+            else if (liveLeft != null)
+            {
+                return ReadLiveGaze(liveLeft, liveRight, out x, out y);
+            }
 
-            return false;
+            if (rightEntry >= 0)
+            {
+                return TryReadGazeEntry(frame, rightEntry, out x, out y);
+            }
+
+            // 左目は記録どおり入力なし（またはライブにも入力源が無い）。右目は記録が無いのでライブの入力源を読む。
+            return GazeInputReader.TryReadXY(liveRight, out x, out y);
         }
 
-        // ライブの目線の入力源の xy（バイアスを掛ける前）。TryBuildGazeSnapshot と同じく左 → 右の順に読む。
-        private bool TryReadLiveGaze(string channelId, out float x, out float y)
+        private static bool ReadLiveGaze(IAnalogInputSource left, IAnalogInputSource right, out float x, out float y)
         {
+            return GazeInputReader.TryReadXY(left, out x, out y)
+                || GazeInputReader.TryReadXY(right, out x, out y);
+        }
+
+        private static bool TryReadGazeEntry(SourceOutputFrame frame, int entry, out float x, out float y)
+        {
+            if (frame.IsGazePresent(entry) && frame.IsGazeValid(entry))
+            {
+                x = frame.GetGazeX(entry);
+                y = frame.GetGazeY(entry);
+                return true;
+            }
+
             x = 0f;
             y = 0f;
-            if (_gazeChannels == null || _inputSourceRegistry == null)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < _gazeChannels.Count; i++)
-            {
-                GazeChannel channel = _gazeChannels[i];
-                if (channel == null || !string.Equals(channel.id, channelId, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                return GazeChannelResolver.TryResolve(channel, _inputSourceRegistry, out ResolvedGazeInputSources sources)
-                    && (GazeInputReader.TryReadXY(sources.LeftSource, out x, out y)
-                        || GazeInputReader.TryReadXY(sources.RightSource, out x, out y));
-            }
-
             return false;
         }
 
-        private static bool TryReadReplayedGaze(SourceOutputFrame frame, string channelId, bool isLeftEye, out float x, out float y)
+        // ライブの目線 channel ごとに、記録の開始時の設定と、記録の目線のエントリ（左右それぞれ最初に一致したもの）を引く表。
+        // 設定は再生の開始時（または channel 数が変わったとき）、エントリはレイアウトが変わったときだけ引き直す（確保しない）。
+        private void EnsureReplayGazeMap(SourceOutputFrame frame, DownstreamConfigSnapshot snapshot)
         {
-            for (int e = 0; e < frame.GazeCount; e++)
+            int channelCount = _gazeChannels.Count;
+            bool resized = _replayGazeConfigs == null || _replayGazeConfigs.Length != channelCount;
+            if (resized)
             {
-                if (frame.IsGazeLeftEye(e) == isLeftEye
-                    && string.Equals(frame.GetGazeChannelId(e), channelId, StringComparison.Ordinal))
+                _replayGazeConfigs = new GazeChannelConfigSnapshot[channelCount];
+                _replayGazeLeftEntries = new int[channelCount];
+                _replayGazeRightEntries = new int[channelCount];
+            }
+
+            if (resized || !ReferenceEquals(snapshot, _replayGazeMapSnapshot))
+            {
+                _replayGazeMapSnapshot = snapshot;
+                for (int i = 0; i < channelCount; i++)
                 {
-                    if (frame.IsGazePresent(e) && frame.IsGazeValid(e))
+                    GazeChannel channel = _gazeChannels[i];
+                    _replayGazeConfigs[i] = channel == null ? null : FindGazeConfigSnapshot(snapshot, channel.id);
+                }
+            }
+
+            if (resized || !ReferenceEquals(frame, _replayGazeMapFrame) || frame.LayoutVersion != _replayGazeMapVersion)
+            {
+                _replayGazeMapFrame = frame;
+                _replayGazeMapVersion = frame.LayoutVersion;
+                for (int i = 0; i < channelCount; i++)
+                {
+                    GazeChannel channel = _gazeChannels[i];
+                    string channelId = channel != null ? channel.id : null;
+                    int left = -1;
+                    int right = -1;
+                    for (int e = 0; channelId != null && e < frame.GazeCount && (left < 0 || right < 0); e++)
                     {
-                        x = frame.GetGazeX(e);
-                        y = frame.GetGazeY(e);
-                        return true;
+                        if (!string.Equals(frame.GetGazeChannelId(e), channelId, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        if (frame.IsGazeLeftEye(e))
+                        {
+                            if (left < 0) left = e;
+                        }
+                        else if (right < 0)
+                        {
+                            right = e;
+                        }
                     }
 
-                    break;
+                    _replayGazeLeftEntries[i] = left;
+                    _replayGazeRightEntries[i] = right;
+                }
+            }
+        }
+
+        private static GazeChannelConfigSnapshot FindGazeConfigSnapshot(DownstreamConfigSnapshot snapshot, string channelId)
+        {
+            if (snapshot == null || string.IsNullOrEmpty(channelId))
+            {
+                return null;
+            }
+
+            var channels = snapshot.GazeChannels;
+            for (int c = 0; c < channels.Count; c++)
+            {
+                if (channels[c] != null && string.Equals(channels[c].ChannelId, channelId, StringComparison.Ordinal))
+                {
+                    return channels[c];
                 }
             }
 
-            x = 0f;
-            y = 0f;
-            return false;
+            return null;
         }
 
         private void EnsureGazeSnapshotBufferCapacity(int count)
