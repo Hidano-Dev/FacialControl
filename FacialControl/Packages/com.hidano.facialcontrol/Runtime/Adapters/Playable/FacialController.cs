@@ -799,6 +799,12 @@ namespace Hidano.FacialControl.Adapters.Playable
 
         private ReadOnlySpan<GazeSnapshot> BuildGazeSnapshotSpan()
         {
+            // 記録の再生中（HID-582）は、BlendShape と同じく目線の値も記録から計算し直したものを送る（HID-586）。
+            if (_sourceOutputReplayFrame != null && _sourceOutputReplaySnapshot != null)
+            {
+                return BuildReplayedGazeSnapshotSpan(_sourceOutputReplayFrame, _sourceOutputReplaySnapshot);
+            }
+
             if (_gazeChannels == null || _gazeChannels.Count == 0 || _inputSourceRegistry == null)
             {
                 return Array.Empty<GazeSnapshot>();
@@ -817,6 +823,71 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
 
             return new ReadOnlySpan<GazeSnapshot>(_gazeSnapshotBuffer, 0, count);
+        }
+
+        // 記録した目線の入力（目ごとの xy と validity）と記録の開始時の目線の設定から、ライブの
+        // TryBuildGazeSnapshot と同じ規則（左目の入力 → 無ければ右目の入力、バイアスは適用度から）で送る値を作る。
+        // 記録に入るのは目線ボーンを解決できた目の入力だけなので、ボーンの無い channel は入力なしとして扱う。
+        private ReadOnlySpan<GazeSnapshot> BuildReplayedGazeSnapshotSpan(SourceOutputFrame frame, DownstreamConfigSnapshot snapshot)
+        {
+            var channels = snapshot.GazeChannels;
+            if (channels.Count == 0)
+            {
+                return Array.Empty<GazeSnapshot>();
+            }
+
+            EnsureGazeSnapshotBufferCapacity(channels.Count);
+
+            int count = 0;
+            for (int i = 0; i < channels.Count; i++)
+            {
+                GazeChannelConfigSnapshot channel = channels[i];
+                if (channel == null || string.IsNullOrEmpty(channel.ChannelId))
+                {
+                    continue;
+                }
+
+                bool hasBias = GazeExpressionBias.HasSnapshotEntries(channel);
+                bool hasInput = TryReadReplayedGaze(frame, channel.ChannelId, true, out float x, out float y)
+                    || TryReadReplayedGaze(frame, channel.ChannelId, false, out x, out y);
+                if (!hasInput && !hasBias)
+                {
+                    continue;
+                }
+
+                if (hasBias)
+                {
+                    y = GazeExpressionBias.ApplyToYFromSnapshot(channel, this, y);
+                }
+
+                _gazeSnapshotBuffer[count] = new GazeSnapshot(channel.ChannelId, x, y);
+                count++;
+            }
+
+            return new ReadOnlySpan<GazeSnapshot>(_gazeSnapshotBuffer, 0, count);
+        }
+
+        private static bool TryReadReplayedGaze(SourceOutputFrame frame, string channelId, bool isLeftEye, out float x, out float y)
+        {
+            for (int e = 0; e < frame.GazeCount; e++)
+            {
+                if (frame.IsGazeLeftEye(e) == isLeftEye
+                    && string.Equals(frame.GetGazeChannelId(e), channelId, StringComparison.Ordinal))
+                {
+                    if (frame.IsGazePresent(e) && frame.IsGazeValid(e))
+                    {
+                        x = frame.GetGazeX(e);
+                        y = frame.GetGazeY(e);
+                        return true;
+                    }
+
+                    break;
+                }
+            }
+
+            x = 0f;
+            y = 0f;
+            return false;
         }
 
         private void EnsureGazeSnapshotBufferCapacity(int count)

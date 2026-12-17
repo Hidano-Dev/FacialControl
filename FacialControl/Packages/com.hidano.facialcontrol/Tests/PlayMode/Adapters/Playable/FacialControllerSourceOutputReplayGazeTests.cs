@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject;
+using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
@@ -71,6 +72,29 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             Assert.That(Quaternion.Angle(leftEye.localRotation, live), Is.LessThan(1e-4f), "止めた後は目線がライブに戻る");
         }
 
+        [Test]
+        public void TryStartSourceOutputReplay_PublishesRecordedGazeToOutputObservers()
+        {
+            // OSC 送信などの出力の購読者へ渡す目線の値も、再生中は記録の値にする（BlendShape と同じ。HID-586）。
+            var observer = new GazeObserverBinding { Slug = "gaze-observer" };
+            FacialController controller = CreateController(withBias: false, out _, observer);
+            SourceOutputFrame frame = RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+            InvokeLateUpdate(controller);
+            Assert.That(observer.HasGaze, Is.False, "fixture: ライブには目線の入力もバイアスも無いので目線の値を送らない");
+
+            Assert.That(controller.TryStartSourceOutputReplay(snapshot, new FixedFrameSource(frame)), Is.True);
+            InvokeLateUpdate(controller);
+
+            Assert.That(observer.HasGaze, Is.True, "再生中は記録した目線の値を送る");
+            Assert.That(observer.LastGaze.ChannelId, Is.EqualTo(GazeSourceIdConvention.DefaultChannelId));
+            Assert.That(observer.LastGaze.X, Is.EqualTo(0.8f));
+            Assert.That(observer.LastGaze.Y, Is.EqualTo(0.5f));
+
+            controller.StopSourceOutputReplay();
+            InvokeLateUpdate(controller);
+            Assert.That(observer.HasGaze, Is.False, "停止するとライブの目線（入力なし）に戻る");
+        }
+
         private static SourceOutputFrame RecordFrameWithGaze(FacialController controller, out DownstreamConfigSnapshot snapshot)
         {
             var sink = new LastFrameSink();
@@ -91,7 +115,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             return frame;
         }
 
-        private FacialController CreateController(bool withBias, out Transform leftEye)
+        private FacialController CreateController(bool withBias, out Transform leftEye, AdapterBindingBase binding = null)
         {
             _gameObject = new GameObject("FacialControllerSourceOutputReplayGazeTests");
             _gameObject.AddComponent<Animator>();
@@ -128,6 +152,11 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             }
 
             _profileAsset.WritableGazeChannels.Add(channel);
+            if (binding != null)
+            {
+                _profileAsset.WritableAdapterBindings.Add(binding);
+            }
+
             controller.CharacterSO = _profileAsset;
             controller.Initialize();
             Assert.That(controller.IsInitialized, Is.True, "fixture: 初期化できる");
@@ -157,6 +186,34 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             }
 
             public void OnCaptureStopped() { }
+        }
+
+        // 出力の購読者（OSC 送信と同じ口）。最後に受け取った目線の値を覚える。
+        [Serializable]
+        private sealed class GazeObserverBinding : AdapterBindingBase, IFacialOutputObserver
+        {
+            [NonSerialized] public bool HasGaze;
+            [NonSerialized] public GazeSnapshot LastGaze;
+
+            private IFacialOutputBus _bus;
+
+            public override void OnStart(in AdapterBuildContext ctx)
+            {
+                _bus = ctx.FacialOutputBus;
+                _bus.Subscribe(this);
+            }
+
+            public void OnFacialOutputPublished(ReadOnlySpan<float> postBlendValues, ReadOnlySpan<GazeSnapshot> gazeSnapshots)
+            {
+                HasGaze = gazeSnapshots.Length > 0;
+                LastGaze = HasGaze ? gazeSnapshots[0] : default;
+            }
+
+            public override void Dispose()
+            {
+                _bus?.Unsubscribe(this);
+                _bus = null;
+            }
         }
 
         private sealed class FixedFrameSource : ISourceOutputFrameSource
