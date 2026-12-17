@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -406,16 +407,35 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         }
 
         /// <summary>
-        /// 旧形式（v1）の記録を書き出す。v1 は読まないので、往復検証（HID-585 で v2 から作り直す。Ignore 中）の fixture だけが使う。
+        /// 旧形式（v1）のヘッダだけのバイト列を作る。v1 は読まない（HID-576）ので、読み込みが v1 を拒否することを確かめるテスト専用。
         /// </summary>
-        public static void Write(string path, RecTimeline timeline)
+        /// <remarks>
+        /// v1 と v2 はヘッダの並び（マジック <c>FREC</c> + 版 uint16 + flags uint16 + 開始時刻 int64、いずれも little endian）が同じで、
+        /// 読み込み側（<c>RecFrameFormat.TryRead</c>）は版が
+        /// <see cref="RecFrameFormat.LegacyFormatVersion"/> なら本体を読む前に拒否する。そのため本体は書かない。
+        /// </remarks>
+        public static byte[] BuildLegacyV1Header()
+        {
+            var bytes = new byte[RecFrameFormat.HeaderSize];
+            bytes[0] = (byte)'F';
+            bytes[1] = (byte)'R';
+            bytes[2] = (byte)'E';
+            bytes[3] = (byte)'C';
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(4, 2), RecFrameFormat.LegacyFormatVersion);
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(6, 2), 0);
+            BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(8, 8), StartedAtUnixMilliseconds);
+            return bytes;
+        }
+
+        /// <summary>旧形式（v1）のヘッダだけのファイルを書き出す（<see cref="BuildLegacyV1Header"/>）。親ディレクトリは呼び出し側が用意する。</summary>
+        public static void WriteLegacyV1Header(string path)
         {
             if (string.IsNullOrEmpty(path))
             {
                 throw new ArgumentException("path must be non-empty.", nameof(path));
             }
 
-            File.WriteAllBytes(path, RecBinaryFormat.Serialize(timeline, StartedAtUnixMilliseconds));
+            File.WriteAllBytes(path, BuildLegacyV1Header());
         }
     }
 }

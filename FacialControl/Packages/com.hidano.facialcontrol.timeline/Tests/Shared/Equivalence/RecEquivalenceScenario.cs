@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Hidano.FacialControl.Domain.Models;
-using Hidano.FacialControl.Rec.Domain.Models;
 
 namespace Hidano.FacialControl.Timeline.Tests.Shared
 {
@@ -20,7 +19,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public const string ContributeMask = "contribute-mask";
     }
 
-    /// <summary>REC の記録 1 本分のシナリオ（合成した <see cref="RecTimeline"/> と、レポート用のイベント一覧）。</summary>
+    /// <summary>REC の記録 1 本分のシナリオ（ライブに流す入力の台本 <see cref="RecEquivalenceInputScript"/> と、レポート用のイベント一覧）。</summary>
     public sealed class RecEquivalenceScenario
     {
         internal RecEquivalenceScenario(
@@ -28,7 +27,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             int seed,
             IReadOnlyList<string> tags,
             double durationSeconds,
-            RecTimeline timeline,
+            RecEquivalenceInputScript script,
             IReadOnlyList<RecEquivalenceEventInfo> events,
             RecEquivalenceSpec.ProfileVariant profile = null)
         {
@@ -36,7 +35,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             Seed = seed;
             Tags = tags;
             DurationSeconds = durationSeconds;
-            Timeline = timeline;
+            Script = script;
             Events = events;
             Profile = profile ?? RecEquivalenceSpec.ProfileVariant.Standard;
         }
@@ -52,7 +51,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
         public double DurationSeconds { get; }
 
-        public RecTimeline Timeline { get; }
+        /// <summary>ライブのキャラクターへ流す入力の台本（記録開始時の状態と時刻付きの入力）。</summary>
+        public RecEquivalenceInputScript Script { get; }
 
         /// <summary>時刻順のイベント（基準は時刻 0）。レポートで不一致の前後を示すのに使う。</summary>
         public IReadOnlyList<RecEquivalenceEventInfo> Events { get; }
@@ -95,7 +95,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
     }
 
     /// <summary>
-    /// シナリオの記録を組み立てる。source / expression / layer の id 表は使った分だけ作る（使わない入力源を REC 再生に乗っ取らせない）。
+    /// シナリオの入力の台本を組み立てる。レイヤー weight の基準は、weight を動かしたレイヤーにだけ宣言値 1 を置く。
     /// </summary>
     public sealed class RecEquivalenceScenarioBuilder
     {
@@ -103,13 +103,11 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         private readonly int _seed;
         private readonly double _durationSeconds;
         private readonly List<string> _tags = new List<string>();
-        private readonly List<string> _sourceIds = new List<string>();
-        private readonly List<string> _expressionIds = new List<string>();
         private readonly List<string> _layerIds = new List<string>();
         private readonly List<PendingEvent> _events = new List<PendingEvent>();
-        private readonly List<RecBaselineState.TriggerEntry> _baselineTriggers = new List<RecBaselineState.TriggerEntry>();
-        private readonly List<RecBaselineState.AnalogEntry> _baselineAnalogs = new List<RecBaselineState.AnalogEntry>();
-        private readonly List<RecBaselineState.ValueProviderEntry> _baselineValueProviders = new List<RecBaselineState.ValueProviderEntry>();
+        private readonly List<RecEquivalenceInitialState.TriggerEntry> _baselineTriggers = new List<RecEquivalenceInitialState.TriggerEntry>();
+        private readonly List<RecEquivalenceInitialState.AnalogEntry> _baselineAnalogs = new List<RecEquivalenceInitialState.AnalogEntry>();
+        private readonly List<RecEquivalenceInitialState.ValueProviderEntry> _baselineValueProviders = new List<RecEquivalenceInitialState.ValueProviderEntry>();
         private readonly List<LayerWeightEntry> _baselineLayerWeights = new List<LayerWeightEntry>();
         private readonly List<RecEquivalenceEventInfo> _baselineInfos = new List<RecEquivalenceEventInfo>();
         private bool _hasAnalogExpressionBaseline;
@@ -148,9 +146,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         {
             Tag(RecEquivalenceTags.ExpressionTransition);
             AddEvent(
-                RecEvent.CreateTriggerOn(timeSeconds, SourceIndex(RecEquivalenceSpec.TriggerSourceId), ExpressionIndex(expressionId)),
-                Array.Empty<float>(),
-                null,
+                RecEquivalenceInput.TriggerOn(timeSeconds, RecEquivalenceSpec.TriggerSourceId, expressionId),
                 "TriggerOn " + expressionId);
             return this;
         }
@@ -159,36 +155,27 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         {
             Tag(RecEquivalenceTags.ExpressionTransition);
             AddEvent(
-                RecEvent.CreateTriggerOff(timeSeconds, SourceIndex(RecEquivalenceSpec.TriggerSourceId), ExpressionIndex(expressionId)),
-                Array.Empty<float>(),
-                null,
+                RecEquivalenceInput.TriggerOff(timeSeconds, RecEquivalenceSpec.TriggerSourceId, expressionId),
                 "TriggerOff " + expressionId);
             return this;
         }
 
-        /// <summary>録画開始時に押されていた表情（REC の基準 kind 5）。</summary>
+        /// <summary>録画開始時に押されていた表情（記録開始前に入力源へ流しておく）。</summary>
         public RecEquivalenceScenarioBuilder BaselineTrigger(params string[] expressionIds)
         {
             Tag(RecEquivalenceTags.Baseline);
             Tag(RecEquivalenceTags.ExpressionTransition);
-            SourceIndex(RecEquivalenceSpec.TriggerSourceId);
-            for (int i = 0; i < expressionIds.Length; i++)
-            {
-                ExpressionIndex(expressionIds[i]);
-            }
-
-            _baselineTriggers.Add(new RecBaselineState.TriggerEntry(RecEquivalenceSpec.TriggerSourceId, expressionIds));
+            _baselineTriggers.Add(new RecEquivalenceInitialState.TriggerEntry(RecEquivalenceSpec.TriggerSourceId, expressionIds));
             _baselineInfos.Add(new RecEquivalenceEventInfo(0d, "Baseline trigger [" + string.Join(", ", expressionIds) + "]"));
             return this;
         }
 
-        /// <summary>録画開始時の目線（REC の基準 kind 6）。</summary>
+        /// <summary>録画開始時の目線（記録開始前に入力源へ流しておく）。</summary>
         public RecEquivalenceScenarioBuilder BaselineGaze(float x, float y)
         {
             Tag(RecEquivalenceTags.Baseline);
             Tag(RecEquivalenceTags.Gaze);
-            SourceIndex(RecEquivalenceSpec.GazeSourceId);
-            _baselineAnalogs.Add(new RecBaselineState.AnalogEntry(RecEquivalenceSpec.GazeSourceId, new[] { x, y }));
+            _baselineAnalogs.Add(new RecEquivalenceInitialState.AnalogEntry(RecEquivalenceSpec.GazeSourceId, new[] { x, y }));
             _baselineInfos.Add(new RecEquivalenceEventInfo(0d, "Baseline gaze " + Format(x) + ", " + Format(y)));
             return this;
         }
@@ -197,9 +184,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         {
             Tag(RecEquivalenceTags.Gaze);
             AddEvent(
-                RecEvent.CreateAnalogSample(timeSeconds, SourceIndex(RecEquivalenceSpec.GazeSourceId), 2),
-                new[] { x, y },
-                null,
+                RecEquivalenceInput.AnalogSample(timeSeconds, RecEquivalenceSpec.GazeSourceId, new[] { x, y }),
                 "Gaze " + Format(x) + ", " + Format(y));
             return this;
         }
@@ -218,9 +203,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         {
             Tag(RecEquivalenceTags.Analog);
             AddEvent(
-                RecEvent.CreateAnalogSample(timeSeconds, SourceIndex(RecEquivalenceSpec.AnalogSourceId), 1),
-                new[] { value },
-                null,
+                RecEquivalenceInput.AnalogSample(timeSeconds, RecEquivalenceSpec.AnalogSourceId, new[] { value }),
                 "Analog " + Format(value));
 
             byte[] squintMask = RecEquivalenceSpec.AnalogExpressionMaskBytes();
@@ -262,10 +245,13 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         public RecEquivalenceScenarioBuilder LayerWeight(double timeSeconds, float weight)
         {
             Tag(RecEquivalenceTags.LayerWeight);
+            if (!_layerIds.Contains(RecEquivalenceSpec.EmotionLayer))
+            {
+                _layerIds.Add(RecEquivalenceSpec.EmotionLayer);
+            }
+
             AddEvent(
-                RecEvent.CreateLayerWeightSample(timeSeconds, LayerIndex(RecEquivalenceSpec.EmotionLayer)),
-                new[] { weight },
-                null,
+                RecEquivalenceInput.LayerWeightSample(timeSeconds, RecEquivalenceSpec.EmotionLayer, weight),
                 "LayerWeight " + RecEquivalenceSpec.EmotionLayer + " " + Format(weight));
             return this;
         }
@@ -280,23 +266,18 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 }
             }
 
-            string[] blendShapeNames = _baselineValueProviders.Count > 0 ? RecEquivalenceSpec.MeshBlendShapes : null;
-            var baseline = new RecBaselineState(
-                _baselineTriggers.Count > 0 ? _baselineTriggers : null,
-                _baselineAnalogs.Count > 0 ? _baselineAnalogs : null,
-                _baselineValueProviders.Count > 0 ? _baselineValueProviders : null,
-                null,
-                _baselineLayerWeights.Count > 0 ? _baselineLayerWeights : null,
-                blendShapeNames,
-                RecEquivalenceSpec.LeftEyeName,
-                RecEquivalenceSpec.RightEyeName);
+            var initialState = new RecEquivalenceInitialState(
+                _baselineTriggers,
+                _baselineAnalogs,
+                _baselineValueProviders,
+                _baselineLayerWeights);
 
-            // 記録は時刻の非減少順でなければならない（同時刻は追加順を保つ安定ソート）。
+            // 入力は時刻の非減少順に流す（同時刻は追加順を保つ安定ソート）。
             var ordered = new List<PendingEvent>(_events.Count);
             for (int i = 0; i < _events.Count; i++)
             {
                 int insertAt = ordered.Count;
-                while (insertAt > 0 && ordered[insertAt - 1].Event.TimestampSeconds > _events[i].Event.TimestampSeconds)
+                while (insertAt > 0 && ordered[insertAt - 1].Input.TimeSeconds > _events[i].Input.TimeSeconds)
                 {
                     insertAt--;
                 }
@@ -304,28 +285,16 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 ordered.Insert(insertAt, _events[i]);
             }
 
-            var recEvents = new RecEvent[ordered.Count];
-            var axes = new IReadOnlyList<float>[ordered.Count];
-            var masks = new IReadOnlyList<byte>[ordered.Count];
+            var inputs = new RecEquivalenceInput[ordered.Count];
             var infos = new List<RecEquivalenceEventInfo>(_baselineInfos);
             for (int i = 0; i < ordered.Count; i++)
             {
-                recEvents[i] = ordered[i].Event;
-                axes[i] = ordered[i].Axes;
-                masks[i] = ordered[i].Mask ?? Array.Empty<byte>();
-                infos.Add(new RecEquivalenceEventInfo(ordered[i].Event.TimestampSeconds, ordered[i].Description));
+                inputs[i] = ordered[i].Input;
+                infos.Add(new RecEquivalenceEventInfo(ordered[i].Input.TimeSeconds, ordered[i].Description));
             }
 
-            var timeline = new RecTimeline(
-                baseline,
-                recEvents,
-                _sourceIds,
-                _expressionIds,
-                _layerIds.Count > 0 ? _layerIds : null,
-                _durationSeconds,
-                axes,
-                masks);
-            return new RecEquivalenceScenario(_name, _seed, _tags.ToArray(), _durationSeconds, timeline, infos, _profile);
+            var script = new RecEquivalenceInputScript(initialState, inputs, _durationSeconds);
+            return new RecEquivalenceScenario(_name, _seed, _tags.ToArray(), _durationSeconds, script, infos, _profile);
         }
 
         /// <summary>
@@ -339,8 +308,12 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
         private void AddValueProviderBaseline(string sourceId, bool isValid, byte[] maskBytes, float[] values)
         {
-            SourceIndex(sourceId);
-            _baselineValueProviders.Add(new RecBaselineState.ValueProviderEntry(sourceId, isValid, maskBytes, values));
+            if (values == null)
+            {
+                throw new ArgumentNullException(nameof(values));
+            }
+
+            _baselineValueProviders.Add(new RecEquivalenceInitialState.ValueProviderEntry(sourceId, isValid, maskBytes, values));
             _baselineInfos.Add(new RecEquivalenceEventInfo(
                 0d, "Baseline value provider " + sourceId + " valid=" + isValid + " " + FormatValues(maskBytes, values)));
         }
@@ -349,64 +322,19 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
         {
             maskBytes = maskBytes ?? Array.Empty<byte>();
             values = values ?? Array.Empty<float>();
-            RecValueProviderFlags flags = isValid ? RecValueProviderFlags.IsValid : RecValueProviderFlags.None;
-            if (maskBytes.Length > 0)
-            {
-                flags |= RecValueProviderFlags.HasMask;
-            }
-
-            if (values.Length > 0)
-            {
-                flags |= RecValueProviderFlags.HasValues;
-            }
-
             AddEvent(
-                RecEvent.CreateValueProviderSample(
-                    timeSeconds,
-                    SourceIndex(sourceId),
-                    flags,
-                    checked((ushort)values.Length),
-                    checked((ushort)maskBytes.Length)),
-                values,
-                maskBytes,
+                RecEquivalenceInput.ValueProviderSample(timeSeconds, sourceId, isValid, maskBytes, values),
                 "ValueProvider " + sourceId + " valid=" + isValid + " " + FormatValues(maskBytes, values));
         }
 
-        private void AddEvent(RecEvent recEvent, IReadOnlyList<float> axes, IReadOnlyList<byte> mask, string description)
+        private void AddEvent(RecEquivalenceInput input, string description)
         {
-            if (recEvent.TimestampSeconds > _durationSeconds)
+            if (input.TimeSeconds > _durationSeconds)
             {
-                throw new ArgumentOutOfRangeException(nameof(recEvent), "event must be within the recording duration.");
+                throw new ArgumentOutOfRangeException(nameof(input), "event must be within the recording duration.");
             }
 
-            _events.Add(new PendingEvent(recEvent, axes, mask, description));
-        }
-
-        private ushort SourceIndex(string sourceId)
-        {
-            return IndexOf(_sourceIds, sourceId);
-        }
-
-        private ushort ExpressionIndex(string expressionId)
-        {
-            return IndexOf(_expressionIds, expressionId);
-        }
-
-        private ushort LayerIndex(string layerId)
-        {
-            return IndexOf(_layerIds, layerId);
-        }
-
-        private static ushort IndexOf(List<string> ids, string id)
-        {
-            int index = ids.IndexOf(id);
-            if (index < 0)
-            {
-                ids.Add(id);
-                index = ids.Count - 1;
-            }
-
-            return checked((ushort)index);
+            _events.Add(new PendingEvent(input, description));
         }
 
         private static string Format(float value)
@@ -428,19 +356,13 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
 
         private readonly struct PendingEvent
         {
-            public PendingEvent(RecEvent recEvent, IReadOnlyList<float> axes, IReadOnlyList<byte> mask, string description)
+            public PendingEvent(RecEquivalenceInput input, string description)
             {
-                Event = recEvent;
-                Axes = axes;
-                Mask = mask;
+                Input = input;
                 Description = description;
             }
 
-            public RecEvent Event { get; }
-
-            public IReadOnlyList<float> Axes { get; }
-
-            public IReadOnlyList<byte> Mask { get; }
+            public RecEquivalenceInput Input { get; }
 
             public string Description { get; }
         }
