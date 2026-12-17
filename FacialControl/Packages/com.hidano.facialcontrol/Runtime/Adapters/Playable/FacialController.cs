@@ -406,6 +406,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             _sourceOutputReplaySource = source;
             _sourceOutputReplaySnapshot = snapshot;
             _sourceOutputReplayFrame = null;
+            InvalidateReplayGazeMap();
 
             // 記録した目線の channel を、今の目線の入力源の有無にかかわらず駆動できるよう provider を作り直す。
             if (snapshot.GazeChannels.Count > 0)
@@ -450,6 +451,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             _sourceOutputReplaySource = null;
             _sourceOutputReplaySnapshot = null;
             _sourceOutputReplayFrame = null;
+            InvalidateReplayGazeMap();
             _layerUseCase?.StopSourceOutputReplay();
             if (snapshot != null && snapshot.GazeChannels.Count > 0 && _isInitialized)
             {
@@ -704,6 +706,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             _facialOutputBus = null;
             _inputSourceRegistry = null;
             _gazeChannels = gazeChannels ?? Array.Empty<GazeChannel>();
+            InvalidateReplayGazeMap();
             _gazeChannelIds.Clear();
             for (int i = 0; i < _gazeChannels.Count; i++)
             {
@@ -1004,6 +1007,15 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
         }
 
+        // 目線 channel の並び・id（再初期化）や再生する記録が変わったら、対応表を作り直させる。
+        private void InvalidateReplayGazeMap()
+        {
+            _replayGazeConfigs = null;
+            _replayGazeLeftEntries = null;
+            _replayGazeRightEntries = null;
+            _replayGazeMapSnapshot = null;
+            _replayGazeMapFrame = null;
+        }
         private static GazeChannelConfigSnapshot FindGazeConfigSnapshot(DownstreamConfigSnapshot snapshot, string channelId)
         {
             if (snapshot == null || string.IsNullOrEmpty(channelId))
@@ -1962,6 +1974,7 @@ namespace Hidano.FacialControl.Adapters.Playable
             _facialOutputBus = null;
             _inputSourceRegistry = null;
             _gazeChannels = Array.Empty<GazeChannel>();
+            InvalidateReplayGazeMap();
             _gazeChannelIds.Clear();
             _gazeSnapshotBuffer = Array.Empty<GazeSnapshot>();
 
