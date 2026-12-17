@@ -14,7 +14,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
     /// <c>S_k = 開始オフセット + Σ_{j=1..k} dt_j</c> に始まる。再生の時刻 t は、再生を始めた位置に、2 回目以降の
     /// <see cref="AdvanceFrame"/> に渡した dt を足したもの（最初の呼び出しは開始位置そのもの。Timeline の再生と同じく
     /// 最初のフレームを時刻 0 から数える）。t に対して <c>S_k ≤ t</c> となる最大の k を表示する（既定は値をそのフレームの値で保つ）。
-    /// 記録時と同じ dt の列で再生すれば、再生の各フレームが記録の同じフレームに当たる。
+    /// 記録時と同じ dt の列で再生すれば、再生の各フレームが記録の同じフレームに当たる。dt が 0 のフレーム（同じ時刻に
+    /// 始まるフレーム）は、再生の時刻がその時刻ちょうどの間は dt が 0 の呼び出し 1 回につき 1 つずつ進み、時刻を越えたら群の最後へ進む。
     /// </para>
     /// <para>
     /// <see cref="Interpolate"/> を true にすると、表示するフレーム k と次のフレーム k+1 の間を再生の時刻で線形補間する
@@ -98,6 +99,8 @@ namespace Hidano.FacialControl.Rec.Domain.Services
                 return ShownFrame;
             }
 
+            // dt が 0 の呼び出し（記録の dt が 0 のフレームに当たる）で、同じ時刻に始まるフレームへ 1 つだけ進めるか。
+            bool zeroDeltaStep = false;
             if (!_started)
             {
                 // 最初の呼び出しは再生を始めた位置そのもの（dt を足さない）。
@@ -114,10 +117,27 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             {
                 _playbackTime += deltaTime;
             }
+            else
+            {
+                zeroDeltaStep = true;
+            }
 
             // 次のフレームの始まり S_{k+1} が再生の時刻以下なら進む。
-            while (TryGetNextFrameStart(out double nextStart) && nextStart <= _playbackTime)
+            // dt が 0 のフレーム（timeScale = 0 の区間など。始まりが表示しているフレームと同じ）は、再生の時刻がその時刻を
+            // 越えていれば群の最後まで進む（Timeline と同じ S_k ≤ t の最大の k）。越えていなければ dt が 0 の呼び出し 1 回に
+            // つき 1 つだけ進む。記録時と同じ dt の列で再生すれば、dt が 0 のフレームも記録の同じフレームに当たる（HID-586）。
+            while (TryGetNextFrameStart(out double nextStart, out float nextDeltaTime) && nextStart <= _playbackTime)
             {
+                if (nextDeltaTime <= 0f && nextStart >= _playbackTime)
+                {
+                    if (!zeroDeltaStep)
+                    {
+                        break;
+                    }
+
+                    zeroDeltaStep = false;
+                }
+
                 if (_cursorAhead)
                 {
                     _cursorAhead = false;
@@ -162,15 +182,16 @@ namespace Hidano.FacialControl.Rec.Domain.Services
 
         private SourceOutputFrame ShownFrame => _cursorAhead ? _shown : _cursor.Frame;
 
-        private bool TryGetNextFrameStart(out double nextStart)
+        private bool TryGetNextFrameStart(out double nextStart, out float nextDeltaTime)
         {
             if (_cursorAhead)
             {
-                nextStart = RecFrameTiming.NextFrameStart(_shownStartTime, _cursor.Frame.DeltaTime);
+                nextDeltaTime = _cursor.Frame.DeltaTime;
+                nextStart = RecFrameTiming.NextFrameStart(_shownStartTime, nextDeltaTime);
                 return true;
             }
 
-            if (_cursor.TryPeekNextDeltaTime(out float nextDeltaTime))
+            if (_cursor.TryPeekNextDeltaTime(out nextDeltaTime))
             {
                 nextStart = RecFrameTiming.NextFrameStart(_shownStartTime, nextDeltaTime);
                 return true;
