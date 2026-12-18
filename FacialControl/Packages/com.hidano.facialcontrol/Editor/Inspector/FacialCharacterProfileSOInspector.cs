@@ -951,7 +951,8 @@ namespace Hidano.FacialControl.Editor.Inspector
                 text = "目線を下げる表情",
                 value = false,
                 name = GazeExpressionBiasFoldoutName,
-                tooltip = "表情が効いている間、その適用度 × 下げる量だけ目線の入力 (上下 -1..1) を下げてから角度に変換します。"
+                tooltip = "表情が効いている間、その適用度 × 下げる量だけ目線を下げてから角度に変換します。"
+                    + " 下げる量 1 は上下の可動範囲いっぱいで、上端を見ていても下端まで下がります (0.5 で正面から下端まで)。"
                     + " 0 の表情は使いません。目線の入力が無いときも正面から下げます。下げた値は OSC でも送ります。",
             };
             container.Add(biasFoldout);
@@ -959,7 +960,7 @@ namespace Hidano.FacialControl.Editor.Inspector
         }
 
         /// <summary>
-        /// 目線バイアス (HID-532) の編集欄。表情ごとに「下げる量」(0..1) のスライダーを並べ、0 より大きい表情を
+        /// 目線バイアス (HID-532) の編集欄。表情ごとに「下げる量」(0..1。1 で上下の可動範囲いっぱい) のスライダーを並べ、0 より大きい表情を
         /// 既定チャネルの <c>expressionBiases</c> に入れる (0 にすると取り除く)。
         /// </summary>
         private void RebuildGazeExpressionBiasFoldout(Foldout foldout)

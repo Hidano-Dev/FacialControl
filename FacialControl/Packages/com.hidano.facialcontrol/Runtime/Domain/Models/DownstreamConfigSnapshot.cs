@@ -202,7 +202,9 @@ namespace Hidano.FacialControl.Domain.Models
         /// <summary>バイアスを掛ける Expression の id。</summary>
         public string ExpressionId { get; }
 
-        /// <summary>適用度 1 のときに y から引く量。</summary>
+        /// <summary>
+        /// 適用度 1 のときに入力 y (-1..1) から引く量。Profile のバイアス量 (0..1) ではなく、それを入力 y の単位に直した値 (0..2)。
+        /// </summary>
         public float Amount { get; }
     }
 }

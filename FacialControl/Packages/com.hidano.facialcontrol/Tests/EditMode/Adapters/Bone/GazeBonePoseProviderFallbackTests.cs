@@ -89,9 +89,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Bone
             {
                 provider.Apply();
 
-                // y = 0.2 - 1 × 0.5 = -0.3 → 下方向 0.3 × 10 度 (コード側の符号反転で +3 度)。
-                AssertRotation(Quaternion.AngleAxis(3f, Vector3.right), _leftEye.localRotation);
-                AssertRotation(Quaternion.AngleAxis(3f, Vector3.right), _rightEye.localRotation);
+                // amount 0.5 は y の 1.0 にあたる。y = 0.2 - 1 × 1.0 = -0.8 → 下方向 0.8 × 10 度 (コード側の符号反転で +8 度)。
+                AssertRotation(Quaternion.AngleAxis(8f, Vector3.right), _leftEye.localRotation);
+                AssertRotation(Quaternion.AngleAxis(8f, Vector3.right), _rightEye.localRotation);
             }
         }
 
@@ -108,8 +108,8 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Bone
             {
                 provider.Apply();
 
-                // 入力が無くても y = 0 から 0.6 × 0.5 = 0.3 だけ下げる。
-                AssertRotation(Quaternion.AngleAxis(3f, Vector3.right), _leftEye.localRotation);
+                // 入力が無くても y = 0 から 0.6 × 1.0 (amount 0.5) = 0.6 だけ下げる。
+                AssertRotation(Quaternion.AngleAxis(6f, Vector3.right), _leftEye.localRotation);
             }
         }
 
@@ -125,8 +125,9 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Bone
             {
                 provider.Apply();
 
-                AssertRotation(Quaternion.AngleAxis(5f, Vector3.right), _leftEye.localRotation);
-                AssertRotation(Quaternion.AngleAxis(5f, Vector3.right), _rightEye.localRotation);
+                // y = 0 - 1 × 1.0 (amount 0.5) = -1 → 下方向いっぱいの 10 度。
+                AssertRotation(Quaternion.AngleAxis(10f, Vector3.right), _leftEye.localRotation);
+                AssertRotation(Quaternion.AngleAxis(10f, Vector3.right), _rightEye.localRotation);
             }
         }
 

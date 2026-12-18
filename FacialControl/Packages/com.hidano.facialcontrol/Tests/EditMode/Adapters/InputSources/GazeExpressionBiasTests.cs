@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Hidano.FacialControl.Adapters.InputSources;
 using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Domain.Interfaces;
+using Hidano.FacialControl.Domain.Models;
 using NUnit.Framework;
 
 using Hidano.FacialControl.Testing;
@@ -9,31 +10,88 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
 {
     /// <summary>
     /// 目線バイアス (HID-532): 目線の入力 y から「Expression の適用度 × バイアス量」を引き、-1..1 に収める。
+    /// バイアス量 (amount) 1 は入力 y の上下の幅 2 にあたる (HID-600)。
     /// </summary>
     [TestFixture]
     [SmallTest]
     public sealed class GazeExpressionBiasTests : SizedTestFixture
     {
         [Test]
-        public void ApplyToY_WeightedExpression_SubtractsWeightTimesAmount()
+        public void ApplyToY_WeightedExpression_SubtractsWeightTimesAmountTimesTwo()
         {
             var channel = MakeChannel(("blink", 0.4f));
             var weights = new StubWeights(("blink", 0.5f));
 
             float y = GazeExpressionBias.ApplyToY(channel, weights, 0.3f);
 
+            Assert.That(y, Is.EqualTo(0.3f - (0.5f * 0.4f * 2f)).Within(1e-6f));
+        }
+
+        [Test]
+        public void ApplyToY_FullAmountFromTopOfRange_ReachesBottomOfRange()
+        {
+            // amount 1 は上下の幅いっぱい: 上端 (+1) を見ていても下端 (-1) まで下がる。
+            var channel = MakeChannel(("blink", 1f));
+            var weights = new StubWeights(("blink", 1f));
+
+            float y = GazeExpressionBias.ApplyToY(channel, weights, 1f);
+
+            Assert.That(y, Is.EqualTo(-1f));
+        }
+
+        [Test]
+        public void ToInputAmount_ProfileAmount_IsDoubled()
+        {
+            Assert.That(GazeExpressionBias.ToInputAmount(0.3f), Is.EqualTo(0.6f));
+            Assert.That(GazeExpressionBias.ToInputAmount(1f), Is.EqualTo(2f));
+        }
+
+        [Test]
+        public void ApplyToYFromSnapshot_RecordedAmount_IsSubtractedAsIs()
+        {
+            // 記録の設定の量は「入力 y から引く量」。Profile の amount と違って 2 倍にしない (変更前の記録を同じ見た目で再生する)。
+            var channel = new GazeChannelConfigSnapshot(
+                "gaze", 10f, 10f, 10f, 10f, new[] { new GazeBiasConfigSnapshot("blink", 0.4f) });
+            var weights = new StubWeights(("blink", 0.5f));
+
+            float y = GazeExpressionBias.ApplyToYFromSnapshot(channel, weights, 0.3f);
+
             Assert.That(y, Is.EqualTo(0.3f - (0.5f * 0.4f)).Within(1e-6f));
+        }
+
+        [Test]
+        public void ApplyToYFromSnapshot_AmountFromToInputAmount_MatchesApplyToYBitExact()
+        {
+            // 記録の開始時に ToInputAmount で固めた量で計算すると、ライブの計算と同じ値になる。
+            var live = MakeChannel(("blink", 0.3f), ("smile", 0.7f));
+            var recorded = new GazeChannelConfigSnapshot(
+                "gaze",
+                10f,
+                10f,
+                10f,
+                10f,
+                new[]
+                {
+                    new GazeBiasConfigSnapshot("blink", GazeExpressionBias.ToInputAmount(0.3f)),
+                    new GazeBiasConfigSnapshot("smile", GazeExpressionBias.ToInputAmount(0.7f)),
+                });
+            var weights = new StubWeights(("blink", 0.37f), ("smile", 0.11f));
+
+            float expected = GazeExpressionBias.ApplyToY(live, weights, 0.45f);
+            float actual = GazeExpressionBias.ApplyToYFromSnapshot(recorded, weights, 0.45f);
+
+            Assert.That(actual, Is.EqualTo(expected));
         }
 
         [Test]
         public void ApplyToY_MultipleEntries_SubtractsSum()
         {
-            var channel = MakeChannel(("blink", 0.4f), ("smile", 0.2f));
+            var channel = MakeChannel(("blink", 0.3f), ("smile", 0.2f));
             var weights = new StubWeights(("blink", 1f), ("smile", 0.5f));
 
             float y = GazeExpressionBias.ApplyToY(channel, weights, 0f);
 
-            Assert.That(y, Is.EqualTo(-(0.4f + 0.1f)).Within(1e-6f));
+            Assert.That(y, Is.EqualTo(-(0.3f + 0.1f) * 2f).Within(1e-6f));
         }
 
         [Test]

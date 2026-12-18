@@ -54,6 +54,30 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
         }
 
         [Test]
+        public void TryStartSourceOutputCapture_GazeBias_SnapshotHoldsAmountInInputUnits()
+        {
+            // 記録の設定には「入力 y から引く量」を固める。Profile の amount 0.5 は y の 1.0 にあたる（HID-600）。
+            FacialController controller = CreateController(withBias: true, out _);
+
+            RecordFrameWithGaze(controller, out DownstreamConfigSnapshot snapshot);
+
+            // SO には既定のチャネルが最初から 1 本あるので、バイアスを持つチャネルを探す。
+            GazeChannelConfigSnapshot biased = null;
+            for (int i = 0; i < snapshot.GazeChannels.Count; i++)
+            {
+                if (snapshot.GazeChannels[i].Biases.Count > 0)
+                {
+                    biased = snapshot.GazeChannels[i];
+                }
+            }
+
+            Assert.That(biased, Is.Not.Null, "fixture: バイアスを持つチャネルを記録した");
+            Assert.That(biased.Biases.Count, Is.EqualTo(1));
+            Assert.That(biased.Biases[0].ExpressionId, Is.EqualTo("smile"));
+            Assert.That(biased.Biases[0].Amount, Is.EqualTo(1f));
+        }
+
+        [Test]
         public void AdvanceFrame_StopsReplayFromCompletedNotification_DoesNotPinGazeToRecordedFrame()
         {
             // 完了通知のハンドラーが AdvanceFrame の中で再生を止めた場合、戻ってきたフレームは適用しない。
