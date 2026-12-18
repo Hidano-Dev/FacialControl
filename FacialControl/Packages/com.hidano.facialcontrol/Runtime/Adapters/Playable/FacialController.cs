@@ -552,7 +552,7 @@ namespace Hidano.FacialControl.Adapters.Playable
                     GazeExpressionBiasEntry entry = channel.expressionBiases[b];
                     if (entry != null && !string.IsNullOrEmpty(entry.expressionId))
                     {
-                        biases.Add(new GazeBiasConfigSnapshot(entry.expressionId, entry.amount));
+                        biases.Add(new GazeBiasConfigSnapshot(entry.expressionId, GazeExpressionBias.ToInputAmount(entry.amount)));
                     }
                 }
 

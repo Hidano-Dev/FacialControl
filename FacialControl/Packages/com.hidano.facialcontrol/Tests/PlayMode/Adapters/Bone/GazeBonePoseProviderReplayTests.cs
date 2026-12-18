@@ -1,5 +1,6 @@
 using System;
 using Hidano.FacialControl.Adapters.Bone;
+using Hidano.FacialControl.Adapters.InputSources;
 using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
@@ -40,7 +41,8 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Bone
             var frame = new SourceOutputFrame(1, 1, 1, new[] { "blink" });
             var snapshot = new DownstreamConfigSnapshot(null, null, null, null, new[]
             {
-                new GazeChannelConfigSnapshot(recordChannel.id, 10f, 12f, 20f, 15f, new[] { new GazeBiasConfigSnapshot("blink", 0.5f) }),
+                new GazeChannelConfigSnapshot(
+                    recordChannel.id, 10f, 12f, 20f, 15f, new[] { new GazeBiasConfigSnapshot("blink", GazeExpressionBias.ToInputAmount(0.5f)) }),
             });
 
             // 再生側: 入力源の値も角度もバイアスも違うが、記録の xy と記録の開始時の設定で動く。
@@ -132,7 +134,8 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Bone
             var frame = new SourceOutputFrame(1, 1, 1, new[] { "blink" });
             var snapshot = new DownstreamConfigSnapshot(null, null, null, null, new[]
             {
-                new GazeChannelConfigSnapshot(channel.id, 10f, 10f, 10f, 10f, new[] { new GazeBiasConfigSnapshot("blink", 0.3f) }),
+                new GazeChannelConfigSnapshot(
+                    channel.id, 10f, 10f, 10f, 10f, new[] { new GazeBiasConfigSnapshot("blink", GazeExpressionBias.ToInputAmount(0.3f)) }),
             });
             var weights = new SettableWeight { Weight = 0.5f };
 
