@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.Bone;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
@@ -45,21 +46,21 @@ namespace Hidano.FacialControl.Timeline.Editor
         private const string ProfileMatchedDetail = "Bake は現在の Profile と同じスナップショットから作られています。";
 
         // path 未指定の目に使う Humanoid の目ボーンと rest 回転・軸、および path 解決用の resolver
-        // (FacialController の instanceID ごと)。
+        // (FacialController の ID ごと)。
         // rest 回転はプレビューで書き換える前の姿勢から取る必要があるため、GatherProperties (プレビュー開始時、
         // Timeline が対象プロパティを記録する時点) で取り直し、スクラブ中は使い回す。
-        private static readonly Dictionary<int, CachedGazeEyeFallback> GazeEyeFallbacks =
-            new Dictionary<int, CachedGazeEyeFallback>();
+        private static readonly Dictionary<long, CachedGazeEyeFallback> GazeEyeFallbacks =
+            new Dictionary<long, CachedGazeEyeFallback>();
 
-        private static readonly List<int> StaleGazeEyeFallbackKeys = new List<int>();
+        private static readonly List<long> StaleGazeEyeFallbackKeys = new List<long>();
 
         private static readonly List<FacialTimelinePreviewEyeTarget> GazeTargetBuffer =
             new List<FacialTimelinePreviewEyeTarget>();
 
-        // FacialController の instanceID → Compositor。
-        private static readonly Dictionary<int, CompositorEntry> Compositors = new Dictionary<int, CompositorEntry>();
+        // FacialController の ID → Compositor。
+        private static readonly Dictionary<long, CompositorEntry> Compositors = new Dictionary<long, CompositorEntry>();
 
-        private static readonly List<int> StaleCompositorKeys = new List<int>();
+        private static readonly List<long> StaleCompositorKeys = new List<long>();
 
         private static TimelineEditChangeWatcher _subscribedWatcher;
 
@@ -75,7 +76,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         /// <summary>キャッシュ中の Compositor を全て破棄する（テスト / ドメインリロード相当）。</summary>
         internal static void ClearCache()
         {
-            foreach (KeyValuePair<int, CompositorEntry> pair in Compositors)
+            foreach (KeyValuePair<long, CompositorEntry> pair in Compositors)
             {
                 pair.Value.Compositor.Dispose();
             }
@@ -171,7 +172,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             FacialProfile profile,
             TimelineAsset timeline)
         {
-            int key = controller.GetInstanceID();
+            long key = UnityObjectId.Of(controller);
             if (Compositors.TryGetValue(key, out CompositorEntry cached))
             {
                 if (cached.Compositor.Matches(controller, profileAsset, profile, receiver.BakeAsset, timeline))
@@ -269,7 +270,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         private static void OnBakeUpdated(TimelineAsset timeline, FacialTimelineBakeAsset bake, TimelineDirtyReason reason)
         {
             StaleCompositorKeys.Clear();
-            foreach (KeyValuePair<int, CompositorEntry> pair in Compositors)
+            foreach (KeyValuePair<long, CompositorEntry> pair in Compositors)
             {
                 if (timeline == null || ReferenceEquals(pair.Value.Timeline, timeline))
                 {
@@ -283,7 +284,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         private static void PruneDestroyedCompositors()
         {
             StaleCompositorKeys.Clear();
-            foreach (KeyValuePair<int, CompositorEntry> pair in Compositors)
+            foreach (KeyValuePair<long, CompositorEntry> pair in Compositors)
             {
                 if (pair.Value.Controller == null || pair.Value.Timeline == null)
                 {
@@ -294,7 +295,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             RemoveCompositors(StaleCompositorKeys);
         }
 
-        private static void RemoveCompositors(List<int> keys)
+        private static void RemoveCompositors(List<long> keys)
         {
             for (int i = 0; i < keys.Count; i++)
             {
@@ -310,7 +311,7 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         private static void WarnOnce(FacialTimelineReceiver receiver, TimelineDiagnosticCode code, string subject, string message)
         {
-            if (!TimelineEditorServices.EditWarningGate.TryPass(receiver.GetInstanceID(), code, subject ?? string.Empty))
+            if (!TimelineEditorServices.EditWarningGate.TryPass(UnityObjectId.Of(receiver), code, subject ?? string.Empty))
             {
                 return;
             }
@@ -353,7 +354,7 @@ namespace Hidano.FacialControl.Timeline.Editor
             // プレビュー開始ごとに目線ボーンの resolver を作り直す (ジョイント名・モデルの変更を反映する)。
             PruneDestroyedGazeEyeFallbacks();
             CachedGazeEyeFallback cached = CreateCachedGazeEyeFallback(controller);
-            GazeEyeFallbacks[controller.GetInstanceID()] = cached;
+            GazeEyeFallbacks[UnityObjectId.Of(controller)] = cached;
 
             // 復元対象の登録はベイクの有無に依らず、駆動し得るボーンをすべて登録する。
             GazeTargetBuffer.Clear();
@@ -384,7 +385,7 @@ namespace Hidano.FacialControl.Timeline.Editor
 
         private static CachedGazeEyeFallback GetGazeEyeFallback(FacialController controller)
         {
-            int key = controller.GetInstanceID();
+            long key = UnityObjectId.Of(controller);
             if (GazeEyeFallbacks.TryGetValue(key, out CachedGazeEyeFallback cached))
             {
                 return cached;
@@ -400,7 +401,7 @@ namespace Hidano.FacialControl.Timeline.Editor
         private static void PruneDestroyedGazeEyeFallbacks()
         {
             StaleGazeEyeFallbackKeys.Clear();
-            foreach (KeyValuePair<int, CachedGazeEyeFallback> entry in GazeEyeFallbacks)
+            foreach (KeyValuePair<long, CachedGazeEyeFallback> entry in GazeEyeFallbacks)
             {
                 if (entry.Value.Controller == null)
                 {

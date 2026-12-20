@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Timeline.Adapters;
 using Hidano.FacialControl.Timeline.Tracks;
@@ -23,9 +24,9 @@ namespace Hidano.FacialControl.Timeline.Playables
         // 出力側を辿る深さの上限（Mixer → 親トラック → Timeline の 2 段 + 通知 Playable 等の余裕）。
         private const int MaxOutputDepth = 8;
 
-        // 旧構造 / 未 Bind を知らせたトラック（instanceID）。ドメインリロードまで 1 トラック 1 回。
-        private static readonly HashSet<int> WarnedLegacyTracks = new HashSet<int>();
-        private static readonly HashSet<int> WarnedUnboundTracks = new HashSet<int>();
+        // 旧構造 / 未 Bind を知らせたトラック（ID）。ドメインリロードまで 1 トラック 1 回。
+        private static readonly HashSet<long> WarnedLegacyTracks = new HashSet<long>();
+        private static readonly HashSet<long> WarnedUnboundTracks = new HashSet<long>();
 
         /// <summary>
         /// 警告済みの記録を消す。PlayMode 突入時（Domain Reload を無効にした設定でも）に呼ばれ、Play ごとに 1 回ずつ知らせ直す。
@@ -136,7 +137,7 @@ namespace Hidano.FacialControl.Timeline.Playables
             FacialCharacterTrack character = FacialCharacterTrackBinding.FindCharacterTrack(_track);
             if (character == null)
             {
-                if (WarnedLegacyTracks.Add(_track.GetInstanceID()))
+                if (WarnedLegacyTracks.Add(UnityObjectId.Of(_track)))
                 {
                     Debug.LogWarning(
                         LogPrefix + $"トラック '{_track.name}' は Facial Character トラックの外にある旧構造のため再生しません。"
@@ -147,7 +148,7 @@ namespace Hidano.FacialControl.Timeline.Playables
                 return;
             }
 
-            if (WarnedUnboundTracks.Add(character.GetInstanceID()))
+            if (WarnedUnboundTracks.Add(UnityObjectId.Of(character)))
             {
                 Debug.LogWarning(
                     LogPrefix + $"Facial Character トラック '{character.name}' に FacialController が Bind されていないため再生しません。"

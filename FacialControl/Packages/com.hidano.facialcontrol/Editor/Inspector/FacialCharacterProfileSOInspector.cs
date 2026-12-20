@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.ScriptableObject;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Adapters;
@@ -646,7 +647,7 @@ namespace Hidano.FacialControl.Editor.Inspector
 
         private string GetSessionStateKey(string suffix)
         {
-            int id = target != null ? target.GetInstanceID() : 0;
+            long id = target != null ? UnityObjectId.Of(target) : UnityObjectId.None;
             return $"Hidano.FacialControl.FacialCharacterProfileSOInspector.{id}.{suffix}";
         }
 

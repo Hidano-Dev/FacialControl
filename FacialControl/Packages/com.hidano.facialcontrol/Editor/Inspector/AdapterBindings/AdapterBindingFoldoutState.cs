@@ -1,3 +1,4 @@
+using Hidano.FacialControl.Adapters;
 using UnityEditor;
 using UnityEngine.Serialization;
 
@@ -8,7 +9,7 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
     /// SessionState に保存・復元するユーティリティ。
     /// </summary>
     /// <remarks>
-    /// キーは targetObject の InstanceID と要素の <c>[SerializeReference]</c> 参照 ID
+    /// キーは targetObject の ID（<see cref="UnityObjectId"/>）と要素の <c>[SerializeReference]</c> 参照 ID
     /// （<see cref="SerializedProperty.managedReferenceId"/>）で組み立てる。参照 ID は要素に
     /// 付いて回るため、Adapter の追加・削除・並べ替えで index がずれても開閉状態は別の要素へ
     /// 移らない。domain reload / Inspector 再構築をまたいで保持し、Editor 再起動でリセットする。
@@ -42,7 +43,7 @@ namespace Hidano.FacialControl.Editor.Inspector.AdapterBindings
                 return null;
             }
 
-            return $"{KeyPrefix}.{target.GetInstanceID()}.{referenceId}";
+            return $"{KeyPrefix}.{UnityObjectId.Of(target)}.{referenceId}";
         }
 
         /// <summary>

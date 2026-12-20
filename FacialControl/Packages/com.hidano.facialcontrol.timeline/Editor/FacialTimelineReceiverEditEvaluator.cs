@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
@@ -64,12 +65,12 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// </summary>
     internal sealed class AutoRebakeRequestGate
     {
-        private readonly HashSet<(int timelineId, TimelineDirtyReason reason)> _requested =
-            new HashSet<(int timelineId, TimelineDirtyReason reason)>();
+        private readonly HashSet<(long timelineId, TimelineDirtyReason reason)> _requested =
+            new HashSet<(long timelineId, TimelineDirtyReason reason)>();
 
         public bool TryRequest(TimelineAsset timeline, TimelineDirtyReason reason)
         {
-            return timeline != null && _requested.Add((timeline.GetInstanceID(), reason));
+            return timeline != null && _requested.Add((UnityObjectId.Of(timeline), reason));
         }
 
         /// <summary>現在の評価で出ている理由（無ければ hasReason=false）以外の記録を消す。</summary>

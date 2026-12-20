@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.Playable;
 using UnityEngine;
 using UnityEngine.Playables;
@@ -188,7 +189,7 @@ namespace Hidano.FacialControl.Timeline.Tracks
 
             unchecked
             {
-                hash = (hash * 31) + track.GetInstanceID();
+                hash = (hash * 31) + UnityObjectId.Of(track).GetHashCode();
                 hash = (hash * 31) + (track.muted ? 1 : 0);
                 return AppendMuteFingerprint(hash, track.GetChildTracks());
             }
