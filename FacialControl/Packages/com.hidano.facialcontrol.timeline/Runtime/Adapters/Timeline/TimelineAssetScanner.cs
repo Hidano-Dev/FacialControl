@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
 using Hidano.FacialControl.Timeline.Clips;
 using Hidano.FacialControl.Timeline.Domain.Models;
@@ -127,7 +128,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Scanning
         {
             FacialTimelineBakeAsset bake = (track as IFacialTimelineBakeHolder)?.Bake;
             bool hasBake = bake != null;
-            int bakeInstanceId = hasBake ? bake.GetInstanceID() : 0;
+            long bakeInstanceId = hasBake ? UnityObjectId.Of(bake) : UnityObjectId.None;
 
             if (track is FacialValueTrack valueTrack)
             {

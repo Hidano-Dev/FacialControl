@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.InputSources;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject;
@@ -217,10 +218,10 @@ namespace Hidano.FacialControl.Timeline.Adapters
             return results;
         }
 
-        /// <summary>Edit の一時 Receiver（controller の instanceID → Receiver）。</summary>
-        private static readonly Dictionary<int, FacialTimelineReceiver> EditReceivers = new Dictionary<int, FacialTimelineReceiver>();
+        /// <summary>Edit の一時 Receiver（controller の ID → Receiver）。</summary>
+        private static readonly Dictionary<long, FacialTimelineReceiver> EditReceivers = new Dictionary<long, FacialTimelineReceiver>();
 
-        private static readonly List<int> StaleEditReceiverKeys = new List<int>();
+        private static readonly List<long> StaleEditReceiverKeys = new List<long>();
 
         /// <summary>テスト用: 生きている Edit の一時 Receiver の数。</summary>
         internal static int EditReceiverCount
@@ -234,7 +235,7 @@ namespace Hidano.FacialControl.Timeline.Adapters
 
         private static FacialTimelineReceiver GetOrCreateEditReceiver(FacialController controller)
         {
-            int key = controller.GetInstanceID();
+            long key = UnityObjectId.Of(controller);
             if (EditReceivers.TryGetValue(key, out FacialTimelineReceiver cached) && cached != null && cached._boundController == controller)
             {
                 return cached;
@@ -256,7 +257,7 @@ namespace Hidano.FacialControl.Timeline.Adapters
         private static void PruneEditReceivers()
         {
             StaleEditReceiverKeys.Clear();
-            foreach (KeyValuePair<int, FacialTimelineReceiver> pair in EditReceivers)
+            foreach (KeyValuePair<long, FacialTimelineReceiver> pair in EditReceivers)
             {
                 if (pair.Value == null || pair.Value._boundController == null)
                 {
@@ -724,14 +725,14 @@ namespace Hidano.FacialControl.Timeline.Adapters
                 TimelineDiagnosticItem item = items[i];
                 if (item.Severity == TimelineDiagnosticSeverity.Error)
                 {
-                    if (_warningGate.TryPass(GetInstanceID(), item.Code, item.Subject))
+                    if (_warningGate.TryPass(UnityObjectId.Of(this), item.Code, item.Subject))
                     {
                         Debug.LogError(Format(item), this);
                     }
                 }
                 else if (item.Severity == TimelineDiagnosticSeverity.Warning)
                 {
-                    if (_warningGate.TryPass(GetInstanceID(), item.Code, item.Subject))
+                    if (_warningGate.TryPass(UnityObjectId.Of(this), item.Code, item.Subject))
                     {
                         Debug.LogWarning(Format(item), this);
                     }
@@ -1037,7 +1038,7 @@ namespace Hidano.FacialControl.Timeline.Adapters
             _sessionBake = null;
             _sessionProfile = default;
             _state = TimelineSessionState.Failed;
-            if (_warningGate.TryPass(GetInstanceID(), firstError.Code, firstError.Subject))
+            if (_warningGate.TryPass(UnityObjectId.Of(this), firstError.Code, firstError.Subject))
             {
                 Debug.LogError(Format(firstError), this);
             }
@@ -1066,7 +1067,7 @@ namespace Hidano.FacialControl.Timeline.Adapters
                 subject,
                 SessionConflictDetail);
             _diagnostics.ReplaceArea(TimelineDiagnosticArea.Session, new[] { item });
-            if (_warningGate.TryPass(GetInstanceID(), item.Code, item.Subject))
+            if (_warningGate.TryPass(UnityObjectId.Of(this), item.Code, item.Subject))
             {
                 Debug.LogError(Format(item), this);
             }
@@ -1079,7 +1080,7 @@ namespace Hidano.FacialControl.Timeline.Adapters
             {
                 TimelineDiagnosticItem item = items[i];
                 if (item.Severity == TimelineDiagnosticSeverity.Warning
-                    && _warningGate.TryPass(GetInstanceID(), item.Code, item.Subject))
+                    && _warningGate.TryPass(UnityObjectId.Of(this), item.Code, item.Subject))
                 {
                     Debug.LogWarning(Format(item), this);
                 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
@@ -984,7 +985,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
                 reference?.Key,
                 reference != null ? RecSourceRemapResolver.CollectRecording(reference.Recording, profileAsset) : null,
                 profileAsset != null ? TimelineProfileSource.Resolve(profileAsset) : (FacialProfile?)null,
-                profileAsset != null ? profileAsset.GetInstanceID() : 0);
+                profileAsset != null ? UnityObjectId.Of(profileAsset) : UnityObjectId.None);
             UpdateProfileNotice();
         }
 

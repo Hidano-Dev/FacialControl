@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Rec.Adapters.FileSystem;
@@ -248,7 +249,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 HashRecording(recordingBytes),
                 RecSourceRemapResolver.CollectRecording(recording, profile),
                 profile != null ? TimelineProfileSource.Resolve(profile) : (FacialProfile?)null,
-                profile != null ? profile.GetInstanceID() : 0);
+                profile != null ? UnityObjectId.Of(profile) : UnityObjectId.None);
 
             string message = $"Loaded {detections.Count} value channel(s) from REC.";
             if (profile == null)

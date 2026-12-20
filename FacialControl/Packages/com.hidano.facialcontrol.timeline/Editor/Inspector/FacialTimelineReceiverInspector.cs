@@ -569,22 +569,22 @@ namespace Hidano.FacialControl.Timeline.Editor.Inspector
 
             for (int i = 0; i < stream.length; i++)
             {
-                int instanceId;
+                UnityEngine.Object changed;
                 switch (stream.GetEventType(i))
                 {
                     case ObjectChangeKind.ChangeGameObjectOrComponentProperties:
                         stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out ChangeGameObjectOrComponentPropertiesEventArgs component);
-                        instanceId = component.instanceId;
+                        changed = ObjectChangeEventTargets.Resolve(component);
                         break;
                     case ObjectChangeKind.ChangeAssetObjectProperties:
                         stream.GetChangeAssetObjectPropertiesEvent(i, out ChangeAssetObjectPropertiesEventArgs asset);
-                        instanceId = asset.instanceId;
+                        changed = ObjectChangeEventTargets.Resolve(asset);
                         break;
                     default:
                         continue;
                 }
 
-                if (IsRelevant(receiver, EditorUtility.InstanceIDToObject(instanceId)))
+                if (IsRelevant(receiver, changed))
                 {
                     RequestRefresh(evaluate: true);
                     return;

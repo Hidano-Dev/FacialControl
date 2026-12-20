@@ -34,7 +34,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         private readonly HelpBox _noticeBox;
         private readonly Foldout _foldout;
         private string _recordingKey;
-        private int _profileKey;
+        private long _profileKey;
         private RecRemapRecording _recording;
         private RecRemapTarget _target;
         private FacialProfile? _profile;
@@ -108,7 +108,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationClipExport
         /// <summary>
         /// 対応表の欄を作り直す。<paramref name="recordingKey"/> と <paramref name="profileKey"/> が前回と同じときだけ、選んだ対応先を残す。
         /// </summary>
-        public void Rebuild(string recordingKey, RecRemapRecording recording, FacialProfile? profile, int profileKey)
+        public void Rebuild(string recordingKey, RecRemapRecording recording, FacialProfile? profile, long profileKey)
         {
             if (!string.Equals(recordingKey, _recordingKey, StringComparison.Ordinal) || profileKey != _profileKey)
             {

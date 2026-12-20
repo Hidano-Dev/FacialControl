@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Testing;
 using Hidano.FacialControl.Timeline.Adapters.Assets;
@@ -190,11 +191,11 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
             TimelineScanResult result = TimelineAssetScanner.Scan(timeline);
 
             Assert.That(result.Tracks[0].HasBakeReference, Is.True);
-            Assert.That(result.Tracks[0].BakeInstanceId, Is.EqualTo(bakeA.GetInstanceID()));
+            Assert.That(result.Tracks[0].BakeInstanceId, Is.EqualTo(UnityObjectId.Of(bakeA)));
             Assert.That(result.Tracks[1].HasBakeReference, Is.True);
             Assert.That(result.Tracks[1].BakeInstanceId, Is.EqualTo(result.Tracks[0].BakeInstanceId));
             Assert.That(result.Tracks[2].HasBakeReference, Is.False);
-            Assert.That(result.Tracks[2].BakeInstanceId, Is.EqualTo(0));
+            Assert.That(result.Tracks[2].BakeInstanceId, Is.EqualTo(UnityObjectId.None));
             Assert.That(result.Tracks[3].HasBakeReference, Is.True);
             Assert.That(result.Tracks[3].BakeInstanceId, Is.Not.EqualTo(result.Tracks[0].BakeInstanceId));
             Assert.That(value.Bake, Is.Null);

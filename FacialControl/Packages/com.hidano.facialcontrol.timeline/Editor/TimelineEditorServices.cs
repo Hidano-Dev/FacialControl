@@ -208,50 +208,61 @@ namespace Hidano.FacialControl.Timeline.Editor
                 {
                     case ObjectChangeKind.ChangeAssetObjectProperties:
                         stream.GetChangeAssetObjectPropertiesEvent(i, out ChangeAssetObjectPropertiesEventArgs changed);
-                        DispatchAssetChange(watcher, changed.instanceId, changed.guid);
+                        if (DispatchAssetChange(watcher, ObjectChangeEventTargets.Resolve(changed)))
+                        {
+                            MarkMainTimeline(watcher, AssetDatabase.GUIDToAssetPath(changed.guid));
+                        }
+
                         break;
                     case ObjectChangeKind.CreateAssetObject:
                         stream.GetCreateAssetObjectEvent(i, out CreateAssetObjectEventArgs created);
-                        DispatchAssetChange(watcher, created.instanceId, created.guid);
+                        if (DispatchAssetChange(watcher, ObjectChangeEventTargets.Resolve(created)))
+                        {
+                            MarkMainTimeline(watcher, AssetDatabase.GUIDToAssetPath(created.guid));
+                        }
+
                         break;
                     case ObjectChangeKind.DestroyAssetObject:
                         stream.GetDestroyAssetObjectEvent(i, out DestroyAssetObjectEventArgs destroyed);
-                        DispatchDestroyedAsset(watcher, destroyed.guid);
+                        MarkMainTimeline(watcher, AssetDatabase.GUIDToAssetPath(destroyed.guid));
                         break;
                 }
             }
         }
 
-        private static void DispatchAssetChange(TimelineEditChangeWatcher watcher, int instanceId, GUID guid)
+        /// <summary>
+        /// 変更されたアセットを Watcher へ伝える。Facial のクリップのときは何もせず true を返し、
+        /// 呼び出し側がそのアセットファイルのメインの Timeline を dirty にする。
+        /// </summary>
+        /// <remarks>
+        /// イベント引数の GUID 型は Unity のバージョンで名前空間が違う（UnityEditor → UnityEngine）。
+        /// 型名を書かずに済むよう、GUID は呼び出し側でパスに変換する。
+        /// </remarks>
+        private static bool DispatchAssetChange(TimelineEditChangeWatcher watcher, UnityEngine.Object obj)
         {
-            UnityEngine.Object obj = EditorUtility.InstanceIDToObject(instanceId);
             switch (obj)
             {
                 case FacialCharacterProfileSO profileAsset:
                     TimelineProfileSource.InvalidateCache(profileAsset);
                     watcher.MarkProfileChanged(profileAsset);
-                    return;
+                    return false;
                 case TimelineAsset timeline:
                     watcher.MarkDirty(timeline, TimelineDirtyReason.ObjectChange);
-                    return;
+                    return false;
                 case TrackAsset track when track is IFacialTimelineBakeHolder:
                     watcher.MarkDirty(track.timelineAsset, TimelineDirtyReason.ObjectChange);
-                    return;
+                    return false;
                 case FacialExpressionClip _:
                 case FacialValueClip _:
-                    MarkMainTimeline(watcher, guid);
-                    return;
+                    return true;
+                default:
+                    return false;
             }
         }
 
-        private static void DispatchDestroyedAsset(TimelineEditChangeWatcher watcher, GUID guid)
+        /// <summary><paramref name="path"/> のメインアセットが TimelineAsset なら dirty にする。</summary>
+        private static void MarkMainTimeline(TimelineEditChangeWatcher watcher, string path)
         {
-            MarkMainTimeline(watcher, guid);
-        }
-
-        private static void MarkMainTimeline(TimelineEditChangeWatcher watcher, GUID guid)
-        {
-            string path = AssetDatabase.GUIDToAssetPath(guid);
             if (string.IsNullOrEmpty(path) || AssetDatabase.GetMainAssetTypeAtPath(path) != typeof(TimelineAsset))
             {
                 return;

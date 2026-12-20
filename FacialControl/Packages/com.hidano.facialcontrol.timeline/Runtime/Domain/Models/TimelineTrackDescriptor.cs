@@ -27,7 +27,7 @@ namespace Hidano.FacialControl.Timeline.Domain.Models
             FacialValueChannelKind channelKind,
             int maxAxisCount,
             bool hasBakeReference,
-            int bakeInstanceId,
+            long bakeInstanceId,
             bool isChild,
             int parentIndex,
             IReadOnlyList<TimelineBlendShapeBinding> blendShapeBindings = null)
@@ -66,7 +66,7 @@ namespace Hidano.FacialControl.Timeline.Domain.Models
         public bool HasBakeReference { get; }
 
         /// <summary>Bake 参照の同一性比較用キー（参照なしは 0）。</summary>
-        public int BakeInstanceId { get; }
+        public long BakeInstanceId { get; }
 
         /// <summary>子トラック（<c>{layer} Lane n</c>）か。</summary>
         public bool IsChild { get; }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.Playable;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
@@ -21,7 +22,7 @@ namespace Hidano.FacialControl.Timeline.Editor
     /// 無ければ SO）をそのまま呼ぶだけで、優先順位やパス規則を再実装しない。
     /// </summary>
     /// <remarks>
-    /// <para>キャッシュキーは SO の instanceID + profile.json の有無 / 最終更新時刻 + SO のダーティ状態。
+    /// <para>キャッシュキーは SO の ID（<see cref="UnityObjectId"/>）+ profile.json の有無 / 最終更新時刻 + SO のダーティ状態。
     /// profile.json はポーリングせず、<see cref="Resolve"/> を呼んだ時点でキーを比較して変化を検出する。</para>
     /// <para>ダーティな SO と未保存（非永続）の SO は、編集を検知する手段がキーに無いためキャッシュせず毎回読み直す。</para>
     /// <para><see cref="Resolve"/> は読むだけで profile.json を書かない。Play 中の Receiver / Connector は本クラスを使わず
@@ -31,7 +32,7 @@ namespace Hidano.FacialControl.Timeline.Editor
     {
         private const string ProfileJsonSuffix = "/" + FacialCharacterProfileSO.ProfileJsonFileName;
 
-        private static readonly Dictionary<int, CacheEntry> Cache = new Dictionary<int, CacheEntry>();
+        private static readonly Dictionary<long, CacheEntry> Cache = new Dictionary<long, CacheEntry>();
 
         /// <summary>Profile SO から Runtime と同じ読込経路の Profile を返す（キャッシュ付き）。</summary>
         public static FacialProfile Resolve(FacialCharacterProfileSO profileAsset)
@@ -46,7 +47,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 return profileAsset.LoadProfile();
             }
 
-            int instanceId = profileAsset.GetInstanceID();
+            long instanceId = UnityObjectId.Of(profileAsset);
             CacheKey key = CaptureKey(profileAsset);
             if (!key.IsDirty
                 && Cache.TryGetValue(instanceId, out CacheEntry cached)
@@ -124,7 +125,7 @@ namespace Hidano.FacialControl.Timeline.Editor
                 return;
             }
 
-            Cache.Remove(profileAsset.GetInstanceID());
+            Cache.Remove(UnityObjectId.Of(profileAsset));
         }
 
         /// <summary>全キャッシュを破棄する。</summary>
