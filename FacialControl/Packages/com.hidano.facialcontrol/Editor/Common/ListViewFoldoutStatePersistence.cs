@@ -1,3 +1,4 @@
+using Hidano.FacialControl.Adapters;
 using UnityEditor;
 using UnityEngine.UIElements;
 
@@ -14,12 +15,12 @@ namespace Hidano.FacialControl.Editor.Common
 
         /// <summary>
         /// 対象 array の SerializedProperty から SessionState 保存キーを組み立てる。
-        /// targetObject の InstanceID + propertyPath で一意化する。
+        /// targetObject の ID（<see cref="UnityObjectId"/>）+ propertyPath で一意化する。
         /// </summary>
         public static string GetSessionStateKey(SerializedProperty listProperty)
         {
             var target = listProperty != null ? listProperty.serializedObject.targetObject : null;
-            int id = target != null ? target.GetInstanceID() : 0;
+            long id = target != null ? UnityObjectId.Of(target) : UnityObjectId.None;
             string path = listProperty != null ? listProperty.propertyPath : string.Empty;
             return $"{KeyPrefix}.{id}.{path}";
         }

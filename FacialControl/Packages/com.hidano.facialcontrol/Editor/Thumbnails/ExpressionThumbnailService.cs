@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Editor.Sampling;
 using UnityEditor;
@@ -506,7 +507,7 @@ namespace Hidano.FacialControl.Editor.Thumbnails
 
             binding.Snapshot = sampled.Snapshot;
             binding.ClipDirtyCount = sampled.DirtyCount;
-            // 永続化されていない（シーン上・メモリ上の）オブジェクトの InstanceID はセッションをまたいで
+            // 永続化されていない（シーン上・メモリ上の）オブジェクトの ID はセッションをまたいで
             // 別オブジェクトに再利用されうるため、ディスクキャッシュのキーに使わない。
             binding.UseDiskCache = _diskCache != null && modelIdentity.Persistent && clipIdentity.Persistent;
             binding.Key = ExpressionThumbnailCacheKey.Compute(
@@ -702,7 +703,7 @@ namespace Hidano.FacialControl.Editor.Thumbnails
         /// <summary>
         /// キャッシュキー用のオブジェクト識別子を返す（インポートされるまでキャッシュする）。
         /// アセットなら GUID + ローカル ID（<paramref name="includeDependencyHashes"/> なら依存アセットすべての
-        /// 依存ハッシュも）、アセットでなければ InstanceID。
+        /// 依存ハッシュも）、アセットでなければ <see cref="UnityObjectId"/>。
         /// </summary>
         private ObjectIdentity GetIdentity(UnityEngine.Object obj, bool includeDependencyHashes)
         {
@@ -734,7 +735,7 @@ namespace Hidano.FacialControl.Editor.Thumbnails
             else
             {
                 identity.Persistent = false;
-                identity.Value = InstanceIdentityPrefix + obj.GetInstanceID().ToString(CultureInfo.InvariantCulture);
+                identity.Value = InstanceIdentityPrefix + UnityObjectId.Of(obj).ToString(CultureInfo.InvariantCulture);
             }
 
             _identities[obj] = identity;
@@ -801,7 +802,7 @@ namespace Hidano.FacialControl.Editor.Thumbnails
                 return guid + ":" + localId.ToString(CultureInfo.InvariantCulture);
             }
 
-            return InstanceIdentityPrefix + value.GetInstanceID().ToString(CultureInfo.InvariantCulture);
+            return InstanceIdentityPrefix + UnityObjectId.Of(value).ToString(CultureInfo.InvariantCulture);
         }
 
         private static Texture2D CreateDisplayTextureFromPng(byte[] pngBytes)

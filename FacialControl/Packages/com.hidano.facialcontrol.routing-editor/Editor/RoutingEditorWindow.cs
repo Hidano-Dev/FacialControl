@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Adapters;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.RoutingEditor.Graph;
@@ -340,7 +341,7 @@ namespace Hidano.FacialControl.RoutingEditor
                 return guid + ":" + localId;
             }
 
-            return profile.GetInstanceID().ToString();
+            return UnityObjectId.Of(profile).ToString();
         }
 
         private static int CalculateObservedStateHash(FacialCharacterProfileSO profile)
