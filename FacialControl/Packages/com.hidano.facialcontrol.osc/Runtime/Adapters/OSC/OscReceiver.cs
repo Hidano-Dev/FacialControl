@@ -12,6 +12,13 @@ namespace Hidano.FacialControl.Adapters.OSC
     /// 受信した OSC メッセージをメインスレッドで OscDoubleBuffer に書き込む。
     /// VRChat アドレスパターンを解析し、マッピングテーブルに基づいてバッファインデックスに変換する。
     /// </summary>
+    /// <remarks>
+    /// 初期化した状態は、Play 中のドメインリロード（Recompile And Continue Playing）を越えて残らない。
+    /// リロード後は未初期化に戻り、<c>Initialize</c> と <see cref="StartReceiving"/> を呼び直すまで受信しない
+    /// （エラーも出さない）。FacialController 経由の受信は、FacialController が有効化のたびに受信側を作り直すので
+    /// 何もしなくてよい。このコンポーネントを単体で使う場合、Awake / Start はリロードで呼ばれ直さないので、
+    /// 利用側のスクリプトの OnEnable で初期化する。
+    /// </remarks>
     public class OscReceiver : MonoBehaviour
     {
         /// <summary>
@@ -30,7 +37,7 @@ namespace Hidano.FacialControl.Adapters.OSC
         // シリアライズできる型の private フィールドを [SerializeField] が無くても持ち越す。
         // 受信ループやリングは持ち越されないので、付けないと「初期化済みなのに受信ループが null」という
         // 中途半端な状態で OnEnable が走り、StartReceiving が NullReferenceException を出す（HID-506）。
-        // リロード後は作りたてと同じ未初期化に戻し、初期化は持ち主（OscReceiverHost など）にやり直させる。
+        // リロード後は作りたてと同じ未初期化に戻す。初期化し直すのは作った側の役目（クラスの remarks を参照）。
         [NonSerialized] private OscUdpReceiveLoop _receiveLoop;
         [NonSerialized] private OscDatagramRing _ring;
         [NonSerialized] private OscDrainBuffer _drainBuffer;
