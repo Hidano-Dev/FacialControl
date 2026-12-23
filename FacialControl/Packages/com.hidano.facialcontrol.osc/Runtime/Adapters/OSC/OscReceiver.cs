@@ -25,39 +25,45 @@ namespace Hidano.FacialControl.Adapters.OSC
         [SerializeField]
         private bool _autoStart = true;
 
-        private OscUdpReceiveLoop _receiveLoop;
-        private OscDatagramRing _ring;
-        private OscDrainBuffer _drainBuffer;
-        private OscReceiveDiagnostics _diagnostics;
-        private OscReceiveOptions _receiveOptions = OscReceiveOptions.Default;
-        private OscAddressKeyTable _table = OscAddressKeyTable.Empty;
+        // ここから下の実行時状態には、すべて [NonSerialized] を付ける。
+        // Play 中のドメインリロード（Recompile And Continue Playing）で Unity は、bool・int・配列など
+        // シリアライズできる型の private フィールドを [SerializeField] が無くても持ち越す。
+        // 受信ループやリングは持ち越されないので、付けないと「初期化済みなのに受信ループが null」という
+        // 中途半端な状態で OnEnable が走り、StartReceiving が NullReferenceException を出す（HID-506）。
+        // リロード後は作りたてと同じ未初期化に戻し、初期化は持ち主（OscReceiverHost など）にやり直させる。
+        [NonSerialized] private OscUdpReceiveLoop _receiveLoop;
+        [NonSerialized] private OscDatagramRing _ring;
+        [NonSerialized] private OscDrainBuffer _drainBuffer;
+        [NonSerialized] private OscReceiveDiagnostics _diagnostics;
+        [NonSerialized] private OscReceiveOptions _receiveOptions = OscReceiveOptions.Default;
+        [NonSerialized] private OscAddressKeyTable _table = OscAddressKeyTable.Empty;
         private readonly Dictionary<string, byte[]> _utf8Pool = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         // facade 用: 1 件の uOSC.Message は高々 1 要素のワイヤ形式に直列化される。
         private const int FacadeRecordCapacity = 4;
-        private byte[] _facadeScratch;
-        private OscResolvedMessage[] _facadeRecords;
-        private IOscResolvedMessageHandler _resolvedMessageHandler;
-        private Action<float>[] _listenerSlots = Array.Empty<Action<float>>();
-        private string[] _listenerAddresses = Array.Empty<string>();
-        private IReadOnlyList<string> _gazeAddresses;
-        private int _activePort = -1;
-        private bool _captureRemoteEndPoints;
-        private EndPoint _currentRemoteEndPoint;
-        private OscDoubleBuffer _buffer;
-        private OscBundleAccumulator _bundleAccumulator;
-        private BundleInterpretationMode _bundleMode;
-        private ITimeProvider _timeProvider;
-        private bool _initialized;
+        [NonSerialized] private byte[] _facadeScratch;
+        [NonSerialized] private OscResolvedMessage[] _facadeRecords;
+        [NonSerialized] private IOscResolvedMessageHandler _resolvedMessageHandler;
+        [NonSerialized] private Action<float>[] _listenerSlots = Array.Empty<Action<float>>();
+        [NonSerialized] private string[] _listenerAddresses = Array.Empty<string>();
+        [NonSerialized] private IReadOnlyList<string> _gazeAddresses;
+        [NonSerialized] private int _activePort = -1;
+        [NonSerialized] private bool _captureRemoteEndPoints;
+        [NonSerialized] private EndPoint _currentRemoteEndPoint;
+        [NonSerialized] private OscDoubleBuffer _buffer;
+        [NonSerialized] private OscBundleAccumulator _bundleAccumulator;
+        [NonSerialized] private BundleInterpretationMode _bundleMode;
+        [NonSerialized] private ITimeProvider _timeProvider;
+        [NonSerialized] private bool _initialized;
 
         // マッピング情報を保持（レイヤー分配のため）
-        private OscMapping[] _mappings;
+        [NonSerialized] private OscMapping[] _mappings;
 
         // binding 統合用: sender_id / heartbeat / Gaze など、float routing 前のメッセージ判定。
-        private Func<uOSC.Message, bool> _messageFilter;
+        [NonSerialized] private Func<uOSC.Message, bool> _messageFilter;
 
         // analog-input-binding 用: 任意 OSC アドレスごとの float リスナー (加算的拡張)
         private readonly object _analogListenersLock = new object();
-        private Dictionary<string, Action<float>> _analogListeners;
+        [NonSerialized] private Dictionary<string, Action<float>> _analogListeners;
 
         /// <summary>
         /// 受信ポート番号。
