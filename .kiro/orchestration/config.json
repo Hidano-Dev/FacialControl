@@ -22,6 +22,7 @@
     }
   },
   "review": {
+    "provider": "app",
     "bot": {
       "name": "codex",
       "summary_marker": "codex-pull-request-review-summary",
