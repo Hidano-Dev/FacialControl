@@ -2,7 +2,7 @@
 #
 # テストは Google の Test size に従って Category で分類されている（docs/testing.md）。
 #   - Small : EditMode、PR ごとに実行（push / pull_request すべて）
-#   - Medium: EditMode + PlayMode、マージ前ゲート（pull_request と main への push）
+#   - Medium: EditMode + PlayMode、マージ前ゲート（pull_request と main / develop への push）
 #   - Large : 手動 / 夜間（.github/workflows/ci-large.yml）
 # サイズ未宣言テストは test-size-check ジョブ（静的）と Small ジョブ内の
 # TestSizeDeclarationTests（reflection）の両方で検出する。
@@ -17,9 +17,9 @@ name: CI
 
 on:
   push:
-    branches: [main, "feature/**", "fix/**", "chore/**", "docs/**"]
+    branches: [main, develop, "feature/**", "fix/**", "chore/**", "docs/**"]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
     inputs:
       include_medium:
@@ -113,8 +113,8 @@ jobs:
   medium-tests:
     needs: [package-validation, test-size-check]
     name: Medium テスト（EditMode + PlayMode, マージ前）
-    # マージ前ゲート: PR と main への push で実行（feature ブランチへの push では Small のみ）
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.include_medium)
+    # マージ前ゲート: PR と main / develop への push で実行（feature ブランチへの push では Small のみ）
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || (github.event_name == 'workflow_dispatch' && inputs.include_medium)
     runs-on: [self-hosted, linux-unity]
     timeout-minutes: 45
     steps:
@@ -192,7 +192,7 @@ jobs:
   lipsync-medium-tests:
     needs: [package-validation, test-size-check]
     name: uLipSync Medium テスト（EditMode + PlayMode, マージ前）
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.include_medium)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || (github.event_name == 'workflow_dispatch' && inputs.include_medium)
     runs-on: [self-hosted, linux-unity]
     timeout-minutes: 45
     steps:
