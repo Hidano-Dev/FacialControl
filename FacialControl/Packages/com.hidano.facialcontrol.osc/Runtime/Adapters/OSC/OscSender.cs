@@ -29,36 +29,48 @@ namespace Hidano.FacialControl.Adapters.OSC
         [SerializeField]
         private bool _autoStart = true;
 
+        // Play 中のドメインリロード（Recompile And Continue Playing）で Unity は、bool・int・string・配列・
+        // UnityEngine.Object への参照など、シリアライズできる型の private フィールドを [SerializeField] が無くても持ち越す。
+        // 持ち越すのは次の 4 つだけにし、リロード後の OnEnable（RestoreAfterDomainReload）で残りを作り直して
+        // 「送信できる状態」に戻す（HID-603。受信側は HID-506）。
+        // - _client: StartSending で同じ GameObject に足した uOscClient。持ち越さないと、誰も破棄しない
+        //   uOscClient が孤児として残る。
+        // - _initialized / _configured / _oscAddresses: Initialize / Configure 済みの印とアドレス表。
+        //   ここから UTF-8 のアドレス表と bundle の組み立て器を作り直す。
+        // それ以外の実行時状態には、すべて [NonSerialized] を付ける。付けないと、bundle の組み立て器などが
+        // null に戻ったまま「初期化済み」の印だけが残り、SendBundle が NullReferenceException を出す。
+        // 値フレーム（ConfigureIndexedFrame）の設定は作り直さない。必要なら作った側が設定し直す。
         private uOSC.uOscClient _client;
-        private UdpDatagramSender _udpBundleSender;
-        private IDatagramSender _bundleSenderOverride;
-        private IPEndPoint _bundleEndpoint;
-        private string _bundleEndpointAddress;
-        private int _bundleEndpointPort;
-        private OscBundleBuilder _bundleBuilder;
         private bool _initialized;
-        private bool _sending;
         private bool _configured;
+
+        [NonSerialized] private UdpDatagramSender _udpBundleSender;
+        [NonSerialized] private IDatagramSender _bundleSenderOverride;
+        [NonSerialized] private IPEndPoint _bundleEndpoint;
+        [NonSerialized] private string _bundleEndpointAddress;
+        [NonSerialized] private int _bundleEndpointPort;
+        [NonSerialized] private OscBundleBuilder _bundleBuilder;
+        [NonSerialized] private bool _sending;
 
         // マッピング情報: インデックス → OSC アドレス
         private string[] _oscAddresses;
-        private byte[][] _oscAddressUtf8;
+        [NonSerialized] private byte[][] _oscAddressUtf8;
 
         // マッピング情報を保持
-        private OscMapping[] _mappings;
+        [NonSerialized] private OscMapping[] _mappings;
 
         // 値フレーム（/_facialcontrol/values）と対応表要求への返信。ConfigureIndexedFrame で設定する。
         // チャンク番号を上限（MaxLayoutChunkCount）まで並べた要求も読める大きさ。
         private const int LayoutRequestBufferBytes = 24 * 1024;
         private const int MaxLayoutRequestsPerPump = 16;
-        private Guid _indexedSenderUuid;
-        private OscFrameLayout _indexedLayout;
-        private byte[][] _indexedLayoutChunkMessages = Array.Empty<byte[]>();
-        private float[] _indexedSlotValues;
-        private byte[] _layoutRequestBuffer;
+        [NonSerialized] private Guid _indexedSenderUuid;
+        [NonSerialized] private OscFrameLayout _indexedLayout;
+        [NonSerialized] private byte[][] _indexedLayoutChunkMessages = Array.Empty<byte[]>();
+        [NonSerialized] private float[] _indexedSlotValues;
+        [NonSerialized] private byte[] _layoutRequestBuffer;
         private readonly List<int> _layoutRequestChunkIndices = new List<int>();
-        private bool[] _layoutChunkSentInPump = Array.Empty<bool>();
-        private int _layoutChunkSendBudget;
+        [NonSerialized] private bool[] _layoutChunkSentInPump = Array.Empty<bool>();
+        [NonSerialized] private int _layoutChunkSendBudget;
 
         /// <summary>
         /// 送信先エンドポイント（IP アドレス / host）。
@@ -548,9 +560,41 @@ namespace Hidano.FacialControl.Adapters.OSC
 
         private void OnEnable()
         {
-            if (_autoStart && _initialized)
+            if (!_initialized)
+                return;
+
+            RestoreAfterDomainReload();
+            if (_autoStart)
             {
                 StartSending();
+            }
+        }
+
+        /// <summary>
+        /// Play 中のドメインリロードで null に戻った派生状態を、持ち越したアドレス表から作り直す。
+        /// リロードでなければ（通常の無効化 → 有効化）何もしない。
+        /// </summary>
+        private void RestoreAfterDomainReload()
+        {
+            if (_oscAddresses == null)
+            {
+                _initialized = false;
+                _configured = false;
+                return;
+            }
+
+            if (_oscAddressUtf8 == null || _oscAddressUtf8.Length != _oscAddresses.Length)
+            {
+                _oscAddressUtf8 = new byte[_oscAddresses.Length][];
+                for (int i = 0; i < _oscAddresses.Length; i++)
+                {
+                    _oscAddressUtf8[i] = Encoding.UTF8.GetBytes(_oscAddresses[i] ?? string.Empty);
+                }
+            }
+
+            if (_bundleBuilder == null)
+            {
+                _bundleBuilder = new OscBundleBuilder();
             }
         }
 
