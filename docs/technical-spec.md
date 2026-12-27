@@ -708,8 +708,9 @@ controller.ReloadProfile();           // 現在のプロファイルを JSON か
 - JSON インポート / エクスポート
 - **保存方式**: Undo 連動 + 自動保存。値変更時に JSON に自動反映。Unity の Undo システムと連動
 
-### 16.3 Expression 作成支援ツール
+### 16.3 Expression 作成支援ツール（削除済み。作り直し予定）
 
+- 2026-12 に `com.hidano.facialcontrol.expression-creator` パッケージを削除した（HID-592）。本体の公開 API が固まってから作り直す（v1 リファクタリングのフェーズ 11）。以下は削除前の仕様
 - **PreviewRenderUtility** を使用した独立プレビューウィンドウで BlendShape スライダー操作
 - **モデル指定**: Scene 上のオブジェクト選択と Prefab/FBX アセット指定の両方に対応
 - **リアルタイムプレビュー**: スライダー値変更毎に即座にプレビューを更新

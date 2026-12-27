@@ -18,7 +18,6 @@
   ],
   "dependencies": {
     "com.hidano.facialcontrol": "file:com.hidano.facialcontrol",
-    "com.hidano.facialcontrol.expression-creator": "file:com.hidano.facialcontrol.expression-creator",
     "com.hidano.facialcontrol.ifacialmocap": "file:com.hidano.facialcontrol.ifacialmocap",
     "com.hidano.facialcontrol.inputsystem": "file:com.hidano.facialcontrol.inputsystem",
     "com.hidano.facialcontrol.lipsync": "file:com.hidano.facialcontrol.lipsync",

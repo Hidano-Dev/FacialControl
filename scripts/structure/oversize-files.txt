@@ -1,7 +1,6 @@
 # 500 行を超えてよいファイルと、その許す行数(scripts/check_structure.py)。
 # 書式: <リポジトリ直下からのパス(/ 区切り)> <許す行数>
 # 行数は下げるだけ。`python3 scripts/check_structure.py --update` で書き直す。
-FacialControl/Packages/com.hidano.facialcontrol.expression-creator/Editor/ExpressionCreatorWindow.cs 1525
 FacialControl/Packages/com.hidano.facialcontrol.ifacialmocap/Runtime/Adapters/AdapterBindings/IFacialMocapReceiverAdapterBinding.cs 662
 FacialControl/Packages/com.hidano.facialcontrol.inputsystem/Editor/AdapterBindings/InputSystemAdapterBindingDrawer.cs 884
 FacialControl/Packages/com.hidano.facialcontrol.inputsystem/Runtime/Adapters/AdapterBindings/InputSystemAdapterBinding.cs 899
