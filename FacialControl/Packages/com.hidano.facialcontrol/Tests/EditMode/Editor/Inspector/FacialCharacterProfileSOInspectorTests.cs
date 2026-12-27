@@ -5,7 +5,6 @@ using System.Reflection;
 using Hidano.FacialControl.Adapters.ScriptableObject.Serializable;
 using Hidano.FacialControl.Editor.Inspector;
 using Hidano.FacialControl.Editor.Thumbnails;
-using Hidano.FacialControl.Editor.Windows.Routing;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -121,46 +120,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             Assert.That(warning, Is.Not.Null);
             StringAssert.Contains("ghost", warning.text);
             Assert.That(warning.style.display.value, Is.EqualTo(DisplayStyle.Flex));
-        }
-
-        // ルーティングエディタ本体は com.hidano.facialcontrol.routing-editor にあり、
-        // core は RoutingEditorLauncher への登録有無でボタンの表示を切り替える。
-        [Test]
-        public void CreateInspectorGUI_RoutingEditorUnavailable_OmitsRoutingButton()
-        {
-            Func<ScriptableObject, EditorWindow> previous = RoutingEditorLauncher.OpenHandler;
-            try
-            {
-                RoutingEditorLauncher.OpenHandler = null;
-                _so = CreateProfile();
-
-                VisualElement root = BuildInspectorRoot();
-
-                Assert.That(root.Q<Button>(FacialCharacterProfileSOInspector.RoutingEditorOpenButtonName), Is.Null);
-            }
-            finally
-            {
-                RoutingEditorLauncher.OpenHandler = previous;
-            }
-        }
-
-        [Test]
-        public void CreateInspectorGUI_RoutingEditorAvailable_ShowsRoutingButton()
-        {
-            Func<ScriptableObject, EditorWindow> previous = RoutingEditorLauncher.OpenHandler;
-            try
-            {
-                RoutingEditorLauncher.OpenHandler = _ => null;
-                _so = CreateProfile();
-
-                VisualElement root = BuildInspectorRoot();
-
-                Assert.That(root.Q<Button>(FacialCharacterProfileSOInspector.RoutingEditorOpenButtonName), Is.Not.Null);
-            }
-            finally
-            {
-                RoutingEditorLauncher.OpenHandler = previous;
-            }
         }
 
         // ====================================================================

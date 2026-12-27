@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
-using Hidano.FacialControl.Editor.Windows.Routing.Logic;
+using Hidano.FacialControl.Editor.Inspector;
 using NUnit.Framework;
 
 using Hidano.FacialControl.Testing;
-namespace Hidano.FacialControl.Tests.EditMode.Editor.Windows.Routing.Logic
+namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
 {
     [Serializable]
     internal sealed class MultiSourceBindingStub :

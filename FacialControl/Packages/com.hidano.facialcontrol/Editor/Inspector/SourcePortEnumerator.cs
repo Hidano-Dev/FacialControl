@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
 
-namespace Hidano.FacialControl.Editor.Windows.Routing.Logic
+namespace Hidano.FacialControl.Editor.Inspector
 {
     public readonly struct SourcePort : IEquatable<SourcePort>
     {
