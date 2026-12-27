@@ -236,12 +236,113 @@ def load_removed_types(path: Path) -> Tuple[List[str], List[str]]:
     return names, errors
 
 
+def _string_prefix_len(src: str, i: int) -> int:
+    """i から文字列リテラルが始まるなら、開きの `"` までの接頭辞の長さ(`"` 自身を含む)。始まらなければ 0。"""
+    for prefix in ('"', '@"', '$"', '$@"', '@$"'):
+        if src.startswith(prefix, i):
+            return len(prefix)
+    return 0
+
+
+def _end_of_line_comment(src: str, i: int) -> int:
+    j = src.find("\n", i)
+    return len(src) if j < 0 else j
+
+
+def _end_of_block_comment(src: str, i: int) -> int:
+    j = src.find("*/", i + 2)
+    return len(src) if j < 0 else j + 2
+
+
+def _end_of_char(src: str, i: int) -> int:
+    """src[i] は `'`。閉じの `'` の次の位置を返す(行末で打ち切る)。"""
+    n = len(src)
+    j = i + 1
+    while j < n:
+        c = src[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "'":
+            return j + 1
+        if c == "\n":
+            return j
+        j += 1
+    return n
+
+
+def _end_of_string(src: str, i: int) -> int:
+    """i から始まる文字列リテラルの、閉じの `"` の次の位置を返す。
+
+    補間文字列の `{...}` は式として読み(中の文字列・文字・コメント・括弧の入れ子を辿る)、
+    `{{` / `}}` はエスケープとして扱う。逐語的でない文字列は行末で打ち切る。
+    """
+    n = len(src)
+    plen = _string_prefix_len(src, i)
+    prefix = src[i : i + plen]
+    verbatim = "@" in prefix
+    interpolated = "$" in prefix
+    j = i + plen
+    while j < n:
+        c = src[j]
+        if interpolated and c == "{":
+            if j + 1 < n and src[j + 1] == "{":
+                j += 2
+                continue
+            j = _end_of_hole(src, j + 1)
+            continue
+        if interpolated and c == "}" and j + 1 < n and src[j + 1] == "}":
+            j += 2
+            continue
+        if c == '"':
+            if verbatim and j + 1 < n and src[j + 1] == '"':
+                j += 2
+                continue
+            return j + 1
+        if not verbatim and c == "\\":
+            j += 2
+            continue
+        if not verbatim and c == "\n":
+            return j
+        j += 1
+    return n
+
+
+def _end_of_hole(src: str, i: int) -> int:
+    """補間の `{` の次(i)から、対応する `}` の次の位置を返す。"""
+    n = len(src)
+    depth = 0
+    j = i
+    while j < n:
+        c = src[j]
+        if src.startswith("//", j):
+            j = _end_of_line_comment(src, j)
+        elif src.startswith("/*", j):
+            j = _end_of_block_comment(src, j)
+        elif _string_prefix_len(src, j):
+            j = _end_of_string(src, j)
+        elif c == "'":
+            j = _end_of_char(src, j)
+        elif c in "([{":
+            depth += 1
+            j += 1
+        elif c in ")]}":
+            if c == "}" and depth == 0:
+                return j + 1
+            depth = max(0, depth - 1)
+            j += 1
+        else:
+            j += 1
+    return n
+
+
 def strip_comments_and_strings(src: str) -> str:
     """コメントと文字列・文字リテラルの中身を空白に置き換える(改行は残す)。
 
-    通常の文字列 "..."、逐語的文字列 @"..."(`""` でエスケープ)、補間文字列 $"..." / $@"..."、
-    文字リテラル '.'、行コメント //、ブロックコメント /* */ を扱う。補間の `{}` の中も
-    文字列として潰す(型宣言がそこに現れることはないため)。
+    通常の文字列 "..."、逐語的文字列 @"..."(`""` でエスケープ)、補間文字列 $"..." / $@"..." / @$"..."
+    (`{}` の中の式は入れ子の文字列ごと辿り、`{{` `}}` はエスケープ)、文字リテラル '.'、
+    行コメント //、ブロックコメント /* */ を扱う。補間の `{}` の中も文字列として潰す
+    (型宣言がそこに現れることはないため)。C# 11 の生文字列リテラル(\"\"\")は扱わない。
     """
     out: List[str] = []
     i = 0
@@ -251,54 +352,20 @@ def strip_comments_and_strings(src: str) -> str:
         return "".join("\n" if c == "\n" else " " for c in s)
 
     while i < n:
-        c = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        if c == "/" and nxt == "/":
-            j = src.find("\n", i)
-            j = n if j < 0 else j
-            out.append(blank(src[i:j]))
-            i = j
-        elif c == "/" and nxt == "*":
-            j = src.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-            out.append(blank(src[i:j]))
-            i = j
-        elif c in "@$" and (nxt == '"' or (nxt in "@$" and nxt != c and i + 2 < n and src[i + 2] == '"')):
-            prefix_len = 2 if nxt == '"' else 3
-            verbatim = "@" in src[i : i + prefix_len]
-            j = i + prefix_len
-            while j < n:
-                if src[j] == '"':
-                    if verbatim and j + 1 < n and src[j + 1] == '"':
-                        j += 2
-                        continue
-                    j += 1
-                    break
-                if not verbatim and src[j] == "\\":
-                    j += 2
-                    continue
-                if not verbatim and src[j] == "\n":
-                    break
-                j += 1
-            out.append(blank(src[i:j]))
-            i = j
-        elif c == '"' or c == "'":
-            j = i + 1
-            while j < n:
-                if src[j] == "\\":
-                    j += 2
-                    continue
-                if src[j] == c:
-                    j += 1
-                    break
-                if src[j] == "\n":
-                    break
-                j += 1
-            out.append(blank(src[i:j]))
-            i = j
+        if src.startswith("//", i):
+            j = _end_of_line_comment(src, i)
+        elif src.startswith("/*", i):
+            j = _end_of_block_comment(src, i)
+        elif _string_prefix_len(src, i):
+            j = _end_of_string(src, i)
+        elif src[i] == "'":
+            j = _end_of_char(src, i)
         else:
-            out.append(c)
+            out.append(src[i])
             i += 1
+            continue
+        out.append(blank(src[i:j]))
+        i = j
     return "".join(out)
 
 

@@ -228,6 +228,26 @@ class RemovedTypeTests(_RepoFixture):
         result = cs.check_removed_types(self.root, self.removed)
         self.assertTrue(result.ok, result.errors)
 
+    def test_FindTypeDeclarations_QuotedCommentMarkerInInterpolationHole_StillFindsLaterDeclaration(self) -> None:
+        src = 'var s = $"{(a ? "/*" : "b")}";\nclass Gone {}\n/* */\n'
+        self.assertEqual(cs.find_type_declarations(src, ["Gone"]), [(2, "class", "Gone")])
+
+    def test_FindTypeDeclarations_QuoteInVerbatimInterpolationHole_DoesNotLeakStringText(self) -> None:
+        src = '$@"{d["k"]}\n text class Gone text\n";\n'
+        self.assertEqual(cs.find_type_declarations(src, ["Gone"]), [])
+
+    def test_FindTypeDeclarations_NestedInterpolationAndEscapedBraces_EndStringCorrectly(self) -> None:
+        src = (
+            'var s = $"{{class Gone}} {F($"{x["y"]}", new[] { "}" })} class Gone";\n'
+            'var t = @$"{{ {d["z"]} ""q"" }}";\n'
+            "class Gone {}\n"
+        )
+        self.assertEqual(cs.find_type_declarations(src, ["Gone"]), [(3, "class", "Gone")])
+
+    def test_FindTypeDeclarations_CharLiteralsWithQuotesAndBraces_AreSkipped(self) -> None:
+        src = "var a = $\"{'\"'}{'}'}\"; var b = '\\'';\nstruct Gone {}\n"
+        self.assertEqual(cs.find_type_declarations(src, ["Gone"]), [(2, "struct", "Gone")])
+
     def test_CheckRemovedTypes_UsageWithoutDeclaration_Ignored(self) -> None:
         self.set_removed("Gone")
         self.write_cs(
