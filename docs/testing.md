@@ -74,12 +74,13 @@ public sealed class StalenessMonitorTests : SizedTestFixture
 
 ## CI での回し方
 
-CI はオンプレの Ubuntu 機に登録したセルフホストランナー（`unity-ci-ubuntu-facialcontrol`、ラベル `linux-unity`。`docs/backlog.md` S-22）で動く。Unity 6000.3.19f1（Personal ライセンス）を Xvfb の仮想ディスプレイ上で batchmode 実行し、`.github/actions/run-unity-tests` が `ProjectVersion.txt` とエディタのバージョン一致を確認してから起動する。ランナーは 1 台なのでジョブは直列に走り、`FacialControl/Library` は作業ディレクトリに残して再利用する（初回だけ全 import が走る）。fork からの PR ではセルフホストのジョブを起動しない。手動実行（Run workflow）時は `include_medium` で Medium ジョブの有無を選べる。
+Unity のジョブはオンプレの Ubuntu 機に登録したセルフホストランナー（`unity-ci-ubuntu-facialcontrol`、ラベル `linux-unity`。`docs/backlog.md` S-22）で動く。Unity 6000.3.19f1（Personal ライセンス）を Xvfb の仮想ディスプレイ上で batchmode 実行し、`.github/actions/run-unity-tests` が `ProjectVersion.txt` とエディタのバージョン一致を確認してから起動する。ランナーは 1 台なのでジョブは直列に走り、`FacialControl/Library` は作業ディレクトリに残して再利用する（初回だけ全 import が走る）。fork からの PR ではセルフホストのジョブを起動しない。Unity なしの検査（`dotnet-and-structure`）だけは GitHub のランナーで動き、Unity のジョブとは独立に走る。手動実行（Run workflow）時は `include_medium` で Medium ジョブの有無を選べる。
 
 Windows 固有の挙動（パス区切り等）はこの CI では検出できないため、Windows でのみ再現する不具合は従来どおりローカルの batchmode 実行で確認する。
 
 | ジョブ | 内容 | タイミング |
 |---|---|---|
+| `dotnet-and-structure` | GitHub のランナー（`ubuntu-latest`）で `dotnet test dotnet/`（Domain / Application の Small テストと公開 API の一覧）、`python3 scripts/check_structure.py`、`python3 -m unittest discover -s scripts/tests`。Unity 不要で、オンプレのランナーが止まっていても走る | すべての push / PR |
 | `test-size-check` | `scripts/check-test-sizes.ps1`（Unity 不要）。サイズ未宣言 fixture、Small ファイルの禁止 API、Small asmdef の参照逸脱を検出 | すべての push / PR |
 | `small-tests` / `lipsync-small-tests` | EditMode `-testCategory Small` | すべての push / PR |
 | `medium-tests` / `lipsync-medium-tests` | EditMode + PlayMode `-testCategory Medium` | PR（マージ前ゲート）と main への push |
@@ -141,7 +142,7 @@ $env:FACIALCONTROL_UPDATE_PUBLIC_API = "1"; dotnet test dotnet/; Remove-Item Env
 
 - 比較と書式のテストは `Harness/Tests/PublicApiSnapshotTests.cs`（メンバーを足す・消す・型を変える・引数名を変えると失敗すること、改行コードと入力の順で結果が変わらないこと）。
 - 範囲外: Adapters と Editor の公開 API（Unity なしではビルドできない）。
-- CI への組み込みと `checks.fast` への登録は別作業（HID-591）。それまでは push の前に手元で `dotnet test dotnet/` を回して確かめる。
+- CI では `dotnet-and-structure` ジョブ（「CI での回し方」）がすべての push / PR で回す。push の前にも手元で `dotnet test dotnet/` を回して確かめる。
 
 ## 構造チェック（ファイルの大きさ・消した型の復活）
 
