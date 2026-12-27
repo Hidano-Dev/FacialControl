@@ -121,6 +121,27 @@ dotnet test dotnet/
 - 外したテスト: Unity でしか意味のないテストは `dotnet/FacialControl.Tests.Small/small.runsettings` の NUnit フィルタで外し、同じファイルに 1 件ごとの理由を書く。いまは `TestSizeDeclarationTests.ProductAssemblies_AreDiscoverableAndSorted` の 1 件（Domain を別アセンブリとして探すが、dotnet 側は Domain と Application を 1 つにまとめている）。
 - Domain / Application や Small テストが新しく Unity の型を使うと、dotnet 側のビルドが失敗する。代わりの型を `UnityStubs/` に最小限で足すか、そのファイルを取り込みから外す（外したら理由を csproj のコメントに書く）。
 
+### 公開 API の一覧（Domain / Application）
+
+`dotnet test dotnet/` の中で、Domain と Application の公開 API が `dotnet/api/core-public-api.txt` と一致するかを確かめる（`Harness/Tests/CorePublicApiTests.cs`）。構造だけを変える PR で、公開 API が意図せず変わっていないことを PR の差分で分かるようにするため。
+
+- 中身: `Hidano.FacialControl` 名前空間の public な型（入れ子は public / protected）と、その public / protected なメンバー（コンストラクタ・フィールド・定数・プロパティ・イベント・メソッド・演算子）の宣言。型の宣言を 1 行、その下にメンバーを 1 行ずつ（空白 4 つで字下げ）書く。引数名と既定値も API として扱う。デストラクタとコンパイラが作る名前（`<Clone>$` 等）は含めない。Unity の代わりの型（`UnityStubs/` の `UnityEngine.*`）も含めない。
+- 並び: 型は完全名、メンバーは行の文字列の序数順。改行は LF。型名はリフレクションの表記に頼らず組み立て、数値は InvariantCulture で書くので、Windows と Linux で同じ一覧になる（`.gitattributes` で `dotnet/api/*.txt` を `eol=lf` にしてある。CRLF で取り出しても比較は改行コードを無視する）。
+- 失敗したとき: 一覧にあって実際に無い行を `-`、実際にあって一覧に無い行を `+` で出す（メンバー行は「型の宣言行 :: メンバー行」の形）。
+- 意図して API を変えたとき: 一覧を書き直して、差分をコミットする。
+
+```bash
+# リポジトリ直下から
+FACIALCONTROL_UPDATE_PUBLIC_API=1 dotnet test dotnet/
+```
+
+```powershell
+$env:FACIALCONTROL_UPDATE_PUBLIC_API = "1"; dotnet test dotnet/; Remove-Item Env:FACIALCONTROL_UPDATE_PUBLIC_API
+```
+
+- 比較と書式のテストは `Harness/Tests/PublicApiSnapshotTests.cs`（メンバーを足す・消す・型を変える・引数名を変えると失敗すること、改行コードと入力の順で結果が変わらないこと）。
+- 範囲外: Adapters と Editor の公開 API（Unity なしではビルドできない）。
+
 ## 構造チェック（ファイルの大きさ・消した型の復活）
 
 リファクタリングが計画どおりの形に進んでいることを、Unity なしで機械的に確かめる（python3 の標準ライブラリだけで動く）。
