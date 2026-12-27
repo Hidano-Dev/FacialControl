@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  dotnet test で外すテストの一覧。Unity でしか意味のないテストだけをここに足し、1 件ごとに理由を書く。
+
+  - TestSizeDeclarationTests.ProductAssemblies_AreDiscoverableAndSorted
+      Unity では Domain / Application / Adapters / Editor が別々のアセンブリとして AppDomain に読み込まれ、
+      その中に Hidano.FacialControl.Domain があることを確かめる。dotnet 側では Domain と Application を
+      1 つのアセンブリ（Hidano.FacialControl.Core）にまとめ、Adapters / Editor は無いので、確かめる対象がない。
+-->
+<RunSettings>
+  <NUnit>
+    <Where>test != 'Hidano.FacialControl.Tests.Small.Testing.TestSizeDeclarationTests.ProductAssemblies_AreDiscoverableAndSorted'</Where>
+  </NUnit>
+</RunSettings>
