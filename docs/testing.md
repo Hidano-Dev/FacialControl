@@ -121,6 +121,22 @@ dotnet test dotnet/
 - 外したテスト: Unity でしか意味のないテストは `dotnet/FacialControl.Tests.Small/small.runsettings` の NUnit フィルタで外し、同じファイルに 1 件ごとの理由を書く。いまは `TestSizeDeclarationTests.ProductAssemblies_AreDiscoverableAndSorted` の 1 件（Domain を別アセンブリとして探すが、dotnet 側は Domain と Application を 1 つにまとめている）。
 - Domain / Application や Small テストが新しく Unity の型を使うと、dotnet 側のビルドが失敗する。代わりの型を `UnityStubs/` に最小限で足すか、そのファイルを取り込みから外す（外したら理由を csproj のコメントに書く）。
 
+## 構造チェック（ファイルの大きさ・消した型の復活）
+
+リファクタリングが計画どおりの形に進んでいることを、Unity なしで機械的に確かめる（python3 の標準ライブラリだけで動く）。
+
+```bash
+# リポジトリ直下から
+python3 scripts/check_structure.py            # 検査（失敗なら終了コード 1）
+python3 scripts/check_structure.py --update   # ファイルを小さくしたあと、一覧の行数を下げる
+python3 -m unittest discover -s scripts/tests # スクリプト自体のテスト
+```
+
+- **ファイルの大きさ（減る方向だけ許す）**: `FacialControl/Packages/com.hidano.facialcontrol*/` の `Runtime/` と `Editor/` にあるテスト以外の `.cs`（`Tests/` フォルダの中は除く）は 1 ファイル 500 行まで（空行を含む。改行コードによらない）。いま超えているファイルは `scripts/structure/oversize-files.txt` に「パス 許す行数」で載っている。一覧に無いファイルが 500 行を超える、または一覧のファイルが許す行数を超えると失敗する。超えたらファイルを分ける（一覧の行数を手で上げない）。
+- **`--update`**: 一覧のファイルの許す行数を現在の行数まで下げ、500 行以下になったファイルと無くなったファイルを一覧から消す。行数を上げることも、一覧に無いファイルを足すこともしない。ファイルを小さくした PR では `--update` の結果も一緒にコミットする（一覧が緩いままだと、また大きくできてしまう。検査は「注意」として知らせる）。新しく 500 行を超えるファイルを意図して一覧に足すときだけ `--update --accept-new` を使い、PR で理由を説明する。
+- **消した型の復活**: `scripts/structure/removed-types.txt` に載せた名前の `class` / `struct` / `interface` / `enum` / `record` が `FacialControl/Packages/` のどこか（テスト・サンプルを含む）で宣言されていたら失敗する。コメントと文字列リテラルの中は見ない。型を消す Issue は、消した型の名前（名前空間なし）を 1 行に 1 つ足す。
+- 一覧のパスは `/` 区切りで書く（Windows と Linux で同じ結果になる）。
+
 ## REC → Timeline 往復検証
 
 REC（`.fcrec`）を Timeline に書き出して再生したとき、収録時と同じ顔の動きになるかを人の目視なしで確かめる仕組み（HID-316。目的と進め方は HID-290）。コードは `com.hidano.facialcontrol.timeline/Tests/*/Equivalence/` にある。

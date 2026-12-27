@@ -1,0 +1,3 @@
+# 消した型の名前(scripts/check_structure.py)。1 行に 1 つ、名前空間を付けずに書く。
+# FacialControl/Packages/ のどこかでこの名前の class / struct / interface / enum / record が宣言されると失敗する。
+# 型を消す Issue が、消した型の名前をここへ足す。
