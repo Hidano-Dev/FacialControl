@@ -283,3 +283,6 @@ FacialControl/.uloop/outputs/Screenshots
 /dotnet/**/bin/
 /dotnet/**/obj/
 /dotnet/**/TestResults/
+
+# Python のバイトコード（scripts/check_structure.py 等）
+__pycache__/
