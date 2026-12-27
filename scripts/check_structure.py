@@ -12,7 +12,7 @@
 2. 消した型の復活
    `scripts/structure/removed-types.txt` に載せた名前の class / struct / interface /
    enum / record が `FacialControl/Packages/` のどこかで宣言されていたら失敗。
-   コメントと文字列リテラルの中は見ない。
+   コメントと文字列リテラルの中は見ない。`@Name` の逐語的識別子も同じ名前として扱う。
 
 使い方:
     python3 scripts/check_structure.py            # 検査する(失敗なら終了コード 1)
@@ -376,7 +376,7 @@ def find_type_declarations(src: str, names: Iterable[str]) -> List[Tuple[int, st
         return []
     code = strip_comments_and_strings(src)
     pattern = re.compile(
-        r"(?<![A-Za-z0-9_@])(" + "|".join(TYPE_KEYWORDS) + r")\s+("
+        r"(?<![A-Za-z0-9_@])(" + "|".join(TYPE_KEYWORDS) + r")\s+@?("
         + "|".join(re.escape(nm) for nm in sorted(names, key=len, reverse=True))
         + r")(?![A-Za-z0-9_])"
     )

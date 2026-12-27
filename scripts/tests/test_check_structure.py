@@ -248,6 +248,13 @@ class RemovedTypeTests(_RepoFixture):
         src = "var a = $\"{'\"'}{'}'}\"; var b = '\\'';\nstruct Gone {}\n"
         self.assertEqual(cs.find_type_declarations(src, ["Gone"]), [(2, "struct", "Gone")])
 
+    def test_FindTypeDeclarations_VerbatimIdentifier_IsSameName(self) -> None:
+        src = "public class @Gone {}\nenum @GoneEnum { A }\nclass @GoneLonger {}\n"
+        self.assertEqual(
+            cs.find_type_declarations(src, ["Gone", "GoneEnum"]),
+            [(1, "class", "Gone"), (2, "enum", "GoneEnum")],
+        )
+
     def test_CheckRemovedTypes_UsageWithoutDeclaration_Ignored(self) -> None:
         self.set_removed("Gone")
         self.write_cs(
