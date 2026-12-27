@@ -278,3 +278,8 @@ HANDOVER.md
 FacialControl/Assets/Samples/Debug_Temp
 FacialControl/Assets/Samples/Debug_Temp.meta
 FacialControl/.uloop/outputs/Screenshots
+
+# dotnet/（Unity なしの Small テスト）のビルド成果物
+/dotnet/**/bin/
+/dotnet/**/obj/
+/dotnet/**/TestResults/

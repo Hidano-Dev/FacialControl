@@ -104,6 +104,23 @@ pwsh ./scripts/check-test-sizes.ps1
     -runTests -testPlatform PlayMode -testCategory Medium -testResults ./test-results/medium-playmode.xml
 ```
 
+## Unity なしで Small を回す（dotnet test）
+
+Domain / Application と、その Small テスト（`Tests/Small`・`Tests/Shared`・`Tests/Testing`）は Unity を起動せずに .NET 8 SDK で回せる。push の前に数秒で確かめるための経路で、Unity 側の Small ジョブの代わりではない（Unity 側の CI はこれまでどおり回す）。
+
+```bash
+# リポジトリ直下から（.NET 8 SDK が必要）
+dotnet test dotnet/
+```
+
+- 構成: リポジトリ直下の `dotnet/` に 2 つのプロジェクトがある。ソースはパッケージの場所から glob で取り込み、コピーしない。`dotnet/` は Unity プロジェクト（`FacialControl/`）の外なので Unity には読み込まれず、`.meta` も要らない。
+  - `FacialControl.Core`（`netstandard2.1`、C# 9）: `Runtime/Domain/**` と `Runtime/Application/**` を 1 つのアセンブリ `Hidano.FacialControl.Core` にまとめる。`FacialOutputData.cs`（`NativeArray` を使う）は取り込まない。
+  - `FacialControl.Tests.Small`（`net8.0`、NUnit 3.14）: テストのアセンブリ名は Domain の `InternalsVisibleTo` に合わせて `Hidano.FacialControl.Tests.Small`。`Tests/Shared/ManagedAllocationProbe.cs`（`Unity.Profiling` を使う）は取り込まず、`GC.GetAllocatedBytesForCurrentThread` を使う代わりを `Harness/` に置く。
+- Unity の型の代わり: `UnityEngine.Debug`・`UnityEngine.LogType`・空の `UnityEngine.GameObject` は `dotnet/FacialControl.Core/UnityStubs/`、`UnityEngine.TestTools.LogAssert` は `dotnet/FacialControl.Tests.Small/Harness/` にある。本体とテストのコードは変えない。
+- `LogAssert` の代わりは Unity Test Framework と同じ厳しさにしてある。期待していない Error / Assert / Exception のログが出たテスト、`LogAssert.Expect` したログが出なかったテストは失敗する。期待は登録順に照合し、Warning / Log は `NoUnexpectedReceived` でだけ問われる。この挙動は `Harness/Tests/UnityLogScopeTests.cs` で確かめている。
+- 外したテスト: Unity でしか意味のないテストは `dotnet/FacialControl.Tests.Small/small.runsettings` の NUnit フィルタで外し、同じファイルに 1 件ごとの理由を書く。いまは `TestSizeDeclarationTests.ProductAssemblies_AreDiscoverableAndSorted` の 1 件（Domain を別アセンブリとして探すが、dotnet 側は Domain と Application を 1 つにまとめている）。
+- Domain / Application や Small テストが新しく Unity の型を使うと、dotnet 側のビルドが失敗する。代わりの型を `UnityStubs/` に最小限で足すか、そのファイルを取り込みから外す（外したら理由を csproj のコメントに書く）。
+
 ## REC → Timeline 往復検証
 
 REC（`.fcrec`）を Timeline に書き出して再生したとき、収録時と同じ顔の動きになるかを人の目視なしで確かめる仕組み（HID-316。目的と進め方は HID-290）。コードは `com.hidano.facialcontrol.timeline/Tests/*/Equivalence/` にある。

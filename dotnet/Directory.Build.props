@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Unity を起動せずに Domain / Application と Small テストをビルド・実行するための共通設定。
+    ソースは Unity パッケージの場所から glob で取り込む（コピーしない）。
+  -->
+  <PropertyGroup>
+    <FacialControlPackageDir>$(MSBuildThisFileDirectory)../FacialControl/Packages/com.hidano.facialcontrol/</FacialControlPackageDir>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Unity 側のソースは XML コメントの参照先（UnityEngine.Debug 等）を含むため、cref 未解決の警告は出さない -->
+    <NoWarn>$(NoWarn);CS1574;CS1580;CS1584;CS1591</NoWarn>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>
