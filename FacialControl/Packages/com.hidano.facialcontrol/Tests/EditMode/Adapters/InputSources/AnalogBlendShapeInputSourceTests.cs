@@ -219,7 +219,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
                 new AnalogBindingEntry("manual", 0, AnalogBindingTargetKind.BlendShape, "JawOpen", AnalogTargetAxis.X),
                 new AnalogBindingEntry("manual", 1, AnalogBindingTargetKind.BlendShape, "EyeBlinkLeft", AnalogTargetAxis.X),
                 new AnalogBindingEntry("manual", 0, AnalogBindingTargetKind.BlendShape, "JawOpen", AnalogTargetAxis.X),
-                new AnalogBindingEntry("manual", 0, AnalogBindingTargetKind.BonePose, "Head", AnalogTargetAxis.Y),
             };
 
             var inputSource = BuildSource(blendShapeNames, sources, bindings);

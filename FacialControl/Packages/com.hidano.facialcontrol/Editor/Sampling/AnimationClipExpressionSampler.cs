@@ -12,7 +12,7 @@ namespace Hidano.FacialControl.Editor.Sampling
     /// stateless、同一 clip に対し常に同一結果。
     /// <para>
     /// AnimationUtility.GetCurveBindings + GetEditorCurve.Evaluate(0f) で
-    /// 時刻 0 の BlendShape / Transform 値を取得する（research.md Topic 5、Decision 2）。
+    /// 時刻 0 の BlendShape 値を取得する（research.md Topic 5、Decision 2）。
     /// AnimationEvent 経由のメタデータ抽出（<see cref="MetaSetFunctionName"/>）で
     /// TransitionDuration / TransitionCurvePreset を上書きする。
     /// 不在時は TransitionDuration=<see cref="Expression.DefaultTransitionDuration"/> (1/15), TransitionCurvePreset=Linear をデフォルトとして返す。
@@ -22,9 +22,9 @@ namespace Hidano.FacialControl.Editor.Sampling
     /// AnimationClip 上の <c>blendShape.*</c> カーブは Unity 標準の 0..100 スケールで記録されるため、
     /// snapshot へは <see cref="BlendShapeWeightScale"/> (=100) で除算した正規化値 0..1 として格納する
     /// （ドメイン <c>BlendShapeMapping.Value</c> / runtime apply 側の <c>×100</c> と整合させる）。
-    /// Transform: <c>m_LocalPosition.{x,y,z}</c> / <c>m_LocalScale.{x,y,z}</c> /
-    /// <c>localEulerAnglesRaw.{x,y,z}</c> / <c>localEulerAngles.{x,y,z}</c> /
-    /// <c>m_LocalRotation.{x,y,z,w}</c>（quaternion → euler 変換）で判別。
+    /// Transform: <c>m_LocalPosition.*</c> / <c>m_LocalScale.*</c> / <c>localEulerAnglesRaw.*</c> /
+    /// <c>localEulerAngles.*</c> / <c>m_LocalRotation.*</c> は警告なしで skip する
+    /// （表情のボーン姿勢は v1 で扱わない）。
     /// それ以外は <c>Debug.LogWarning</c> + skip。
     /// </para>
     /// </summary>
@@ -69,7 +69,6 @@ namespace Hidano.FacialControl.Editor.Sampling
             var blendShapes = new List<BlendShapeSnapshot>(bindings.Length);
             var rendererPaths = new List<string>();
             var rendererPathSet = new HashSet<string>(StringComparer.Ordinal);
-            var bonesByPath = new Dictionary<string, BoneAccumulator>(StringComparer.Ordinal);
 
             for (int i = 0; i < bindings.Length; i++)
             {
@@ -91,14 +90,9 @@ namespace Hidano.FacialControl.Editor.Sampling
                         rendererPaths.Add(binding.path);
                     }
                 }
-                else if (TryParseTransform(binding, out var component))
+                else if (IsTransformBinding(binding))
                 {
-                    if (!bonesByPath.TryGetValue(binding.path, out var accumulator))
-                    {
-                        accumulator = BoneAccumulator.CreateDefault();
-                    }
-                    accumulator.Set(component, value);
-                    bonesByPath[binding.path] = accumulator;
+                    // 表情のボーン姿勢は v1 で扱わないため読み捨てる。
                 }
                 else
                 {
@@ -108,12 +102,6 @@ namespace Hidano.FacialControl.Editor.Sampling
                 }
             }
 
-            var bones = new List<BoneSnapshot>(bonesByPath.Count);
-            foreach (var kvp in bonesByPath)
-            {
-                bones.Add(kvp.Value.ToBoneSnapshot(kvp.Key));
-            }
-
             ExtractTransitionMetadata(clip, out var transitionDuration, out var transitionCurve);
 
             return new ExpressionSnapshot(
@@ -121,7 +109,6 @@ namespace Hidano.FacialControl.Editor.Sampling
                 transitionDuration,
                 transitionCurve,
                 blendShapes.ToArray(),
-                bones.ToArray(),
                 rendererPaths.ToArray());
         }
 
@@ -249,175 +236,19 @@ namespace Hidano.FacialControl.Editor.Sampling
             return false;
         }
 
-        private static bool TryParseTransform(EditorCurveBinding binding, out TransformComponent component)
+        private static bool IsTransformBinding(EditorCurveBinding binding)
         {
             var propertyName = binding.propertyName;
             if (propertyName == null)
             {
-                component = default;
                 return false;
             }
 
-            if (propertyName.StartsWith(LocalPositionPrefix, StringComparison.Ordinal))
-            {
-                return TryParseAxis(propertyName, LocalPositionPrefix.Length,
-                    TransformComponent.PositionX, TransformComponent.PositionY, TransformComponent.PositionZ,
-                    out component);
-            }
-            if (propertyName.StartsWith(LocalScalePrefix, StringComparison.Ordinal))
-            {
-                return TryParseAxis(propertyName, LocalScalePrefix.Length,
-                    TransformComponent.ScaleX, TransformComponent.ScaleY, TransformComponent.ScaleZ,
-                    out component);
-            }
-            if (propertyName.StartsWith(LocalEulerAnglesRawPrefix, StringComparison.Ordinal))
-            {
-                return TryParseAxis(propertyName, LocalEulerAnglesRawPrefix.Length,
-                    TransformComponent.EulerX, TransformComponent.EulerY, TransformComponent.EulerZ,
-                    out component);
-            }
-            if (propertyName.StartsWith(LocalEulerAnglesPrefix, StringComparison.Ordinal))
-            {
-                return TryParseAxis(propertyName, LocalEulerAnglesPrefix.Length,
-                    TransformComponent.EulerX, TransformComponent.EulerY, TransformComponent.EulerZ,
-                    out component);
-            }
-            if (propertyName.StartsWith(LocalRotationPrefix, StringComparison.Ordinal))
-            {
-                if (propertyName.Length != LocalRotationPrefix.Length + 1)
-                {
-                    component = default;
-                    return false;
-                }
-                char axis = propertyName[LocalRotationPrefix.Length];
-                switch (axis)
-                {
-                    case 'x': component = TransformComponent.QuatX; return true;
-                    case 'y': component = TransformComponent.QuatY; return true;
-                    case 'z': component = TransformComponent.QuatZ; return true;
-                    case 'w': component = TransformComponent.QuatW; return true;
-                    default:
-                        component = default;
-                        return false;
-                }
-            }
-
-            component = default;
-            return false;
-        }
-
-        private static bool TryParseAxis(
-            string propertyName,
-            int axisIndex,
-            TransformComponent x,
-            TransformComponent y,
-            TransformComponent z,
-            out TransformComponent component)
-        {
-            if (propertyName.Length != axisIndex + 1)
-            {
-                component = default;
-                return false;
-            }
-            char axis = propertyName[axisIndex];
-            switch (axis)
-            {
-                case 'x': component = x; return true;
-                case 'y': component = y; return true;
-                case 'z': component = z; return true;
-                default:
-                    component = default;
-                    return false;
-            }
-        }
-
-        private enum TransformComponent
-        {
-            PositionX,
-            PositionY,
-            PositionZ,
-            EulerX,
-            EulerY,
-            EulerZ,
-            ScaleX,
-            ScaleY,
-            ScaleZ,
-            QuatX,
-            QuatY,
-            QuatZ,
-            QuatW,
-        }
-
-        private struct BoneAccumulator
-        {
-            public float PositionX;
-            public float PositionY;
-            public float PositionZ;
-            public float EulerX;
-            public float EulerY;
-            public float EulerZ;
-            public float ScaleX;
-            public float ScaleY;
-            public float ScaleZ;
-            public float QuatX;
-            public float QuatY;
-            public float QuatZ;
-            public float QuatW;
-            public bool HasEuler;
-            public bool HasQuat;
-
-            public static BoneAccumulator CreateDefault()
-            {
-                return new BoneAccumulator
-                {
-                    ScaleX = 1f,
-                    ScaleY = 1f,
-                    ScaleZ = 1f,
-                    QuatW = 1f,
-                };
-            }
-
-            public void Set(TransformComponent component, float value)
-            {
-                switch (component)
-                {
-                    case TransformComponent.PositionX: PositionX = value; break;
-                    case TransformComponent.PositionY: PositionY = value; break;
-                    case TransformComponent.PositionZ: PositionZ = value; break;
-                    case TransformComponent.EulerX: EulerX = value; HasEuler = true; break;
-                    case TransformComponent.EulerY: EulerY = value; HasEuler = true; break;
-                    case TransformComponent.EulerZ: EulerZ = value; HasEuler = true; break;
-                    case TransformComponent.ScaleX: ScaleX = value; break;
-                    case TransformComponent.ScaleY: ScaleY = value; break;
-                    case TransformComponent.ScaleZ: ScaleZ = value; break;
-                    case TransformComponent.QuatX: QuatX = value; HasQuat = true; break;
-                    case TransformComponent.QuatY: QuatY = value; HasQuat = true; break;
-                    case TransformComponent.QuatZ: QuatZ = value; HasQuat = true; break;
-                    case TransformComponent.QuatW: QuatW = value; HasQuat = true; break;
-                }
-            }
-
-            public BoneSnapshot ToBoneSnapshot(string bonePath)
-            {
-                float ex = EulerX;
-                float ey = EulerY;
-                float ez = EulerZ;
-
-                if (!HasEuler && HasQuat)
-                {
-                    var quat = new Quaternion(QuatX, QuatY, QuatZ, QuatW);
-                    var euler = quat.eulerAngles;
-                    ex = euler.x;
-                    ey = euler.y;
-                    ez = euler.z;
-                }
-
-                return new BoneSnapshot(
-                    bonePath,
-                    PositionX, PositionY, PositionZ,
-                    ex, ey, ez,
-                    ScaleX, ScaleY, ScaleZ);
-            }
+            return propertyName.StartsWith(LocalPositionPrefix, StringComparison.Ordinal)
+                || propertyName.StartsWith(LocalScalePrefix, StringComparison.Ordinal)
+                || propertyName.StartsWith(LocalEulerAnglesRawPrefix, StringComparison.Ordinal)
+                || propertyName.StartsWith(LocalEulerAnglesPrefix, StringComparison.Ordinal)
+                || propertyName.StartsWith(LocalRotationPrefix, StringComparison.Ordinal);
         }
     }
 }

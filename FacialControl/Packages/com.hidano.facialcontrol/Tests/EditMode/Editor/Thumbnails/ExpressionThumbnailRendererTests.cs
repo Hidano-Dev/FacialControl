@@ -109,7 +109,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
 
         private static ExpressionSnapshot CreateSnapshot(params BlendShapeSnapshot[] blendShapes)
         {
-            return new ExpressionSnapshot("expr", 0.1f, TransitionCurvePreset.Linear, blendShapes, null, null);
+            return new ExpressionSnapshot("expr", 0.1f, TransitionCurvePreset.Linear, blendShapes, null);
         }
     }
 }

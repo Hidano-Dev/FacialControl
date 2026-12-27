@@ -54,23 +54,6 @@ namespace Hidano.FacialControl.Editor.Thumbnails
                 hash = AppendFloat(hash, blendShapes[i].Value);
             }
 
-            var bones = snapshot.Bones.Span;
-            hash = AppendInt(hash, bones.Length);
-            for (int i = 0; i < bones.Length; i++)
-            {
-                var bone = bones[i];
-                hash = AppendString(hash, bone.BonePath);
-                hash = AppendFloat(hash, bone.PositionX);
-                hash = AppendFloat(hash, bone.PositionY);
-                hash = AppendFloat(hash, bone.PositionZ);
-                hash = AppendFloat(hash, bone.EulerX);
-                hash = AppendFloat(hash, bone.EulerY);
-                hash = AppendFloat(hash, bone.EulerZ);
-                hash = AppendFloat(hash, bone.ScaleX);
-                hash = AppendFloat(hash, bone.ScaleY);
-                hash = AppendFloat(hash, bone.ScaleZ);
-            }
-
             return hash.ToString("x16", CultureInfo.InvariantCulture);
         }
 

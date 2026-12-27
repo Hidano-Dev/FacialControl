@@ -233,7 +233,6 @@ public readonly struct Hidano.FacialControl.Domain.Models.AnalogBindingEntry
     public property string TargetIdentifier { get; }
 public enum Hidano.FacialControl.Domain.Models.AnalogBindingTargetKind
     BlendShape = 0
-    BonePose = 1
 public readonly struct Hidano.FacialControl.Domain.Models.AnalogInputBindingProfile
     public ctor(string version, Hidano.FacialControl.Domain.Models.AnalogBindingEntry[] bindings)
     public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.AnalogBindingEntry> Bindings { get; }
@@ -260,23 +259,6 @@ public readonly struct Hidano.FacialControl.Domain.Models.BlendShapeSnapshot : S
     public property string RendererPath { get; }
     public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.BlendShapeSnapshot left, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot right)
     public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.BlendShapeSnapshot left, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot right)
-public readonly struct Hidano.FacialControl.Domain.Models.BoneSnapshot : System.IEquatable<Hidano.FacialControl.Domain.Models.BoneSnapshot>
-    public ctor(string bonePath, float positionX, float positionY, float positionZ, float eulerX, float eulerY, float eulerZ, float scaleX, float scaleY, float scaleZ)
-    public method bool Equals(Hidano.FacialControl.Domain.Models.BoneSnapshot other)
-    public override method bool Equals(object obj)
-    public override method int GetHashCode()
-    public property float EulerX { get; }
-    public property float EulerY { get; }
-    public property float EulerZ { get; }
-    public property float PositionX { get; }
-    public property float PositionY { get; }
-    public property float PositionZ { get; }
-    public property float ScaleX { get; }
-    public property float ScaleY { get; }
-    public property float ScaleZ { get; }
-    public property string BonePath { get; }
-    public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.BoneSnapshot left, Hidano.FacialControl.Domain.Models.BoneSnapshot right)
-    public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.BoneSnapshot left, Hidano.FacialControl.Domain.Models.BoneSnapshot right)
 public readonly struct Hidano.FacialControl.Domain.Models.CacheConfiguration
     public const int DefaultAnimationClipLruSize = 16
     public ctor(int animationClipLruSize = 16)
@@ -326,13 +308,12 @@ public sealed class Hidano.FacialControl.Domain.Models.ExpressionConfigSnapshot
     public property string Id { get; }
     public property string Layer { get; }
 public readonly struct Hidano.FacialControl.Domain.Models.ExpressionSnapshot : System.IEquatable<Hidano.FacialControl.Domain.Models.ExpressionSnapshot>
-    public ctor(string id, float transitionDuration, Hidano.FacialControl.Domain.Models.TransitionCurvePreset transitionCurvePreset, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot[] blendShapes, Hidano.FacialControl.Domain.Models.BoneSnapshot[] bones, string[] rendererPaths)
+    public ctor(string id, float transitionDuration, Hidano.FacialControl.Domain.Models.TransitionCurvePreset transitionCurvePreset, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot[] blendShapes, string[] rendererPaths)
     public method bool Equals(Hidano.FacialControl.Domain.Models.ExpressionSnapshot other)
     public override method bool Equals(object obj)
     public override method int GetHashCode()
     public property Hidano.FacialControl.Domain.Models.TransitionCurvePreset TransitionCurvePreset { get; }
     public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.BlendShapeSnapshot> BlendShapes { get; }
-    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.BoneSnapshot> Bones { get; }
     public property System.ReadOnlyMemory<string> RendererPaths { get; }
     public property float TransitionDuration { get; }
     public property string Id { get; }
@@ -528,9 +509,6 @@ public enum Hidano.FacialControl.Domain.Models.TransitionCurveType
 public enum Hidano.FacialControl.Domain.Models.TriggerMode
     Hold = 0
     Toggle = 1
-public static class Hidano.FacialControl.Domain.Services.BonePoseComposer
-    public static method void Compose(float basisX, float basisY, float basisZ, float basisW, float eulerXDeg, float eulerYDeg, float eulerZDeg, out float outX, out float outY, out float outZ, out float outW)
-    public static method void EulerToQuaternion(float eulerXDeg, float eulerYDeg, float eulerZDeg, out float qx, out float qy, out float qz, out float qw)
 public static class Hidano.FacialControl.Domain.Services.ExclusionResolver
     public static method void ClearOutput(System.Span<float> output)
     public static method void ClearOutput(float[] output)
@@ -543,7 +521,7 @@ public static class Hidano.FacialControl.Domain.Services.ExclusionResolver
 public sealed class Hidano.FacialControl.Domain.Services.ExpressionResolver
     public ctor(System.Collections.Generic.IReadOnlyDictionary<string, Hidano.FacialControl.Domain.Models.ExpressionSnapshot> snapshots)
     public method bool TryGetSnapshot(string snapshotId, out Hidano.FacialControl.Domain.Models.ExpressionSnapshot snapshot)
-    public method bool TryResolve(string snapshotId, System.Span<float> blendShapeOutput, System.Span<Hidano.FacialControl.Domain.Models.BoneSnapshot> boneOutput)
+    public method bool TryResolve(string snapshotId, System.Span<float> blendShapeOutput)
     public property int SnapshotCount { get; }
 public sealed class Hidano.FacialControl.Domain.Services.ExpressionSuppressionState
     public ctor(Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot snapshot)

@@ -5,14 +5,15 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <see cref="targetKind"/> は文字列で永続化（"blendshape" / "bonepose"、大小無視）。
+    /// <see cref="targetKind"/> は文字列で永続化（"blendshape"、大小無視）。
+    /// 旧版の "bonepose"（ボーン姿勢）は v1 で削除したため、ローダが警告を出して skip する。
     /// <see cref="targetAxis"/> は文字列で永続化（"X" / "Y" / "Z"、BlendShape ターゲット時は無視）。
     /// 不正値はローダ側で <c>Debug.LogWarning</c> + skip 扱い。
     /// </para>
     /// <para>
     /// <see cref="scale"/> と <see cref="direction"/> は BlendShape clip 由来 binding 用の追加属性。
     /// 旧スキーマ JSON では欠落しているため、欠落・空・不正値は default 値（scale=1, direction=Bipolar）で
-    /// fallback する。BonePose ターゲットは原則 scale=1 / direction=Bipolar で使う。
+    /// fallback する。
     /// </para>
     /// </remarks>
     [System.Serializable]
@@ -24,13 +25,13 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
         /// <summary>入力源軸番号（&gt;= 0、scalar=0 / Vector2 で X=0,Y=1）。</summary>
         public int sourceAxis;
 
-        /// <summary>ターゲット種別文字列（"blendshape" / "bonepose"、大小無視）。</summary>
+        /// <summary>ターゲット種別文字列（"blendshape"、大小無視）。</summary>
         public string targetKind;
 
-        /// <summary>ターゲット識別子（BlendShape 名 または bone 名）。</summary>
+        /// <summary>ターゲット識別子（BlendShape 名）。</summary>
         public string targetIdentifier;
 
-        /// <summary>BonePose ターゲットの Euler 軸文字列（"X"/"Y"/"Z"、大小無視）。BlendShape では無視。</summary>
+        /// <summary>Euler 軸文字列（"X"/"Y"/"Z"、大小無視）。ボーン姿勢ターゲット（v1 で削除）の名残で、BlendShape では無視。</summary>
         public string targetAxis;
 
         /// <summary>

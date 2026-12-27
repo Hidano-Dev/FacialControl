@@ -12,8 +12,7 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// <remarks>
     /// <para>
     /// BlendShape には寄与しない（<see cref="BlendShapeCount"/> = 0、<see cref="ContributeMask"/> は空）。
-    /// 頭部ボーンへの反映は Profile 側の <c>AnalogBindingEntry</c>（TargetKind=BonePose）で
-    /// 各軸 → bone Euler/位置へ結線する。
+    /// 頭部ボーンへ反映する経路（ボーン姿勢ターゲット）は v1 で削除したため、現状は入力源の登録までを担う。
     /// </para>
     /// <para>
     /// <see cref="GazeVector2InputSource"/> と同様、<see cref="Publish(System.ReadOnlySpan{float})"/> /

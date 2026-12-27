@@ -661,7 +661,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                         value = 28.25f,
                     },
                 },
-                bones = new List<BoneSnapshotDto>(),
                 rendererPaths = new List<string> { "Body", "Face" },
             };
         }

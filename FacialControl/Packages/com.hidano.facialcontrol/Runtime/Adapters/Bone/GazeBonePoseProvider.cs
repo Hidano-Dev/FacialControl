@@ -17,8 +17,7 @@ namespace Hidano.FacialControl.Adapters.Bone
     /// </summary>
     /// <remarks>
     /// <para>
-    /// AnalogBonePoseProvider と異なり <see cref="IBonePoseProvider"/> 経由で snapshot を流す
-    /// のではなく、bone の <see cref="Transform.localRotation"/> を直接書換える。これは目線回転が
+    /// bone の <see cref="Transform.localRotation"/> を直接書換える。これは目線回転が
     /// Euler 加算では正しく表現できず、各ボーン固有の rest pose と parent frame 軸を用いた
     /// quaternion 合成が必要なためである。
     /// </para>
