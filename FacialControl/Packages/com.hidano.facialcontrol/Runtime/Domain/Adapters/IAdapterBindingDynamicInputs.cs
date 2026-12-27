@@ -9,10 +9,8 @@ namespace Hidano.FacialControl.Domain.Adapters
     /// 実行時にしか id が決まらない binding が実装する。メンバは持たない。
     /// </para>
     /// <para>
-    /// Routing 検証（<c>InvalidIdValidator</c>）は、本 interface を実装する binding の
-    /// <c>{Slug}:</c> prefix に一致する宣言 id を不正扱いしない。
     /// <see cref="IAdapterBindingDefaultLayerInputs"/> とは異なり、binding 追加時の
-    /// inputSources 自動追加や AutoWire の対象にはならない。
+    /// inputSources 自動追加の対象にはならない。
     /// </para>
     /// </remarks>
     public interface IAdapterBindingDynamicInputs

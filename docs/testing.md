@@ -8,7 +8,7 @@ Google の「Test size」の考え方をこのリポジトリに導入したと�
 
 | サイズ | 実行モード | 使ってよいもの | 禁止 | 既定 Timeout |
 |---|---|---|---|---|
-| **Small** | EditMode（同期） | 純粋な C#、インメモリの `ScriptableObject.CreateInstance`、`new GameObject()` とエンジン組み込みコンポーネント（`SkinnedMeshRenderer` 等）、Fake（`ManualTimeProvider` / `InMemorySaveStorage` / `FakeDatagramSender`）、`LogAssert` | シーンロード、MonoBehaviour のライフサイクル（`AddComponent<FacialController>` 等）、`UnityWebRequest`、`PlayerPrefs` / `EditorPrefs`、ファイル I/O、`Resources.*`（`FindObjectsOfTypeAll` を含む）/ `AssetDatabase`、`WaitForSeconds`・`[UnityTest]`、`Time.time` 等の直接参照、`DateTime.Now` / `Stopwatch` / `Thread.Sleep`、`EditorWindow`（`RoutingEditorWindow` 等の派生型の生成を含む）、`InputSystem` / `PlayerLoop` のグローバル状態、ソケット、実デバイス（`Microphone.devices` を読む `DefaultMicrophoneDeviceEnumerator` 等） | 60 秒 |
+| **Small** | EditMode（同期） | 純粋な C#、インメモリの `ScriptableObject.CreateInstance`、`new GameObject()` とエンジン組み込みコンポーネント（`SkinnedMeshRenderer` 等）、Fake（`ManualTimeProvider` / `InMemorySaveStorage` / `FakeDatagramSender`）、`LogAssert` | シーンロード、MonoBehaviour のライフサイクル（`AddComponent<FacialController>` 等）、`UnityWebRequest`、`PlayerPrefs` / `EditorPrefs`、ファイル I/O、`Resources.*`（`FindObjectsOfTypeAll` を含む）/ `AssetDatabase`、`WaitForSeconds`・`[UnityTest]`、`Time.time` 等の直接参照、`DateTime.Now` / `Stopwatch` / `Thread.Sleep`、`EditorWindow`（`RecTimelineExportWindow` 等の派生型の生成を含む）、`InputSystem` / `PlayerLoop` のグローバル状態、ソケット、実デバイス（`Microphone.devices` を読む `DefaultMicrophoneDeviceEnumerator` 等） | 60 秒 |
 | **Medium** | PlayMode（エディタ上）、または EditMode でローカル資源を使うもの | シーン、コルーチン、フレーム待ち、Physics、ローカルアセット読み込み（AssetDatabase）、ファイル I/O、PlayerPrefs、MonoBehaviour、ループバック UDP（`127.0.0.1`）、性能・GC 計測 | 外部ネットワーク通信、実デバイス、実機ビルド | 300 秒 |
 | **Large** | 実機ビルド、または実サーバー・実デバイス等の外部システム接続 | すべて | — | 900 秒 |
 

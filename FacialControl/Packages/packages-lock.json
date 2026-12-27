@@ -50,14 +50,6 @@
         "com.hidano.facialcontrol": "1.0.0"
       }
     },
-    "com.hidano.facialcontrol.routing-editor": {
-      "version": "file:com.hidano.facialcontrol.routing-editor",
-      "depth": 0,
-      "source": "embedded",
-      "dependencies": {
-        "com.hidano.facialcontrol": "1.0.0"
-      }
-    },
     "com.hidano.facialcontrol.timeline": {
       "version": "file:com.hidano.facialcontrol.timeline",
       "depth": 0,

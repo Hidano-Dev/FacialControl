@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Hidano.FacialControl.Domain.Adapters;
 using Hidano.FacialControl.Domain.Models;
-using Hidano.FacialControl.Editor.Windows.Routing.Logic;
 
 namespace Hidano.FacialControl.Editor.Inspector
 {
@@ -11,7 +10,7 @@ namespace Hidano.FacialControl.Editor.Inspector
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>Adapter Binding が公開するソース（ルーティングエディタのソースポートと同じ列挙）を binding の並び順で出す</item>
+    /// <item>Adapter Binding が公開するソース（<see cref="SourcePortEnumerator"/> の列挙）を binding の並び順で出す</item>
     /// <item><see cref="IAdapterBindingTargetLayerInputs"/> が起動時に自動で宣言するソースは出さない（選ぶ必要がない）</item>
     /// <item>目線のソース（<see cref="IGazeSourceProvider"/>）はレイヤーに値を出さないので出さない</item>
     /// <item>無効化された binding・null は無視し、同じ id は 1 回だけ出す</item>

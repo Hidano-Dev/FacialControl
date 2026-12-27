@@ -15,7 +15,6 @@ FacialControl/Packages/com.hidano.facialcontrol.osc/Runtime/Adapters/OSC/OscSend
 FacialControl/Packages/com.hidano.facialcontrol.rec/Runtime/Adapters/Playable/RecCharacterBinding.cs 678
 FacialControl/Packages/com.hidano.facialcontrol.rec/Runtime/Domain/Services/RecFrameFormat.cs 933
 FacialControl/Packages/com.hidano.facialcontrol.rec/Runtime/Domain/Services/RecFrameState.cs 1015
-FacialControl/Packages/com.hidano.facialcontrol.routing-editor/Editor/Graph/RoutingGraphView.cs 692
 FacialControl/Packages/com.hidano.facialcontrol.timeline/Editor/AnimationClipExport/RecAnimationClipExportWindow.cs 1131
 FacialControl/Packages/com.hidano.facialcontrol.timeline/Editor/AnimationClipExport/RecAnimationClipExporter.cs 547
 FacialControl/Packages/com.hidano.facialcontrol.timeline/Editor/AnimationTrackConversion/FacialAnimationClipBuilder.cs 556
@@ -29,9 +28,9 @@ FacialControl/Packages/com.hidano.facialcontrol.timeline/Editor/TimelinePreviewC
 FacialControl/Packages/com.hidano.facialcontrol.timeline/Runtime/Adapters/Assets/FacialRecordedDownstream.cs 597
 FacialControl/Packages/com.hidano.facialcontrol.timeline/Runtime/Adapters/FacialTimelineReceiver.cs 1168
 FacialControl/Packages/com.hidano.facialcontrol.timeline/Runtime/Domain/Services/FacialTimelineHashCalculator.cs 558
-FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/AdapterBindings/AdapterBindingsListView.cs 1467
+FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/AdapterBindings/AdapterBindingsListView.cs 1466
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacterProfileSOInspector.Variant.cs 535
-FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacterProfileSOInspector.cs 3264
+FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacterProfileSOInspector.cs 3246
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Thumbnails/ExpressionThumbnailService.cs 870
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Variant/FacialCharacterProfileVariantMerger.cs 629
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/InputSources/AnalogExpressionInputSource.cs 584
