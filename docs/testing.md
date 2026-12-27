@@ -141,6 +141,7 @@ $env:FACIALCONTROL_UPDATE_PUBLIC_API = "1"; dotnet test dotnet/; Remove-Item Env
 
 - 比較と書式のテストは `Harness/Tests/PublicApiSnapshotTests.cs`（メンバーを足す・消す・型を変える・引数名を変えると失敗すること、改行コードと入力の順で結果が変わらないこと）。
 - 範囲外: Adapters と Editor の公開 API（Unity なしではビルドできない）。
+- CI への組み込みと `checks.fast` への登録は別作業（HID-591）。それまでは push の前に手元で `dotnet test dotnet/` を回して確かめる。
 
 ## 構造チェック（ファイルの大きさ・消した型の復活）
 

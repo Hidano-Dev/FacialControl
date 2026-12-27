@@ -649,9 +649,9 @@ namespace Hidano.FacialControl.Tests.Small.Harness.PublicApi
             switch (value)
             {
                 case string s:
-                    return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+                    return "\"" + Escape(s, '"') + "\"";
                 case char c:
-                    return "'" + c + "'";
+                    return "'" + Escape(c.ToString(), '\'') + "'";
                 case bool b:
                     return b ? "true" : "false";
                 case float f:
@@ -663,6 +663,43 @@ namespace Hidano.FacialControl.Tests.Small.Harness.PublicApi
                 default:
                     return value.ToString();
             }
+        }
+
+        /// <summary>
+        /// 文字列・文字の既定値を C# のリテラルとして書く。改行などの制御文字をそのまま書くと 1 行 1 メンバーの形が崩れるので、
+        /// すべてエスケープする。
+        /// </summary>
+        private static string Escape(string value, char quote)
+        {
+            var builder = new StringBuilder(value.Length);
+            foreach (var c in value)
+            {
+                switch (c)
+                {
+                    case '\\': builder.Append("\\\\"); break;
+                    case '\n': builder.Append("\\n"); break;
+                    case '\r': builder.Append("\\r"); break;
+                    case '\t': builder.Append("\\t"); break;
+                    case '\0': builder.Append("\\0"); break;
+                    default:
+                        if (c == quote)
+                        {
+                            builder.Append('\\').Append(c);
+                        }
+                        else if (char.IsControl(c) || char.IsSurrogate(c) || c == '\u2028' || c == '\u2029' || c == '\u0085')
+                        {
+                            builder.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            builder.Append(c);
+                        }
+
+                        break;
+                }
+            }
+
+            return builder.ToString();
         }
 
         private static bool HasAttribute(MemberInfo member, string fullName)

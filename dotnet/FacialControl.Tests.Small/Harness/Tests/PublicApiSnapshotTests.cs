@@ -142,6 +142,19 @@ namespace Hidano.FacialControl.Tests.Small.HarnessTests
         }
 
         [Test]
+        public void Generate_ControlCharactersInLiterals_AreEscapedOnOneLine()
+        {
+            var text = PublicApiSnapshot.Generate(new[] { typeof(Fixtures.Shapes.Literals) });
+
+            Assert.That(text, Is.EqualTo(
+                "public static class Hidano.FacialControl.Tests.Small.HarnessTests.PublicApiFixtures.Shapes.Literals\n" +
+                "    public const char Quote = '\\''\n" +
+                "    public const char Tab = '\\t'\n" +
+                "    public const string Separator = \"\\n\"\n" +
+                "    public static method void Join(string separator = \"a\\\"b\\\\c\\r\\n\\0\\u0001\")\n"));
+        }
+
+        [Test]
         public void Generate_UsesLfOnlyAndEndsWithNewline()
         {
             var text = PublicApiSnapshot.Generate(new[] { typeof(Fixtures.Base.Sample) });
@@ -394,6 +407,15 @@ namespace Hidano.FacialControl.Tests.Small.HarnessTests.PublicApiFixtures.Shapes
     {
         None = 0,
         One = 1,
+    }
+
+    public static class Literals
+    {
+        public const string Separator = "\n";
+        public const char Tab = '\t';
+        public const char Quote = '\'';
+
+        public static void Join(string separator = "a\"b\\c\r\n\0\u0001") { }
     }
 
     public class WithFinalizer
