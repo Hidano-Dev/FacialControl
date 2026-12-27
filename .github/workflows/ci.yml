@@ -51,6 +51,9 @@ jobs:
     name: Unity なしの検査（dotnet test + 構造チェック）
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # fork の PR でも動く（GitHub のランナー）ので、トークンは読み取りだけにする
+    permissions:
+      contents: read
     steps:
       - name: チェックアウト
         uses: actions/checkout@v4
