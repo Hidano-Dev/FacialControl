@@ -8,7 +8,7 @@ namespace Hidano.FacialControl.Editor.Common
     /// <summary>
     /// 参照モデルから BlendShape 名候補を列挙するユーティリティ。
     /// Editor 拡張の BlendShape 名入力におけるタイポ防止を目的とし、
-    /// FacialProfileSOEditor や ExpressionCreatorWindow のドロップダウン候補生成に使用する。
+    /// FacialProfileSOEditor などのドロップダウン候補生成に使用する。
     /// </summary>
     /// <remarks>
     /// - 参照モデル配下の全 SkinnedMeshRenderer から BlendShape 名を収集する

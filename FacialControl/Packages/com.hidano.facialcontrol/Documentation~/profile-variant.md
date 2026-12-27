@@ -54,4 +54,3 @@ base の変更は次のタイミングで Variant に流し込まれる。
 ## 他のツール
 
 - **ルーティングエディタ**: Variant から開くと、注意書きを出して base を編集する（レイヤーの構成は base のもの）。base が書き込めない場所（Registry / Git から入れたパッケージ）にあるときは開かない。
-- **Expression 作成ツール**: 表情の一覧は Variant のもの（AnimationClip を上書きした表情は Variant の clip）。上書きしていない表情の clip は base と共有なので、編集は base と、その clip を上書きしていないすべての Variant に効く。Variant のときは注意書きを出す。
