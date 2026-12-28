@@ -1,8 +1,8 @@
 using System.Collections.Generic;
-using Hidano.FacialControl.Domain.Interfaces;
+using Hidano.FacialControl.LipSync.Adapters.Devices;
 using Hidano.FacialControl.Testing;
 
-namespace Hidano.FacialControl.Tests.Shared
+namespace Hidano.FacialControl.LipSync.Tests.Shared
 {
     /// <summary>
     /// <see cref="ISaveStorage"/> のインメモリ Fake。PlayerPrefs に触れずに保存・読み出しの振る舞いを検証する。

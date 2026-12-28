@@ -1,4 +1,4 @@
-namespace Hidano.FacialControl.Domain.Models
+namespace Hidano.FacialControl.Adapters.InputSources
 {
     /// <summary>
     /// アナログ入力ソースの形状種別。<see cref="Hidano.FacialControl.Domain.Interfaces.IAnalogInputSource"/>

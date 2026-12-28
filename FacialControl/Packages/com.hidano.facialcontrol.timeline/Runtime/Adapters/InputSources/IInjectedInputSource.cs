@@ -1,6 +1,6 @@
 using Hidano.FacialControl.Domain.Interfaces;
 
-namespace Hidano.FacialControl.Domain.Interfaces
+namespace Hidano.FacialControl.Timeline.Adapters.InputSources
 {
     /// <summary>
     /// Replace/Register による注入で装着された代替入力ソースを表すマーカー契約。

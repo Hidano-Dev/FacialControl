@@ -1,5 +1,3 @@
-using Hidano.FacialControl.Domain.Interfaces;
-
 namespace Hidano.FacialControl.LipSync.Adapters.Devices
 {
     /// <summary>

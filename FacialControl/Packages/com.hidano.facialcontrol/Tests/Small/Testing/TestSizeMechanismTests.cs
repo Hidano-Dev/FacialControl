@@ -56,8 +56,6 @@ namespace Hidano.FacialControl.Tests.Small.Testing
         public void SharedFakes_ImplementFakeDependencyMarker()
         {
             Assert.That(TestDependencyRegistry.IsFake(new ManualTimeProvider()), Is.True);
-            Assert.That(TestDependencyRegistry.IsFake(new InMemorySaveStorage()), Is.True);
-            Assert.That(TestDependencyRegistry.IsFake(new FakeDatagramSender()), Is.True);
         }
 
         [Test]
