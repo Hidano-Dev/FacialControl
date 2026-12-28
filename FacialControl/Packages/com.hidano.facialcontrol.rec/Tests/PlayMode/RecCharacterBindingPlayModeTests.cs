@@ -316,6 +316,54 @@ namespace Hidano.FacialControl.Rec.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator Recording_ReachesTakeRollover_ClosesTheTakeAndContinuesInTheNextTake()
+        {
+            // HID-414: テイクの長さが上限に達したら、そのテイクを正常に閉じ、次のテイクで収録を続ける。
+            SetupHarness(out _, out RecCharacterBinding binding, out _, out _, out _);
+            double rolloverSeconds = 10d * FrameDeltaTime;
+            binding.TakeRolloverSeconds = rolloverSeconds;
+
+            Assert.That(binding.StartRecording("rollover"), Is.True);
+            string firstPath = null;
+            for (int frame = 0; frame < MaxWaitFrames && binding.LastRecordingName != "rollover-2"; frame++)
+            {
+                firstPath ??= binding.CurrentRecordingPath;
+                yield return null;
+            }
+
+            Assert.That(binding.LastRecordingName, Is.EqualTo("rollover-2"), "次のテイクは同じ名前の連番");
+            Assert.That(binding.IsRecording, Is.True, "切り替えた後も収録を続ける");
+            Assert.That(firstPath, Is.Not.Null);
+            binding.StopRecording();
+
+            Assert.That(RecFileReader.TryReadRecording(firstPath, out RecFrameRecording first), Is.True);
+            Assert.That(first.HasFooter, Is.True, "閉じたテイクは Footer まで書かれている");
+            Assert.That(first.DurationSeconds, Is.GreaterThanOrEqualTo(rolloverSeconds - 1e-6));
+            Assert.That(first.DurationSeconds, Is.LessThan(rolloverSeconds + (2d * FrameDeltaTime)), "上限に達したフレームの次の境界で閉じる");
+            Assert.That(binding.GetRecordingNames(), Does.Contain("rollover").And.Contain("rollover-2"));
+        }
+
+        [Test]
+        public void TakeRolloverSeconds_OutOfRange_Throws()
+        {
+            var gameObject = new GameObject("RecCharacterBinding rollover range");
+            try
+            {
+                var binding = gameObject.AddComponent<RecCharacterBinding>();
+                Assert.That(binding.TakeRolloverSeconds, Is.EqualTo(0d), "0 は既定値（6 時間 − 1 秒）");
+                Assert.Throws<ArgumentOutOfRangeException>(() => binding.TakeRolloverSeconds = -1d);
+                Assert.Throws<ArgumentOutOfRangeException>(() => binding.TakeRolloverSeconds = RecFrameLimits.MaxTakeDurationSeconds);
+                binding.TakeRolloverSeconds = RecFrameLimits.MaxTakeRolloverSeconds;
+                Assert.That(binding.TakeRolloverSeconds, Is.EqualTo(RecFrameLimits.MaxTakeRolloverSeconds));
+                Assert.Throws<ArgumentOutOfRangeException>(() => binding.TakeRolloverSeconds = double.NaN);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(gameObject);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator LoadRecording_WithoutName_LoadsTheTakeThatWasJustRecorded()
         {
             SetupHarness(out _, out RecCharacterBinding binding, out _, out TestTriggerSource triggerSource, out _);

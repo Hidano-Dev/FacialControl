@@ -100,6 +100,58 @@ namespace Hidano.FacialControl.Rec.Tests.EditMode
         }
 
         [Test]
+        public void TakeRolloverSeconds_Default_IsOneSecondBeforeTheTakeLimit()
+        {
+            var useCase = new RecordingUseCase(new MemorySink());
+
+            Assert.That(useCase.TakeRolloverSeconds, Is.EqualTo(RecFrameLimits.MaxTakeDurationSeconds - RecFrameLimits.TakeRolloverMarginSeconds));
+            Assert.That(useCase.HasReachedTakeLimit, Is.False, "録画していなければ false");
+        }
+
+        [TestCase(21600d)]
+        [TestCase(21599.5d)]
+        [TestCase(double.NaN)]
+        public void Constructor_TakeRolloverOverTheTakeLimit_Throws(double rolloverSeconds)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new RecordingUseCase(new MemorySink(), null, 0d, null, null, rolloverSeconds));
+        }
+
+        [Test]
+        public void HasReachedTakeLimit_BecomesTrueWhenOffsetPlusRecordedLengthReachesRollover()
+        {
+            var useCase = new RecordingUseCase(new MemorySink(), null, 0.05d, null, null, 0.15d);
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame();
+            useCase.OnCaptureStarted(RecFrameTestData.CreateSnapshot(), frame);
+
+            Assert.That(useCase.HasReachedTakeLimit, Is.False);
+
+            RecFrameTestData.Fill(frame, 0, 0.0625f, 1);
+            useCase.OnFrameCaptured(frame);
+            Assert.That(useCase.HasReachedTakeLimit, Is.False);
+
+            RecFrameTestData.Fill(frame, 1, 0.0625f, 2);
+            useCase.OnFrameCaptured(frame);
+            Assert.That(useCase.HasReachedTakeLimit, Is.True);
+
+            useCase.StopRecording();
+            Assert.That(useCase.HasReachedTakeLimit, Is.False, "止めたら false");
+        }
+
+        [Test]
+        public void HasReachedTakeLimit_StartOffsetAlreadyAtRollover_StaysFalse()
+        {
+            // 開始オフセットだけで閾値に達していると、切り替えても長さが縮まないので切り替えない（毎フレームの切り替えを防ぐ）。
+            var useCase = new RecordingUseCase(new MemorySink(), null, 1d, null, null, 0.5d);
+            SourceOutputFrame frame = RecFrameTestData.CreateFrame();
+            useCase.OnCaptureStarted(RecFrameTestData.CreateSnapshot(), frame);
+            RecFrameTestData.Fill(frame, 0, 0.0625f, 1);
+            useCase.OnFrameCaptured(frame);
+
+            Assert.That(useCase.HasReachedTakeLimit, Is.False);
+        }
+
+        [Test]
         public void OnFrameCaptured_UnchangedFrame_AppendsNothing()
         {
             var sink = new MemorySink();

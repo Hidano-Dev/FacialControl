@@ -23,7 +23,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("FacialControl/REC Character Binding")]
-    public sealed class RecCharacterBinding : MonoBehaviour
+    public sealed partial class RecCharacterBinding : MonoBehaviour
     {
         [SerializeField]
         private FacialController _facialController;
@@ -54,6 +54,7 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         private string _requestedRecordingName;
         private string _requestedRecordingPath;
         private DateTime _recordingStartedUtc;
+        private double _takeRolloverSeconds;
 
         /// <summary>ファイルシステムのタイムスタンプ分解能（FAT 系は 2 秒）を見込んだ許容幅。</summary>
         private const double RecordingStartTimestampToleranceSeconds = 2d;
@@ -150,6 +151,31 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
         /// 同時に録画する複数の binding で 1 つのインスタンスを共有しないこと。
         /// </summary>
         public IRecClock RecordingClock { get; set; }
+
+        /// <summary>
+        /// 1 テイクを閉じて次のテイクへ切り替える長さ（秒。開始オフセットを含む録画の長さ）。0（既定）なら
+        /// <see cref="RecordingUseCase.DefaultTakeRolloverSeconds"/>（6 時間 − 1 秒。HID-414）。
+        /// 0 以上で <see cref="RecFrameLimits.MaxTakeRolloverSeconds"/> 以下。<see cref="StartRecording"/> 時に読まれる。
+        /// </summary>
+        /// <remarks>
+        /// 収録がこの長さに達すると、そのテイクを正常に閉じ（Footer を書き）、同じ名前（連番付き）の次のテイクで収録を続ける。
+        /// 書き出しは 1 テイク 6 時間までなので、上限を超えるテイクを作らないための切り替え。次のテイクも同じ開始オフセットで始める。
+        /// </remarks>
+        public double TakeRolloverSeconds
+        {
+            get => _takeRolloverSeconds;
+            set
+            {
+                if (double.IsNaN(value) || value < 0d || value > RecFrameLimits.MaxTakeRolloverSeconds)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        $"Take rollover must be between 0 and {RecFrameLimits.MaxTakeRolloverSeconds} seconds.");
+                }
+
+                _takeRolloverSeconds = value;
+            }
+        }
 
         /// <summary>
         /// 記録タイムスタンプ（と録画長）に加算する開始オフセット（秒）。有限かつ 0 以上。
@@ -266,7 +292,8 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
                 RecordingClock ?? new RecStopwatchClock(),
                 ResolveStartOffsetSeconds(),
                 leftEyeBonePath,
-                rightEyeBonePath);
+                rightEyeBonePath,
+                _takeRolloverSeconds);
 
             // 入力源ごとの出力の記録点（HID-580）につなぐ。記録は次の LateUpdate（フレーム境界）から始まる。
             if (!controller.TryStartSourceOutputCapture(_recordingUseCase))
@@ -334,70 +361,6 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
             _loadedRecordingName = recordingName;
             _loadedRecordingPath = filePath;
             return true;
-        }
-
-        /// <summary>
-        /// このキャラクターの保存済み録画を、更新日時の新しい順に列挙する（録画中のテイクは含めない）。
-        /// 各要素の <see cref="RecRecordingEntry.Name"/> はそのまま <see cref="LoadRecording"/> に渡せる。
-        /// Play モード外でも呼べる。ファイル I/O と GC 確保を伴うため、毎フレームではなく一覧の更新が必要なとき
-        /// （画面を開いた・録画を止めた等）だけ呼ぶこと。
-        /// </summary>
-        public IReadOnlyList<RecRecordingEntry> GetRecordings()
-        {
-            FacialController controller = _facialController != null
-                ? _facialController
-                : GetComponent<FacialController>();
-            if (controller == null)
-            {
-                return Array.Empty<RecRecordingEntry>();
-            }
-
-            // フォルダ名にできないキャラクター名なら空の一覧を返す（警告は録画・読み込みを実際に試みたときに出る）。
-            RecSidecarPath.TryListRecordings(
-                ResolveAssetName(controller),
-                CurrentRecordingPath,
-                out IReadOnlyList<RecRecordingEntry> recordings,
-                out _);
-
-            if (!IsRecording)
-            {
-                return recordings;
-            }
-
-            // ライタースレッドはファイルを作ってから OutputFilePath を公開するので、列挙中にオープンが進むと
-            // 上の除外をすり抜けることがある。列挙後に読み直したパスで除外し、まだ公開前なら録画開始以降に
-            // 書かれたファイルを除外して、録画中のテイクを一覧に出さない。
-            string currentRecordingPath = CurrentRecordingPath;
-            string currentRecordingFullPath = currentRecordingPath != null ? Path.GetFullPath(currentRecordingPath) : null;
-            DateTime recordingStartedUtc = _recordingStartedUtc.AddSeconds(-RecordingStartTimestampToleranceSeconds);
-            var settled = new List<RecRecordingEntry>(recordings.Count);
-            for (int i = 0; i < recordings.Count; i++)
-            {
-                bool isInProgress = currentRecordingFullPath != null
-                    ? string.Equals(Path.GetFullPath(recordings[i].FilePath), currentRecordingFullPath, StringComparison.Ordinal)
-                    : recordings[i].LastWriteTimeUtc >= recordingStartedUtc;
-                if (!isInProgress)
-                {
-                    settled.Add(recordings[i]);
-                }
-            }
-
-            return settled;
-        }
-
-        /// <summary>
-        /// <see cref="GetRecordings"/> のテイク名だけを同じ順で返す。uGUI の Dropdown 等の選択肢にそのまま使える。
-        /// </summary>
-        public IReadOnlyList<string> GetRecordingNames()
-        {
-            IReadOnlyList<RecRecordingEntry> recordings = GetRecordings();
-            var names = new string[recordings.Count];
-            for (int i = 0; i < names.Length; i++)
-            {
-                names[i] = recordings[i].Name;
-            }
-
-            return names;
         }
 
         public bool StartPlayback()
@@ -538,6 +501,36 @@ namespace Hidano.FacialControl.Rec.Adapters.Playable
             if (_streamWriter != null && !SyncRecordingOutput())
             {
                 DisposeRecordingSession();
+                return;
+            }
+
+            if (_recordingUseCase != null && _recordingUseCase.HasReachedTakeLimit)
+            {
+                RollOverTake();
+            }
+        }
+
+        /// <summary>
+        /// テイクの長さが上限に達したので、今のテイクを正常に閉じ、同じ名前（連番付き）の次のテイクで収録を続ける（HID-414）。
+        /// Update（フレームの境界）で行うので、閉じたテイクの最後のフレームの次のフレームから次のテイクに記録される。
+        /// </summary>
+        private void RollOverTake()
+        {
+            string recordingName = _requestedRecordingName;
+            double takeSeconds = _recordingUseCase.ElapsedSeconds;
+            DisposeRecordingSession();
+            string closedTake = _lastRecordingName;
+            if (StartRecording(recordingName))
+            {
+                UnityEngine.Debug.LogWarning(
+                    $"REC take '{closedTake}' reached the take length limit ({takeSeconds:0.###} s) and was closed. "
+                    + "Recording continues in a new take.");
+            }
+            else
+            {
+                UnityEngine.Debug.LogError(
+                    $"REC take '{closedTake}' reached the take length limit ({takeSeconds:0.###} s) and was closed, "
+                    + "but the next take could not be started. Recording has stopped.");
             }
         }
 

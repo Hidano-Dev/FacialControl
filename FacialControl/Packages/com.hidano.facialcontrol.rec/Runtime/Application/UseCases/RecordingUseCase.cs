@@ -32,6 +32,7 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
         private readonly double _startOffsetSeconds;
         private readonly string _leftEyeBonePath;
         private readonly string _rightEyeBonePath;
+        private readonly double _takeRolloverSeconds;
         private readonly RecFrameEncoder _encoder = new RecFrameEncoder();
 
         private RecordingState _state = RecordingState.Idle;
@@ -45,12 +46,17 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
         /// <param name="startOffsetSeconds">開始オフセット（秒、有限かつ 0 以上）。<see cref="ElapsedSeconds"/> に足し、ファイルにも残す。</param>
         /// <param name="leftEyeBonePath">左目のボーンのパス（メタデータ）。</param>
         /// <param name="rightEyeBonePath">右目のボーンのパス（メタデータ）。</param>
+        /// <param name="takeRolloverSeconds">
+        /// テイクを閉じる長さ（秒。開始オフセットを含む。<see cref="RecFrameLimits.MaxTakeRolloverSeconds"/> 以下）。<see cref="HasReachedTakeLimit"/> の閾値。
+        /// 0 以下なら既定値（<see cref="DefaultTakeRolloverSeconds"/>）。
+        /// </param>
         public RecordingUseCase(
             IRecRecordSink sink,
             IRecClock wallClock = null,
             double startOffsetSeconds = 0d,
             string leftEyeBonePath = null,
-            string rightEyeBonePath = null)
+            string rightEyeBonePath = null,
+            double takeRolloverSeconds = 0d)
         {
             _sink = sink ?? throw new ArgumentNullException(nameof(sink));
             if (!IsValidStartOffset(startOffsetSeconds))
@@ -58,11 +64,24 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
                 throw new ArgumentOutOfRangeException(nameof(startOffsetSeconds), "Start offset must be a finite, non-negative number of seconds.");
             }
 
+            if (double.IsNaN(takeRolloverSeconds) || takeRolloverSeconds > RecFrameLimits.MaxTakeRolloverSeconds)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(takeRolloverSeconds),
+                    $"Take rollover must not exceed {RecFrameLimits.MaxTakeRolloverSeconds} seconds.");
+            }
+
             _wallClock = wallClock;
             _startOffsetSeconds = startOffsetSeconds;
+            _takeRolloverSeconds = takeRolloverSeconds > 0d ? takeRolloverSeconds : DefaultTakeRolloverSeconds;
             _leftEyeBonePath = leftEyeBonePath;
             _rightEyeBonePath = rightEyeBonePath;
         }
+
+        /// <summary>
+        /// テイクを閉じる長さの既定値（<see cref="RecFrameLimits.MaxTakeRolloverSeconds"/> = 6 時間 − 1 秒。HID-414）。
+        /// </summary>
+        public const double DefaultTakeRolloverSeconds = RecFrameLimits.MaxTakeRolloverSeconds;
 
         /// <summary>開始オフセットは有限かつ 0 以上だけを許す。</summary>
         public static bool IsValidStartOffset(double offsetSeconds)
@@ -81,6 +100,17 @@ namespace Hidano.FacialControl.Rec.Application.UseCases
 
         /// <summary>今の録画で記録したフレーム数。</summary>
         public long FrameCount => _frameCount;
+
+        /// <summary>テイクを閉じる長さ（秒）。</summary>
+        public double TakeRolloverSeconds => _takeRolloverSeconds;
+
+        /// <summary>
+        /// 録画中で、録画の長さ（<see cref="ElapsedSeconds"/> = 開始オフセット + dt の合計。書き出す Timeline の長さ）が
+        /// <see cref="TakeRolloverSeconds"/> に達したか（HID-414）。true になったら、呼び出し側がフレームの境界でこのテイクを閉じ、
+        /// 次のテイクで収録を続ける。開始オフセットだけで閾値に達している録画は、切り替えても縮まないので false のまま。
+        /// </summary>
+        public bool HasReachedTakeLimit => IsRecording && _startOffsetSeconds < _takeRolloverSeconds
+            && _startOffsetSeconds + _durationSeconds >= _takeRolloverSeconds;
 
         /// <inheritdoc />
         public void OnCaptureStarted(DownstreamConfigSnapshot snapshot, SourceOutputFrame frame)

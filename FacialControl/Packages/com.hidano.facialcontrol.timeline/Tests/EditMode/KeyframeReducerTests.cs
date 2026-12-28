@@ -175,6 +175,21 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void SampleTimeline_Create_DurationOverTakeLimit_ThrowsBeforeAllocating()
+        {
+            // HID-414: 1,000,000 秒の Footer を持つ REC でも、時刻列を作る前に止める。
+            Assert.Throws<Hidano.FacialControl.Rec.Domain.Services.RecExportLimitException>(
+                () => SampleTimeline.Create(1000000d, 60d, null));
+        }
+
+        [Test]
+        public void SampleTimeline_Create_SampleCountOverLimit_Throws()
+        {
+            Assert.Throws<Hidano.FacialControl.Rec.Domain.Services.RecExportLimitException>(
+                () => SampleTimeline.Create(3600d, 1000d, null));
+        }
+
+        [Test]
         public void SampleTimeline_DetectSteps_FlagsOnlyJumpsAboveTolerance()
         {
             SampleTimeline samples = SampleTimeline.Create(0.1d, 20d, new[] { 0.025d, 0.075d });
