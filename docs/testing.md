@@ -114,7 +114,7 @@ dotnet test dotnet/
 ```
 
 - 構成: リポジトリ直下の `dotnet/` に 2 つのプロジェクトがある。ソースはパッケージの場所から glob で取り込み、コピーしない。`dotnet/` は Unity プロジェクト（`FacialControl/`）の外なので Unity には読み込まれず、`.meta` も要らない。
-  - `FacialControl.Core`（`netstandard2.1`、C# 9）: `Runtime/Domain/**` と `Runtime/Application/**` を 1 つのアセンブリ `Hidano.FacialControl.Core` にまとめる。`FacialOutputData.cs`（`NativeArray` を使う）は取り込まない。
+  - `FacialControl.Core`（`netstandard2.1`、C# 9）: `Runtime/Domain/**` と `Runtime/Application/**` を 1 つのアセンブリ `Hidano.FacialControl.Core` にまとめる。
   - `FacialControl.Tests.Small`（`net8.0`、NUnit 3.14）: テストのアセンブリ名は Domain の `InternalsVisibleTo` に合わせて `Hidano.FacialControl.Tests.Small`。`Tests/Shared/ManagedAllocationProbe.cs`（`Unity.Profiling` を使う）は取り込まず、`GC.GetAllocatedBytesForCurrentThread` を使う代わりを `Harness/` に置く。
 - Unity の型の代わり: `UnityEngine.Debug`・`UnityEngine.LogType`・空の `UnityEngine.GameObject` は `dotnet/FacialControl.Core/UnityStubs/`、`UnityEngine.TestTools.LogAssert` は `dotnet/FacialControl.Tests.Small/Harness/` にある。本体とテストのコードは変えない。
 - `LogAssert` の代わりは Unity Test Framework と同じ厳しさにしてある。期待していない Error / Assert / Exception のログが出たテスト、`LogAssert.Expect` したログが出なかったテストは失敗する。期待は登録順に照合し、Warning / Log は `NoUnexpectedReceived` でだけ問われる。この挙動は `Harness/Tests/UnityLogScopeTests.cs` で確かめている。
