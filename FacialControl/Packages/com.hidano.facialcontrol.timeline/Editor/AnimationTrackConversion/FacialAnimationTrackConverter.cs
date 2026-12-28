@@ -257,8 +257,18 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion
 
             // Animator が無ければ変換が成功したときだけ追加する。
             Animator animator = ResolveAnimator(controller);
-            List<FacialAnimationClipPart> parts = BuildClips(
-                timeline, compositor.BakeLocate.Bake, compositor, controller, profileAsset, animator, options);
+            List<FacialAnimationClipPart> parts;
+            try
+            {
+                parts = BuildClips(timeline, compositor.BakeLocate.Bake, compositor, controller, profileAsset, animator, options);
+            }
+            catch (Hidano.FacialControl.Rec.Domain.Services.RecExportLimitException exception)
+            {
+                // 長さ・評価の数の上限を超える Timeline は、Clip を作る前に止める（HID-414）。
+                Debug.LogError(LogPrefix + $"'{timeline.name}' を変換しません: {exception.Message}", receiver);
+                return false;
+            }
+
             if (parts.Count == 0)
             {
                 Debug.LogError(LogPrefix + $"'{controller.name}' に変換するカーブがありません（BlendShape・目ボーンが Animator の階層に無いか、独自 Track がどの BlendShape も動かしていません）。変換しません。", receiver);
@@ -571,26 +581,6 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion
                     times.Add(clipStart + keys[k].time);
                 }
             }
-        }
-
-    }
-
-    /// <summary>
-    /// トラックが紐づく Receiver を解決する。対象は祖先の Facial Character トラックに Bind された FacialController で、
-    /// 親トラックが無い（旧構造）・Bind されていないトラックは null（シーンから推測しない。HID-408）。
-    /// </summary>
-    internal sealed class ReceiverResolver
-    {
-        private readonly PlayableDirector _director;
-
-        public ReceiverResolver(PlayableDirector director)
-        {
-            _director = director;
-        }
-
-        public FacialTimelineReceiver Resolve(TrackAsset track)
-        {
-            return FacialTimelineEditorPreview.ResolveBoundReceiver(_director, track);
         }
     }
 }

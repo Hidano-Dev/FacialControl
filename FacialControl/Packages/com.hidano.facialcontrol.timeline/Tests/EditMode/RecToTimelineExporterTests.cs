@@ -72,6 +72,44 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void CreateTimelineAsset_RecordingLongerThanTakeLimit_ThrowsExportLimitException()
+        {
+            // HID-414: 6 時間を超える REC（上限より前の REC・壊れた Footer）は、書き出しの入口で止める。
+            var recording = new RecFixtureWriter.Recording
+            {
+                FrameDeltaSeconds = 3600f,
+                DurationSeconds = 7d * 3600d,
+                IncludeAnalogSlot = false,
+                IncludeGaze = false,
+            };
+
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            Assert.That(recorded.DurationSeconds, Is.GreaterThan(Hidano.FacialControl.Rec.Domain.Services.RecFrameLimits.MaxTakeDurationSeconds));
+
+            var exception = Assert.Throws<Hidano.FacialControl.Rec.Domain.Services.RecExportLimitException>(
+                () => RecToTimelineExporter.CreateTimelineAsset(recorded, CreateProfile()));
+            Assert.That(exception.Message, Does.Contain("export limit"));
+        }
+
+        [Test]
+        public void CreateTimelineAsset_StartOffsetPushesRecordingPastTakeLimit_ThrowsExportLimitException()
+        {
+            // Timeline 上の長さ（開始オフセット + dt の合計）で数える。
+            var recording = new RecFixtureWriter.Recording
+            {
+                FrameDeltaSeconds = 3600f,
+                DurationSeconds = 5d * 3600d,
+                StartOffsetSeconds = 2d * 3600d,
+                IncludeAnalogSlot = false,
+                IncludeGaze = false,
+            };
+
+            RecFrameRecording recorded = RecFixtureWriter.CreateRecording(recording);
+            Assert.Throws<Hidano.FacialControl.Rec.Domain.Services.RecExportLimitException>(
+                () => RecToTimelineExporter.CreateTimelineAsset(recorded, CreateProfile()));
+        }
+
+        [Test]
         public void CreateTimelineAsset_ValueProviderSlot_HoldsEachRecordedFrameUntilTheNext()
         {
             TimelineAsset timeline = Export(new RecFixtureWriter.Recording { IncludeValueProvider = true });

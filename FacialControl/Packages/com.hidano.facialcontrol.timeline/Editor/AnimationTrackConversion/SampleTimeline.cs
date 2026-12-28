@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hidano.FacialControl.Rec.Domain.Services;
 
 namespace Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion
 {
@@ -26,8 +27,14 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion
 
         public IReadOnlyList<double> Times => _times;
 
+        /// <summary>
+        /// 時刻列を作る。長さが <see cref="RecFrameLimits.MaxTakeDurationSeconds"/> を超える、または評価する時刻の数が
+        /// <see cref="RecFrameLimits.MaxExportSampleCount"/> を超えるなら <see cref="RecExportLimitException"/>（HID-414）。等間隔のフレームの数は確保の前に、
+        /// 値が跳び得る時刻を足した数は評価の前に確かめる。
+        /// </summary>
         public static SampleTimeline Create(double duration, double frameRate, IReadOnlyList<double> stepCandidates)
         {
+            RecFrameLimits.RequireExportableSampleCount(duration, frameRate);
             duration = Math.Max(0d, duration);
             var all = new List<double>();
             int frameCount = (int)Math.Ceiling((duration * frameRate) - MergeTolerance);
@@ -69,6 +76,7 @@ namespace Hidano.FacialControl.Timeline.Editor.AnimationTrackConversion
                 }
             }
 
+            RecFrameLimits.RequireExportableSampleCount(times.Count, duration, frameRate);
             probes.Sort();
             var probeIndices = new List<int>(probes.Count);
             int cursor = 0;
