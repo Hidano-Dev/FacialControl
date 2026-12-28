@@ -155,9 +155,7 @@ public interface Hidano.FacialControl.Domain.Interfaces.IInputSource
     public property int BlendShapeCount { get; }
     public property string Id { get; }
 public interface Hidano.FacialControl.Domain.Interfaces.IJsonParser
-    public method Hidano.FacialControl.Domain.Models.FacialControlConfig ParseConfig(string json)
     public method Hidano.FacialControl.Domain.Models.FacialProfile ParseProfile(string json)
-    public method string SerializeConfig(Hidano.FacialControl.Domain.Models.FacialControlConfig config)
     public method string SerializeProfile(Hidano.FacialControl.Domain.Models.FacialProfile profile)
 public interface Hidano.FacialControl.Domain.Interfaces.ILipSyncContributeMaskProvider
     public property System.Collections.BitArray ContributeMask { get; }
@@ -306,11 +304,6 @@ public readonly struct Hidano.FacialControl.Domain.Models.ExpressionSnapshot : S
     public static method Hidano.FacialControl.Domain.Models.ExpressionSnapshot CreateDefault(string id)
     public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.ExpressionSnapshot left, Hidano.FacialControl.Domain.Models.ExpressionSnapshot right)
     public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.ExpressionSnapshot left, Hidano.FacialControl.Domain.Models.ExpressionSnapshot right)
-public readonly struct Hidano.FacialControl.Domain.Models.FacialControlConfig
-    public ctor(string schemaVersion, Hidano.FacialControl.Domain.Models.OscConfiguration osc = default, Hidano.FacialControl.Domain.Models.CacheConfiguration cache = default)
-    public property Hidano.FacialControl.Domain.Models.CacheConfiguration Cache { get; }
-    public property Hidano.FacialControl.Domain.Models.OscConfiguration Osc { get; }
-    public property string SchemaVersion { get; }
 public readonly struct Hidano.FacialControl.Domain.Models.FacialProfile
     public ctor(string schemaVersion, Hidano.FacialControl.Domain.Models.LayerDefinition[] layers = null, Hidano.FacialControl.Domain.Models.Expression[] expressions = null, string[] rendererPaths = null, Hidano.FacialControl.Domain.Models.InputSourceDeclaration[][] layerInputSources = null, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot[] baseExpression = null)
     public method Hidano.FacialControl.Domain.Models.Expression? FindExpressionById(string id)

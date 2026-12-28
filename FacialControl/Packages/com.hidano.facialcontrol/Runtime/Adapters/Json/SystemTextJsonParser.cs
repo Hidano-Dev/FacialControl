@@ -24,11 +24,6 @@ namespace Hidano.FacialControl.Adapters.Json
         /// </summary>
         public const string SchemaVersionV2 = "1.0";
 
-        /// <summary>
-        /// 設定 JSON のサポートバージョン。Profile JSON とは別系統で v1.0 を維持する。
-        /// </summary>
-        private const string SupportedConfigSchemaVersion = "1.0";
-
         /// <inheritdoc/>
         public FacialProfile ParseProfile(string json)
         {
@@ -300,44 +295,6 @@ namespace Hidano.FacialControl.Adapters.Json
             NormalizeProfileSnapshotDto(dto);
             var raw = JsonUtility.ToJson(dto, true);
             return PostprocessInputSourceOptions(raw);
-        }
-
-        /// <inheritdoc/>
-        public FacialControlConfig ParseConfig(string json)
-        {
-            if (json == null)
-                throw new ArgumentNullException(nameof(json));
-            if (string.IsNullOrWhiteSpace(json))
-                throw new ArgumentException("JSON 文字列を空にすることはできません。", nameof(json));
-
-            ConfigDto dto;
-            try
-            {
-                dto = JsonUtility.FromJson<ConfigDto>(json);
-            }
-            catch (Exception ex)
-            {
-                throw new FormatException("設定 JSON のパースに失敗しました。", ex);
-            }
-
-            if (dto == null)
-                throw new FormatException("設定 JSON のパースに失敗しました。結果が null です。");
-
-            if (string.IsNullOrEmpty(dto.schemaVersion))
-                throw new FormatException("schemaVersion が指定されていません。");
-
-            if (dto.schemaVersion != SupportedConfigSchemaVersion)
-                throw new FormatException(
-                    $"サポートされていない設定スキーマバージョンです: {dto.schemaVersion}（サポート対象: {SupportedConfigSchemaVersion}）");
-
-            return ConvertToConfig(dto);
-        }
-
-        /// <inheritdoc/>
-        public string SerializeConfig(FacialControlConfig config)
-        {
-            var dto = ConvertToConfigDto(config);
-            return JsonUtility.ToJson(dto, true);
         }
 
         // ====================================================================
@@ -1086,106 +1043,6 @@ namespace Hidano.FacialControl.Adapters.Json
                 TransitionCurvePreset.EaseInOut => "EaseInOut",
                 _ => "Linear"
             };
-        }
-
-        // ====================================================================
-        // Config 変換
-        // ====================================================================
-
-        private static FacialControlConfig ConvertToConfig(ConfigDto dto)
-        {
-            var oscMappings = ConvertOscMappings(dto.osc?.mapping);
-            var osc = new OscConfiguration(
-                dto.osc?.sendPort ?? OscConfiguration.DefaultSendPort,
-                dto.osc?.receivePort ?? OscConfiguration.DefaultReceivePort,
-                dto.osc?.preset ?? OscConfiguration.DefaultPreset,
-                oscMappings);
-
-            var cache = new CacheConfiguration(
-                dto.cache?.animationClipLruSize ?? CacheConfiguration.DefaultAnimationClipLruSize);
-
-            return new FacialControlConfig(dto.schemaVersion, osc, cache);
-        }
-
-        private static OscMapping[] ConvertOscMappings(List<OscMappingDto> dtos)
-        {
-            if (dtos == null || dtos.Count == 0)
-                return Array.Empty<OscMapping>();
-
-            var mappings = new OscMapping[dtos.Count];
-            for (int i = 0; i < dtos.Count; i++)
-            {
-                var d = dtos[i];
-                mappings[i] = new OscMapping(d.oscAddress, d.blendShapeName, d.layer);
-            }
-            return mappings;
-        }
-
-        private static ConfigDto ConvertToConfigDto(FacialControlConfig config)
-        {
-            var dto = new ConfigDto
-            {
-                schemaVersion = config.SchemaVersion,
-                osc = new OscConfigurationDto
-                {
-                    sendPort = config.Osc.SendPort,
-                    receivePort = config.Osc.ReceivePort,
-                    preset = config.Osc.Preset,
-                    mapping = new List<OscMappingDto>()
-                },
-                cache = new CacheConfigurationDto
-                {
-                    animationClipLruSize = config.Cache.AnimationClipLruSize
-                }
-            };
-
-            var mappingSpan = config.Osc.Mapping.Span;
-            for (int i = 0; i < mappingSpan.Length; i++)
-            {
-                dto.osc.mapping.Add(new OscMappingDto
-                {
-                    oscAddress = mappingSpan[i].OscAddress,
-                    blendShapeName = mappingSpan[i].BlendShapeName,
-                    layer = mappingSpan[i].Layer
-                });
-            }
-
-            return dto;
-        }
-
-        // ====================================================================
-        // Config DTO 定義（JsonUtility 用 Serializable クラス）
-        // ====================================================================
-
-        [Serializable]
-        private class ConfigDto
-        {
-            public string schemaVersion;
-            public OscConfigurationDto osc;
-            public CacheConfigurationDto cache;
-        }
-
-        [Serializable]
-        private class OscConfigurationDto
-        {
-            public int sendPort = OscConfiguration.DefaultSendPort;
-            public int receivePort = OscConfiguration.DefaultReceivePort;
-            public string preset = OscConfiguration.DefaultPreset;
-            public List<OscMappingDto> mapping;
-        }
-
-        [Serializable]
-        private class OscMappingDto
-        {
-            public string oscAddress;
-            public string blendShapeName;
-            public string layer;
-        }
-
-        [Serializable]
-        private class CacheConfigurationDto
-        {
-            public int animationClipLruSize = CacheConfiguration.DefaultAnimationClipLruSize;
         }
     }
 }

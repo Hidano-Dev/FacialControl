@@ -15,9 +15,8 @@ namespace Hidano.FacialControl.Adapters.InputSources
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <see cref="AnalogBlendShapeInputSource"/> が「analog axis 1 軸 → BlendShape 1 個」の
-    /// per-BlendShape 直接マッピングなのに対し、本クラスは「analog axis 1 軸 → Expression 1 個 (= 複数 BlendShape)」を
-    /// 一括スケールするための上位レイヤである。LT 半押し→ smile 表情の各 BlendShape が一律 50% で出力される、
+    /// 「analog axis 1 軸 → Expression 1 個 (= 複数 BlendShape)」を
+    /// 一括スケールする。LT 半押し→ smile 表情の各 BlendShape が一律 50% で出力される、
     /// といった用途に使う。
     /// </para>
     /// <para>

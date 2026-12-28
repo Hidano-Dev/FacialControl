@@ -33,8 +33,8 @@ FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacter
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacterProfileSOInspector.cs 3246
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Thumbnails/ExpressionThumbnailService.cs 870
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Variant/FacialCharacterProfileVariantMerger.cs 628
-FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/InputSources/AnalogExpressionInputSource.cs 584
-FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/Json/SystemTextJsonParser.cs 1191
+FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/InputSources/AnalogExpressionInputSource.cs 583
+FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/Json/SystemTextJsonParser.cs 1048
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/Playable/FacialController.cs 2003
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/ScriptableObject/Serializable/FacialCharacterProfileConverter.cs 747
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Application/UseCases/LayerUseCase.cs 1560

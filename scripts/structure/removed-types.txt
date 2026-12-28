@@ -18,3 +18,10 @@ FacialOutputData
 FacialState
 IBlinkTrigger
 ProfileUseCase
+# HID-596: core の Adapters / Editor のうちテスト以外から使われていない型を削除。
+AnalogBlendShapeInputSource
+AnimationClipCache
+FacialControlConfig
+JsonSchemaDefinition
+NativeArrayPool
+ProfileCreationDialog
