@@ -159,7 +159,6 @@ namespace Hidano.FacialControl.Editor.Variant
         private static bool IsSnapshotContentEmpty(ExpressionSnapshotDto snapshot)
         {
             return (snapshot.blendShapes == null || snapshot.blendShapes.Count == 0)
-                   && (snapshot.bones == null || snapshot.bones.Count == 0)
                    && (snapshot.rendererPaths == null || snapshot.rendererPaths.Count == 0);
         }
 

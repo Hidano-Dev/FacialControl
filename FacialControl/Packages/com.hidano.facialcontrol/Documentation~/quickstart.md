@@ -80,7 +80,6 @@ public class MyExpressionController : MonoBehaviour
 | `ReloadProfile()` | 現在の Profile を再読み込み |
 | `GetActiveExpressions()` | アクティブな Expression の一覧 |
 | `SetLayerWeight(string layerName, float weight)` | レイヤー全体の重み |
-| `SetActiveBoneSnapshots(ReadOnlyMemory<BoneSnapshot>)` | ボーンポーズの上書き |
 
 | プロパティ | 型 | 説明 |
 |---|---|---|

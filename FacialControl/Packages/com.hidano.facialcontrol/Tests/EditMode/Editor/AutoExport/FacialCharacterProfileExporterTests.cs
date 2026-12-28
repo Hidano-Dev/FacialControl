@@ -81,7 +81,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                             value = 100f,
                         },
                     },
-                    bones = new List<BoneSnapshotDto>(),
                     rendererPaths = new List<string> { "Body/Face" },
                 };
 
@@ -159,7 +158,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                                 value = 72f,
                             },
                         },
-                        bones = new List<BoneSnapshotDto>(),
                         rendererPaths = new List<string> { "Body/Face" },
                     },
                 });
@@ -210,7 +208,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                             value = 0.645f,
                         },
                     },
-                    bones = new List<BoneSnapshotDto>(),
                     rendererPaths = new List<string> { "Body/Face" },
                 };
 
@@ -335,7 +332,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.AutoExport
                 Expression.DefaultTransitionDuration,
                 TransitionCurvePreset.Linear,
                 blendShapes,
-                Array.Empty<BoneSnapshot>(),
                 CollectRendererPaths(blendShapes));
         }
 

@@ -227,7 +227,6 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                 transitionDuration = 0f,
                 transitionCurvePreset = SerializeTransitionCurvePreset(TransitionCurvePreset.Linear),
                 blendShapes = new List<BlendShapeSnapshotDto>(blendShapes.Length),
-                bones = new List<BoneSnapshotDto>(),
                 rendererPaths = new List<string>(),
             };
 
@@ -604,7 +603,6 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
                     transitionDuration = expression.TransitionDuration,
                     transitionCurvePreset = SerializeTransitionCurvePreset(expression.TransitionCurve),
                     blendShapes = new List<BlendShapeSnapshotDto>(),
-                    bones = new List<BoneSnapshotDto>(),
                     rendererPaths = new List<string>(),
                 },
             };

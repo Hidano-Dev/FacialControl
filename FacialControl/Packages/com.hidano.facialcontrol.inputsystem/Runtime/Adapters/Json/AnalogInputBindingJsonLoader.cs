@@ -120,6 +120,13 @@ namespace Hidano.FacialControl.Adapters.Json
                 return false;
             }
 
+            if (IsRemovedBonePoseTargetKind(dto.targetKind))
+            {
+                Debug.LogWarning(
+                    $"AnalogInputBindingJsonLoader: bindings[{index}] の targetKind 'bonepose'（ボーン姿勢）は v1 で削除したため skip します。");
+                return false;
+            }
+
             if (!TryParseTargetKind(dto.targetKind, out var targetKind))
             {
                 Debug.LogWarning(
@@ -190,6 +197,13 @@ namespace Hidano.FacialControl.Adapters.Json
             }
         }
 
+        // 旧版の "bonepose"（表情のボーン姿勢）は v1 で削除した。未知の値とは別の警告で skip する。
+        private static bool IsRemovedBonePoseTargetKind(string value)
+        {
+            return !string.IsNullOrWhiteSpace(value)
+                && string.Equals(value.Trim(), "bonepose", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static bool TryParseTargetKind(string value, out AnalogBindingTargetKind result)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -202,9 +216,6 @@ namespace Hidano.FacialControl.Adapters.Json
             {
                 case "blendshape":
                     result = AnalogBindingTargetKind.BlendShape;
-                    return true;
-                case "bonepose":
-                    result = AnalogBindingTargetKind.BonePose;
                     return true;
                 default:
                     result = default;
@@ -268,7 +279,6 @@ namespace Hidano.FacialControl.Adapters.Json
             return kind switch
             {
                 AnalogBindingTargetKind.BlendShape => "blendshape",
-                AnalogBindingTargetKind.BonePose => "bonepose",
                 _ => "blendshape"
             };
         }

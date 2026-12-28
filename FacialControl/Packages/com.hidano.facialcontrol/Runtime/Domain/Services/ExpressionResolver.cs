@@ -6,13 +6,13 @@ namespace Hidano.FacialControl.Domain.Services
 {
     /// <summary>
     /// <see cref="ExpressionSnapshot"/> 辞書を構築時に preallocate し、
-    /// SnapshotId → BlendShape 値 / Bone スナップショット列の解決を 0-alloc で提供する Domain サービス
+    /// SnapshotId → BlendShape 値の解決を 0-alloc で提供する Domain サービス
     /// 。
     /// </summary>
     /// <remarks>
     /// <para>
     /// 構築時に <see cref="IReadOnlyDictionary{TKey, TValue}"/> を内部辞書に防御コピーし、
-    /// <see cref="TryResolve"/> ホットパスでは <c>Span&lt;float&gt;</c> / <c>Span&lt;BoneSnapshot&gt;</c>
+    /// <see cref="TryResolve"/> ホットパスでは <c>Span&lt;float&gt;</c>
     /// 出力バッファに対して値書込みのみを行う（managed heap 確保ゼロ）。
     /// </para>
     /// <para>
@@ -58,9 +58,8 @@ namespace Hidano.FacialControl.Domain.Services
         /// </summary>
         /// <param name="snapshotId">対象 SnapshotId（null は false を返す）。</param>
         /// <param name="blendShapeOutput">BlendShape 値書込み先。長さは snapshot.BlendShapes.Length 以上が必要。</param>
-        /// <param name="boneOutput">Bone スナップショット書込み先。長さは snapshot.Bones.Length 以上が必要。</param>
-        /// <returns>解決成功で true。Id 未登録 / どちらかのバッファ不足で false（出力は変更しない）。</returns>
-        public bool TryResolve(string snapshotId, Span<float> blendShapeOutput, Span<BoneSnapshot> boneOutput)
+        /// <returns>解決成功で true。Id 未登録 / バッファ不足で false（出力は変更しない）。</returns>
+        public bool TryResolve(string snapshotId, Span<float> blendShapeOutput)
         {
             if (snapshotId == null)
             {
@@ -73,14 +72,8 @@ namespace Hidano.FacialControl.Domain.Services
             }
 
             var blendShapeSpan = snapshot.BlendShapes.Span;
-            var boneSpan = snapshot.Bones.Span;
 
             if (blendShapeOutput.Length < blendShapeSpan.Length)
-            {
-                return false;
-            }
-
-            if (boneOutput.Length < boneSpan.Length)
             {
                 return false;
             }
@@ -88,11 +81,6 @@ namespace Hidano.FacialControl.Domain.Services
             for (int i = 0; i < blendShapeSpan.Length; i++)
             {
                 blendShapeOutput[i] = blendShapeSpan[i].Value;
-            }
-
-            for (int i = 0; i < boneSpan.Length; i++)
-            {
-                boneOutput[i] = boneSpan[i];
             }
 
             return true;

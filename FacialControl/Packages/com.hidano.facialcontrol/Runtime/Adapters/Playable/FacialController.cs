@@ -25,7 +25,7 @@ namespace Hidano.FacialControl.Adapters.Playable
     /// </summary>
     [RequireComponent(typeof(Animator))]
     [AddComponentMenu("FacialControl/Facial Controller")]
-    public class FacialController : MonoBehaviour, IBonePoseProvider, IBonePoseSource, IExpressionWeightSource
+    public class FacialController : MonoBehaviour, IExpressionWeightSource
     {
         /// <summary>
         /// 同一 SkinnedMeshRenderer の重複制御を検出したときに出すログの共通接頭辞。
@@ -66,7 +66,6 @@ namespace Hidano.FacialControl.Adapters.Playable
         private string[] _blendShapeNames;
         private IBlendShapeOutputWriter _outputWriter;
         private bool _isInitialized;
-        private BoneWriter _boneWriter;
         private FacialControllerLifetimeScope _childLifetimeScope;
         private IFacialOutputBus _facialOutputBus;
         private IInputSourceRegistry _inputSourceRegistry;
@@ -286,12 +285,9 @@ namespace Hidano.FacialControl.Adapters.Playable
 
             _outputWriter?.Write(output);
 
-            // BoneWriter は LateUpdate 末尾で適用する（Animator → BlendShape → BoneWriter の順）。
             PublishFacialOutput(output);
 
-            _boneWriter?.Apply();
-
-            // 目線の目ボーン適用は BoneWriter(頭部等)の後（Animator → BlendShape → BoneWriter → 目ボーン）。
+            // 目線の目ボーン適用は LateUpdate 末尾（Animator → BlendShape → 目ボーン）。
             _gazeBoneProvider?.Apply();
 
             // 入力源ごとの出力の記録（HID-580）: 合成と目線の適用が済んだフレームを 1 回だけ渡す。
@@ -675,9 +671,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             // LayerUseCase に組み立て済み IInputSource 列を注入し、
             // 内部で LayerInputSourceRegistry / LayerInputSourceAggregator を再構築させる。
             _layerUseCase = new LayerUseCase(profile, _expressionUseCase, blendShapeNames, additionalSources, declaredSourceIds);
-
-            // BoneWriter を生成・初期化。
-            SetupBoneWriter(profile);
 
             // 目線の目ボーン provider を構築。child scope build 済み・_inputSourceRegistry キャッシュ済みで、
             // 各 binding が登録した gaze 入力源(osc:eye_look 等)を registry から解決できる。
@@ -1150,32 +1143,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             }
 
             _layer2Provider.SetSources(list);
-        }
-
-        private void SetupBoneWriter(FacialProfile profile)
-        {
-            if (_animator == null)
-            {
-                return;
-            }
-
-            var resolver = new BoneTransformResolver(_animator.transform);
-            _boneWriter = new BoneWriter(resolver, _animator);
-
-            // basisBoneName は Humanoid Avatar から解決し、未設定 / 非 Humanoid は "Head" をデフォルトとする。
-            string basisBoneName = "Head";
-            if (_animator.avatar != null && _animator.avatar.isHuman)
-            {
-                var resolved = HumanoidBoneAutoAssigner.ResolveBasisBoneName(_animator);
-                if (!string.IsNullOrEmpty(resolved))
-                {
-                    basisBoneName = resolved;
-                }
-            }
-
-            // 初期 BoneSnapshot 列は profile に保持しない設計のため空で初期化する。
-            // analog-input-binding 等が後から SetActiveBoneSnapshots で流す。
-            _boneWriter.Initialize(ReadOnlyMemory<BoneSnapshot>.Empty, basisBoneName);
         }
 
         /// <summary>
@@ -1769,34 +1736,6 @@ namespace Hidano.FacialControl.Adapters.Playable
         }
 
         /// <summary>
-        /// 外部 (analog-input-binding 等) から現在 active な <see cref="BoneSnapshot"/> 列を差替える
-        /// 。次フレームの <see cref="BoneWriter.Apply"/> から有効。
-        /// </summary>
-        public void SetActiveBoneSnapshots(ReadOnlyMemory<BoneSnapshot> snapshots)
-        {
-            if (_boneWriter == null)
-            {
-                Debug.LogWarning("FacialController が初期化されていません。SetActiveBoneSnapshots は無視されます。");
-                return;
-            }
-
-            _boneWriter.SetActiveBoneSnapshots(snapshots);
-        }
-
-        /// <summary>
-        /// 現在 active な <see cref="BoneSnapshot"/> 列を返す 。
-        /// </summary>
-        public ReadOnlyMemory<BoneSnapshot> GetActiveBoneSnapshots()
-        {
-            if (_boneWriter == null)
-            {
-                return default;
-            }
-
-            return _boneWriter.GetActiveBoneSnapshots();
-        }
-
-        /// <summary>
         /// 現在アクティブな Expression のリストを返す。
         /// </summary>
         /// <returns>アクティブな Expression のリスト</returns>
@@ -1989,14 +1928,6 @@ namespace Hidano.FacialControl.Adapters.Playable
             {
                 _outputWriter.Dispose();
                 _outputWriter = null;
-            }
-
-            // BoneWriter は書込中だった bone の localRotation を初回書込み直前の値に戻してから Dispose する。
-            if (_boneWriter != null)
-            {
-                _boneWriter.RestoreInitialRotations();
-                _boneWriter.Dispose();
-                _boneWriter = null;
             }
 
             // gaze provider も Dispose で目ボーンの初期回転を復元する。

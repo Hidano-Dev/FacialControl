@@ -5,8 +5,12 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
 {
     /// <summary>
     /// 中間 JSON Schema v2.0: <c>expressions[].snapshot</c> オブジェクト。
-    /// AnimationClip サンプリング結果（時刻 0 の BlendShape 値 + Bone 姿勢 + 遷移メタ）を
-    /// JSON へ運搬する DTO。JsonUtility 互換のため <see cref="System.SerializableAttribute"/> を付与する。
+    /// AnimationClip サンプリング結果（時刻 0 の BlendShape 値 + 遷移メタ）を
+    /// JSON へ運搬する DTO。
+    /// <para>
+    /// 旧版が書き出した <c>bones</c> 項目（表情のボーン姿勢。v1 で削除）は読み飛ばす
+    /// （JsonUtility は未知の項目を無視する）。
+    /// </para>JsonUtility 互換のため <see cref="System.SerializableAttribute"/> を付与する。
     /// <para>
     /// Domain 側の対応値型は <see cref="Hidano.FacialControl.Domain.Models.ExpressionSnapshot"/>。
     /// </para>
@@ -26,9 +30,6 @@ namespace Hidano.FacialControl.Adapters.Json.Dto
 
         /// <summary>BlendShape スナップショット配列。</summary>
         public List<BlendShapeSnapshotDto> blendShapes;
-
-        /// <summary>Bone 姿勢スナップショット配列。</summary>
-        public List<BoneSnapshotDto> bones;
 
         /// <summary>
         /// この snapshot 内に登場する SkinnedMeshRenderer Transform 階層パスのサマリ。

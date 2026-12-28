@@ -190,8 +190,6 @@ namespace Hidano.FacialControl.Adapters.Json
                 snapshot.transitionCurvePreset = "Linear";
             if (snapshot.blendShapes == null)
                 snapshot.blendShapes = new List<BlendShapeSnapshotDto>();
-            if (snapshot.bones == null)
-                snapshot.bones = new List<BoneSnapshotDto>();
             if (snapshot.rendererPaths == null)
                 snapshot.rendererPaths = new List<string>();
         }
@@ -961,7 +959,7 @@ namespace Hidano.FacialControl.Adapters.Json
         /// <summary>
         /// ベース表情 (<see cref="FacialProfile.BaseExpression"/>) を JSON DTO へ変換する。
         /// 通常 Expression と同じ <see cref="ExpressionSnapshotDto"/> を流用するが、
-        /// 遷移メタ / bones は持たず blendShapes と rendererPaths のみを出力する。
+        /// 遷移メタは持たず blendShapes と rendererPaths のみを出力する。
         /// </summary>
         private static ExpressionSnapshotDto BuildBaseExpressionSnapshotDto(
             ReadOnlySpan<BlendShapeSnapshot> blendShapes)
@@ -971,7 +969,6 @@ namespace Hidano.FacialControl.Adapters.Json
                 transitionDuration = 0f,
                 transitionCurvePreset = SerializeTransitionCurvePreset(TransitionCurvePreset.Linear),
                 blendShapes = new List<BlendShapeSnapshotDto>(blendShapes.Length),
-                bones = new List<BoneSnapshotDto>(),
                 rendererPaths = new List<string>(),
             };
 
@@ -1011,7 +1008,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     transitionDuration = expr.TransitionDuration,
                     transitionCurvePreset = SerializeTransitionCurvePreset(expr.TransitionCurve),
                     blendShapes = new List<BlendShapeSnapshotDto>(),
-                    bones = new List<BoneSnapshotDto>(),
                     rendererPaths = new List<string>(),
                 }
             };

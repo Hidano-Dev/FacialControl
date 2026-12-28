@@ -1,7 +1,7 @@
 namespace Hidano.FacialControl.Domain.Models
 {
     /// <summary>
-    /// BonePose ターゲットでの Euler 軸選択。
+    /// Euler 軸選択。ボーン姿勢ターゲット（v1 で削除）が使っていた。
     /// 列挙値は JSON / 永続化フォーマットの安定性のため固定（X=0, Y=1, Z=2）。
     /// BlendShape ターゲットでは無視される。
     /// </summary>

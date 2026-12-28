@@ -16,7 +16,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Performance
     /// <remarks>
     /// <para>
     /// <see cref="ExpressionResolver"/> は構築時に snapshot 辞書を内部にコピーし、
-    /// <c>TryResolve(string, Span&lt;float&gt;, Span&lt;BoneSnapshot&gt;)</c> ではマネージドヒープ確保を
+    /// <c>TryResolve(string, Span&lt;float&gt;)</c> ではマネージドヒープ確保を
     /// 行わずに出力バッファへ値を展開する。本テストは事前確保された出力バッファに対し
     /// 100 frame 相当の繰り返し解決でアロケーションが発生しないことを保証する。
     /// </para>
@@ -27,11 +27,9 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Performance
     {
         private const int FrameCount = 100;
         private const int BlendShapeCount = 52; // ARKit 52 相当
-        private const int BoneCount = 8;
 
         private ExpressionResolver _resolver;
         private float[] _blendShapeBuffer;
-        private BoneSnapshot[] _boneBuffer;
         private string _snapshotId;
 
         [SetUp]
@@ -48,22 +46,11 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Performance
                     value: i * 0.01f);
             }
 
-            var bones = new BoneSnapshot[BoneCount];
-            for (int i = 0; i < BoneCount; i++)
-            {
-                bones[i] = new BoneSnapshot(
-                    bonePath: $"Armature/Bone{i}",
-                    positionX: 0f, positionY: 0f, positionZ: 0f,
-                    eulerX: 0f, eulerY: i * 5f, eulerZ: 0f,
-                    scaleX: 1f, scaleY: 1f, scaleZ: 1f);
-            }
-
             var snapshot = new ExpressionSnapshot(
                 id: _snapshotId,
                 transitionDuration: 0.25f,
                 transitionCurvePreset: TransitionCurvePreset.Linear,
                 blendShapes: blendShapes,
-                bones: bones,
                 rendererPaths: new[] { "Body" });
 
             var dict = new Dictionary<string, ExpressionSnapshot>(StringComparer.Ordinal)
@@ -73,14 +60,13 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Performance
 
             _resolver = new ExpressionResolver(dict);
             _blendShapeBuffer = new float[BlendShapeCount];
-            _boneBuffer = new BoneSnapshot[BoneCount];
         }
 
         [Test]
         public void TryResolve_100Frames_ZeroGCAllocation_ProfilerRecorder()
         {
             // ウォームアップ
-            bool warmup = _resolver.TryResolve(_snapshotId, _blendShapeBuffer, _boneBuffer);
+            bool warmup = _resolver.TryResolve(_snapshotId, _blendShapeBuffer);
             Assert.IsTrue(warmup);
 
             using var recorder = ProfilerRecorder.StartNew(
@@ -88,7 +74,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Performance
 
             for (int frame = 0; frame < FrameCount; frame++)
             {
-                bool ok = _resolver.TryResolve(_snapshotId, _blendShapeBuffer, _boneBuffer);
+                bool ok = _resolver.TryResolve(_snapshotId, _blendShapeBuffer);
                 Assert.IsTrue(ok);
             }
 
@@ -104,7 +90,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Performance
             const string unknownId = "expr-unknown";
 
             // ウォームアップ
-            bool warmup = _resolver.TryResolve(unknownId, _blendShapeBuffer, _boneBuffer);
+            bool warmup = _resolver.TryResolve(unknownId, _blendShapeBuffer);
             Assert.IsFalse(warmup, "未登録 SnapshotId は false を返すべき");
 
             using var recorder = ProfilerRecorder.StartNew(
@@ -112,7 +98,7 @@ namespace Hidano.FacialControl.InputSystem.Tests.PlayMode.Performance
 
             for (int frame = 0; frame < FrameCount; frame++)
             {
-                bool ok = _resolver.TryResolve(unknownId, _blendShapeBuffer, _boneBuffer);
+                bool ok = _resolver.TryResolve(unknownId, _blendShapeBuffer);
                 Assert.IsFalse(ok);
             }
 

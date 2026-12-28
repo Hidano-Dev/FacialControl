@@ -37,36 +37,6 @@ namespace Hidano.FacialControl.Adapters.Json
             public const string RendererPaths = "rendererPaths";
 
             /// <summary>
-            /// bonePoses フィールド名。
-            /// 後方互換のため optional フィールド：欠落 / null / 空配列はすべて空 BonePoses 扱い。
-            /// </summary>
-            public const string BonePoses = "bonePoses";
-
-            /// <summary>
-            /// BonePose のフィールド名。
-            /// </summary>
-            public static class BonePose
-            {
-                /// <summary>プロファイル内識別子（参照キー未使用、空文字許容）</summary>
-                public const string Id = "id";
-
-                /// <summary>姿勢オーバーライドエントリの配列</summary>
-                public const string Entries = "entries";
-            }
-
-            /// <summary>
-            /// BonePoseEntry のフィールド名。
-            /// </summary>
-            public static class BonePoseEntry
-            {
-                /// <summary>対象ボーン名（多バイト文字を含む任意の文字列）</summary>
-                public const string BoneName = "boneName";
-
-                /// <summary>X/Y/Z 軸オイラー角（度、Z-X-Y Tait-Bryan 順-4.4）</summary>
-                public const string EulerXYZ = "eulerXYZ";
-            }
-
-            /// <summary>
             /// レイヤー定義のフィールド名
             /// </summary>
             public static class Layer
@@ -337,7 +307,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     {""rendererPath"": """", ""name"": ""Fcl_EYE_Joy"", ""value"": 0.8},
                     {""rendererPath"": ""Face"", ""name"": ""Fcl_EYE_Joy_R"", ""value"": 0.6}
                 ],
-                ""bones"": [],
                 ""rendererPaths"": [""Armature/Body"", ""Face""]
             }
         },
@@ -354,7 +323,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     {""rendererPath"": """", ""name"": ""Fcl_ALL_Joy"", ""value"": 1.0},
                     {""rendererPath"": """", ""name"": ""Fcl_EYE_Close"", ""value"": 1.0}
                 ],
-                ""bones"": [],
                 ""rendererPaths"": [""Armature/Body""]
             }
         },
@@ -370,7 +338,6 @@ namespace Hidano.FacialControl.Adapters.Json
                     {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_A"", ""value"": 0.7},
                     {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_Joy"", ""value"": 0.5}
                 ],
-                ""bones"": [],
                 ""rendererPaths"": [""Face""]
             }
         },
@@ -385,7 +352,6 @@ namespace Hidano.FacialControl.Adapters.Json
                 ""blendShapes"": [
                     {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_O"", ""value"": 1.0}
                 ],
-                ""bones"": [],
                 ""rendererPaths"": [""Face""]
             }
         }

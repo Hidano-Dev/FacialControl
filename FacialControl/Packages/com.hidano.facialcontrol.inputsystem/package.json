@@ -2,7 +2,7 @@
     "name": "com.hidano.facialcontrol.inputsystem",
     "version": "1.0.0",
     "displayName": "FacialControl InputSystem",
-    "description": "FacialControl の Unity InputSystem 連携アダプタ。`InputSystemAdapterBinding` 1 つで InputActionAsset / コントローラ・キーボードからの Expression トリガー / アナログ入力 (BlendShape・BonePose) / Gaze 入力を FacialCharacterProfileSO に結線する。",
+    "description": "FacialControl の Unity InputSystem 連携アダプタ。`InputSystemAdapterBinding` 1 つで InputActionAsset / コントローラ・キーボードからの Expression トリガー / アナログ入力 (BlendShape) / Gaze 入力を FacialCharacterProfileSO に結線する。",
     "unity": "6000.3",
     "license": "MIT",
     "author": {
