@@ -70,6 +70,26 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Sampling
             Assert.That(AnimationClipBoneCurveDetector.ContainsBoneCurves(bindings), Is.True);
         }
 
+        [TestCase("Neck Nod Down-Up")]
+        [TestCase("RootT.y")]
+        [TestCase("LeftHand.Thumb.1 Stretched")]
+        [TestCase("RightHandQ.w")]
+        public void ContainsBoneCurves_HumanoidBoneCurve_ReturnsTrue(string propertyName)
+        {
+            var bindings = new[] { EditorCurveBinding.FloatCurve(string.Empty, typeof(Animator), propertyName) };
+
+            Assert.That(AnimationClipBoneCurveDetector.ContainsBoneCurves(bindings), Is.True);
+        }
+
+        [Test]
+        public void ContainsBoneCurves_AnimatorParameterCurve_ReturnsFalse()
+        {
+            // Animator のパラメータのカーブはボーンを動かさない。
+            var bindings = new[] { EditorCurveBinding.FloatCurve(string.Empty, typeof(Animator), "SmileWeight") };
+
+            Assert.That(AnimationClipBoneCurveDetector.ContainsBoneCurves(bindings), Is.False);
+        }
+
         private static void SetCurve(AnimationClip clip, string path, System.Type type, string propertyName)
         {
             var binding = EditorCurveBinding.FloatCurve(path, type, propertyName);

@@ -98,6 +98,25 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Inspector
             Assert.That(row.Q<HelpBox>(ExpressionClipBoneCurveNotice.ElementName), Is.Null);
         }
 
+        [Test]
+        public void Refresh_ClipFieldInHorizontalVariantWrapper_InsertsNoticeAfterWrapper()
+        {
+            // Variant では AnimationClip 欄が上書きトグルと横並びの wrapper に移される（AttachVariantOverrideToggle）。
+            var row = CreateRow(out var parameters, out var clipField);
+            int index = parameters.IndexOf(clipField);
+            var wrapper = new VisualElement();
+            wrapper.style.flexDirection = FlexDirection.Row;
+            parameters.Insert(index, wrapper);
+            wrapper.Add(new Toggle());
+            wrapper.Add(clipField);
+
+            ExpressionClipBoneCurveNotice.Refresh(row, _boneClip);
+
+            var notice = row.Q<HelpBox>(ExpressionClipBoneCurveNotice.ElementName);
+            Assert.That(notice.parent, Is.SameAs(parameters));
+            Assert.That(parameters.IndexOf(notice), Is.EqualTo(parameters.IndexOf(wrapper) + 1));
+        }
+
         private static VisualElement CreateRow(out VisualElement parameters, out VisualElement clipField)
         {
             var row = new VisualElement();
