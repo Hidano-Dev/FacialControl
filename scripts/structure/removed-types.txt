@@ -24,3 +24,5 @@ AnimationClipCache
 FacialControlConfig
 JsonSchemaDefinition
 NativeArrayPool
+# HID-597: inputsystem のテスト以外から使われていない InputSystemAdapter を削除。
+InputSystemAdapter
