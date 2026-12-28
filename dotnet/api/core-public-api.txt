@@ -10,15 +10,12 @@ public interface Hidano.FacialControl.Adapters.InputSources.IInputSourceRegistry
     public property System.Collections.Generic.IReadOnlyList<string> RegisteredIds { get; }
 public class Hidano.FacialControl.Application.UseCases.ExpressionUseCase : Hidano.FacialControl.Domain.Interfaces.IActiveExpressionProvider
     public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile)
-    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, Hidano.FacialControl.Domain.Services.ExpressionResolver resolver)
     public method Hidano.FacialControl.Domain.Models.Expression? TryGetTopActiveExpression(string layerName)
     public method System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.Expression> GetActiveExpressions()
     public method void Activate(Hidano.FacialControl.Domain.Models.Expression expression)
     public method void CollectActiveExpressions(System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.Expression> buffer)
     public method void Deactivate(Hidano.FacialControl.Domain.Models.Expression expression)
     public method void SetProfile(Hidano.FacialControl.Domain.Models.FacialProfile profile)
-    public method void SetResolver(Hidano.FacialControl.Domain.Services.ExpressionResolver resolver)
-    public property Hidano.FacialControl.Domain.Services.ExpressionResolver Resolver { get; }
     public property int ResetGeneration { get; }
 public sealed class Hidano.FacialControl.Application.UseCases.Layer2ActiveExpressionProvider : Hidano.FacialControl.Domain.Interfaces.IActiveExpressionProvider
     public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile)
@@ -61,15 +58,6 @@ public class Hidano.FacialControl.Application.UseCases.LayerUseCase : Hidano.Fac
     public property bool IsLiveWeightSuspended { get; }
     public property bool IsReplayingSourceOutput { get; }
     public property bool LayerNamesAreUnique { get; }
-public class Hidano.FacialControl.Application.UseCases.ProfileUseCase
-    public ctor(Hidano.FacialControl.Domain.Interfaces.IProfileRepository repository)
-    public method Hidano.FacialControl.Domain.Models.Expression? GetExpression(string id)
-    public method Hidano.FacialControl.Domain.Models.FacialProfile LoadProfile(string path)
-    public method Hidano.FacialControl.Domain.Models.FacialProfile ReloadProfile()
-    public method System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.InvalidLayerReference> GetInvalidLayerReferences()
-    public method System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.Expression> GetExpressionsByLayer(string layer)
-    public property Hidano.FacialControl.Domain.Models.FacialProfile? CurrentProfile { get; }
-    public property string CurrentPath { get; }
 public abstract class Hidano.FacialControl.Domain.Adapters.AdapterBindingBase
     protected ctor()
     public field bool Disabled
@@ -151,8 +139,6 @@ public interface Hidano.FacialControl.Domain.Interfaces.IAnalogInputSource
 public interface Hidano.FacialControl.Domain.Interfaces.IBlendCoverageSource
     public method void WriteBlendCoverage(System.Span<float> coverage)
     public property bool ProvidesBlendCoverage { get; }
-public interface Hidano.FacialControl.Domain.Interfaces.IBlinkTrigger
-    public method bool ShouldBlink(float deltaTime, in Hidano.FacialControl.Domain.Models.FacialState currentState)
 public interface Hidano.FacialControl.Domain.Interfaces.IDatagramSender
     public method void Send(byte[] buffer, int length, System.Net.IPEndPoint endpoint)
 public interface Hidano.FacialControl.Domain.Interfaces.IExpressionSuppressible
@@ -338,13 +324,6 @@ public readonly struct Hidano.FacialControl.Domain.Models.FacialProfile
     public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.LayerDefinition> Layers { get; }
     public property System.ReadOnlyMemory<string> RendererPaths { get; }
     public property string SchemaVersion { get; }
-public readonly struct Hidano.FacialControl.Domain.Models.FacialState
-    public ctor(string activeExpressionId, string activeExpressionName, string activeLayer, float transitionProgress = 1f)
-    public property bool HasActiveExpression { get; }
-    public property float TransitionProgress { get; }
-    public property string ActiveExpressionId { get; }
-    public property string ActiveExpressionName { get; }
-    public property string ActiveLayer { get; }
 public readonly struct Hidano.FacialControl.Domain.Models.GazeBiasConfigSnapshot
     public ctor(string expressionId, float amount)
     public property float Amount { get; }
@@ -518,11 +497,6 @@ public static class Hidano.FacialControl.Domain.Services.ExclusionResolver
     public static method void ResolveLastWins(float[] fromValues, float[] toValues, float weight, float[] output)
     public static method void TakeSnapshot(System.ReadOnlySpan<float> currentValues, System.Span<float> snapshot)
     public static method void TakeSnapshot(float[] currentValues, float[] snapshot)
-public sealed class Hidano.FacialControl.Domain.Services.ExpressionResolver
-    public ctor(System.Collections.Generic.IReadOnlyDictionary<string, Hidano.FacialControl.Domain.Models.ExpressionSnapshot> snapshots)
-    public method bool TryGetSnapshot(string snapshotId, out Hidano.FacialControl.Domain.Models.ExpressionSnapshot snapshot)
-    public method bool TryResolve(string snapshotId, System.Span<float> blendShapeOutput)
-    public property int SnapshotCount { get; }
 public sealed class Hidano.FacialControl.Domain.Services.ExpressionSuppressionState
     public ctor(Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot snapshot)
     public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile)

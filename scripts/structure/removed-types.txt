@@ -12,3 +12,9 @@ BoneWriter
 HumanoidBoneAutoAssigner
 IBonePoseProvider
 IBonePoseSource
+# HID-595: Domain / Application のうちテスト以外から使われていない型を削除。
+ExpressionResolver
+FacialOutputData
+FacialState
+IBlinkTrigger
+ProfileUseCase

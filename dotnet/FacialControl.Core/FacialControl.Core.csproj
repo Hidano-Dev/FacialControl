@@ -12,8 +12,6 @@
   <ItemGroup>
     <Compile Include="$(FacialControlPackageDir)Runtime/Domain/**/*.cs" />
     <Compile Include="$(FacialControlPackageDir)Runtime/Application/**/*.cs" />
-    <!-- NativeArray（Unity.Collections）を使う。削除予定の型なので取り込まない -->
-    <Compile Remove="$(FacialControlPackageDir)Runtime/Domain/Models/FacialOutputData.cs" />
     <Compile Include="UnityStubs/**/*.cs" />
   </ItemGroup>
 </Project>

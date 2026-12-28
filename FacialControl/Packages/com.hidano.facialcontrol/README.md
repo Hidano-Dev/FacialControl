@@ -89,7 +89,7 @@ Adapter Binding は Inspector で Add した時点で displayName 由来の slug
 ```
 Runtime/
 ├── Domain/        # 値オブジェクト・ソースの基底クラス・合成サービス・バス（Unity.Collections / UnityEngine に依存）
-├── Application/   # ProfileUseCase / ExpressionUseCase / LayerUseCase
+├── Application/   # ExpressionUseCase / LayerUseCase
 └── Adapters/      # FacialController / FacialCharacterProfileSO / JSON パーサ / ソースレジストリ / DI スコープ / ボーン適用
 Editor/            # UI Toolkit Inspector / ルーティング配線ロジック（Windows/Routing/Logic）/ 自動エクスポート
 Templates/         # default_profile.json
