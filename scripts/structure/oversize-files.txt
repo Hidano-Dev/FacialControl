@@ -30,7 +30,7 @@ FacialControl/Packages/com.hidano.facialcontrol.timeline/Runtime/Adapters/Facial
 FacialControl/Packages/com.hidano.facialcontrol.timeline/Runtime/Domain/Services/FacialTimelineHashCalculator.cs 558
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/AdapterBindings/AdapterBindingsListView.cs 1466
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacterProfileSOInspector.Variant.cs 535
-FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacterProfileSOInspector.cs 3246
+FacialControl/Packages/com.hidano.facialcontrol/Editor/Inspector/FacialCharacterProfileSOInspector.cs 3242
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Thumbnails/ExpressionThumbnailService.cs 870
 FacialControl/Packages/com.hidano.facialcontrol/Editor/Variant/FacialCharacterProfileVariantMerger.cs 628
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/InputSources/AnalogExpressionInputSource.cs 583

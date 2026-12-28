@@ -3,6 +3,7 @@ using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Editor.Thumbnails;
 using Hidano.FacialControl.Testing;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
@@ -10,7 +11,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
     /// <summary>
     /// <see cref="ExpressionThumbnailRenderer.ApplyExpression"/>。描画そのものは GPU が要るため対象外。
     /// サムネイルがランタイムと同じ見た目になるよう、BlendShape を RendererPath ではなく名前で
-    /// 全 SkinnedMeshRenderer に適用することを守る。
+    /// 全 SkinnedMeshRenderer に適用することと、clip のボーン（Transform）のカーブを適用しないこと（HID-599）を守る。
     /// </summary>
     [TestFixture]
     [SmallTest]
@@ -86,6 +87,37 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
             Assert.DoesNotThrow(() => ExpressionThumbnailRenderer.ApplyExpression(root, null, snapshot));
         }
 
+        [Test]
+        public void ApplyExpression_ClipWithBoneCurves_DoesNotMoveBones()
+        {
+            var root = new GameObject("Model");
+            _tracked.Add(root);
+            root.AddComponent<Animator>();
+            var head = new GameObject("Head").transform;
+            head.SetParent(root.transform, false);
+            head.localPosition = new Vector3(0f, 1.5f, 0f);
+            head.localRotation = Quaternion.identity;
+            head.localScale = Vector3.one;
+            var face = CreateSkinnedChild(root, "Face", "smile");
+
+            var clip = new AnimationClip();
+            _tracked.Add(clip);
+            SetConstantCurve(clip, "Head", typeof(Transform), "m_LocalPosition.y", 3f);
+            SetConstantCurve(clip, "Head", typeof(Transform), "m_LocalScale.x", 2f);
+            SetConstantCurve(clip, "Head", typeof(Transform), "localEulerAnglesRaw.z", 45f);
+            SetConstantCurve(clip, string.Empty, typeof(Transform), "m_LocalPosition.x", 5f);
+            // ボーン以外のカーブは従来どおり適用される（サンプリング自体は行われている）ことの確認用。
+            SetConstantCurve(clip, "Face", typeof(SkinnedMeshRenderer), "blendShape.smile", 60f);
+
+            ExpressionThumbnailRenderer.ApplyExpression(root, clip, CreateSnapshot());
+
+            Assert.That(face.GetBlendShapeWeight(0), Is.EqualTo(60f).Within(1e-3f), "ボーン以外のカーブは適用される");
+            Assert.That(head.localPosition, Is.EqualTo(new Vector3(0f, 1.5f, 0f)));
+            Assert.That(head.localScale, Is.EqualTo(Vector3.one));
+            Assert.That(Quaternion.Angle(head.localRotation, Quaternion.identity), Is.LessThan(1e-3f));
+            Assert.That(root.transform.localPosition, Is.EqualTo(Vector3.zero));
+        }
+
         private SkinnedMeshRenderer CreateSkinnedChild(GameObject root, string name, params string[] blendShapeNames)
         {
             var child = new GameObject(name);
@@ -105,6 +137,12 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
             _tracked.Add(mesh);
             renderer.sharedMesh = mesh;
             return renderer;
+        }
+
+        private static void SetConstantCurve(AnimationClip clip, string path, System.Type type, string propertyName, float value)
+        {
+            var binding = EditorCurveBinding.FloatCurve(path, type, propertyName);
+            AnimationUtility.SetEditorCurve(clip, binding, AnimationCurve.Constant(0f, 1f, value));
         }
 
         private static ExpressionSnapshot CreateSnapshot(params BlendShapeSnapshot[] blendShapes)

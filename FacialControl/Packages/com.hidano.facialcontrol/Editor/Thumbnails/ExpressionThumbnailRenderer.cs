@@ -10,14 +10,15 @@ namespace Hidano.FacialControl.Editor.Thumbnails
     /// <summary>
     /// <see cref="PreviewRenderUtility"/> で参照モデルの顔を描画する <see cref="IExpressionThumbnailRenderer"/> 実装。
     /// <para>
-    /// 描画のたびに参照モデルを複製し直す。前の Expression で動かした BlendShape・ボーン・マテリアルを
+    /// 描画のたびに参照モデルを複製し直す。前の Expression で動かした BlendShape・マテリアルを
     /// 戻す処理を持たずに済み、どの Expression も同じ初期姿勢から適用される。複製はプレビューシーン内の
     /// ルートの子として直接作るため、ユーザーのアクティブシーンには一瞬も入らない。
     /// 描画はキャッシュに無いときだけ行われる（<see cref="ExpressionThumbnailService"/>）。
     /// </para>
     /// <para>
     /// Expression の適用は 2 段階で行う:
-    /// 1. <see cref="AnimationClip.SampleAnimation"/> で時刻 0 を適用する（ボーン・マテリアル差し替え等、clip が持つ全プロパティ）。
+    /// 1. <see cref="AnimationClip.SampleAnimation"/> で時刻 0 を適用する（マテリアル差し替え等）。ただしボーン（Transform）は
+    ///    適用前の姿勢に戻す。v1 の表情が実行時に動かすのは BlendShape と目線だけなので、サムネイルも実行時と同じ見た目にする（HID-599）。
     /// 2. snapshot の BlendShape を名前で全 SkinnedMeshRenderer に書く。ランタイムの出力
     ///    （<c>SkinnedMeshRendererBlendShapeWriter</c>）は RendererPath を見ず BlendShape 名だけで解決するため、
     ///    clip の binding path がモデル階層と一致しない場合もランタイムと同じ見た目にする。
@@ -66,7 +67,7 @@ namespace Hidano.FacialControl.Editor.Thumbnails
                 DestroyInstance();
                 _instance = InstantiatePreviewInstance(referenceModel, _previewRoot.transform);
 
-                // 構図は Expression 適用前の姿勢で決める（ボーンを動かす Expression で構図がぶれないように）。
+                // 構図は Expression 適用前の姿勢で決める。
                 var pose = ComputeCameraPose(_instance);
 
                 ApplyExpression(_instance, clip, snapshot);
@@ -184,7 +185,20 @@ namespace Hidano.FacialControl.Editor.Thumbnails
 
             if (clip != null)
             {
+                // clip のボーンのカーブは実行時に適用されないので、サンプリングで動いた Transform を元に戻す。
+                var transforms = instance.GetComponentsInChildren<Transform>(true);
+                var poses = new TransformPose[transforms.Length];
+                for (int i = 0; i < transforms.Length; i++)
+                {
+                    poses[i] = TransformPose.Capture(transforms[i]);
+                }
+
                 clip.SampleAnimation(instance, 0f);
+
+                for (int i = 0; i < transforms.Length; i++)
+                {
+                    poses[i].Restore(transforms[i]);
+                }
             }
 
             var blendShapes = snapshot.BlendShapes.Span;
@@ -219,6 +233,32 @@ namespace Hidano.FacialControl.Editor.Thumbnails
                         renderers[r].SetBlendShapeWeight(b, value * 100f);
                     }
                 }
+            }
+        }
+
+        private readonly struct TransformPose
+        {
+            private readonly Vector3 _localPosition;
+            private readonly Quaternion _localRotation;
+            private readonly Vector3 _localScale;
+
+            private TransformPose(Vector3 localPosition, Quaternion localRotation, Vector3 localScale)
+            {
+                _localPosition = localPosition;
+                _localRotation = localRotation;
+                _localScale = localScale;
+            }
+
+            public static TransformPose Capture(Transform transform)
+            {
+                return new TransformPose(transform.localPosition, transform.localRotation, transform.localScale);
+            }
+
+            public void Restore(Transform transform)
+            {
+                transform.localPosition = _localPosition;
+                transform.localRotation = _localRotation;
+                transform.localScale = _localScale;
             }
         }
     }
