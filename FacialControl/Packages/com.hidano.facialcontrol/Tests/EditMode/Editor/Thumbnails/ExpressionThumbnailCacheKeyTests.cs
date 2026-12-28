@@ -44,7 +44,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
 
             Assert.That(key, Is.EqualTo(ExpressionThumbnailCacheKey.Compute(null, null, ExpressionSnapshot.CreateDefault("y"), 0)),
                 "snapshot の Id はキーに含めない（Expression 名を変えただけでは再生成しない）。");
-            Assert.That(key, Is.EqualTo("0c593f1b0d139064"));
+            Assert.That(key, Is.EqualTo("b2df72c185b9fad7"));
         }
 
         [Test]

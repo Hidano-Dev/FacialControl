@@ -21,8 +21,9 @@ namespace Hidano.FacialControl.Editor.Thumbnails
     {
         /// <summary>
         /// 生成方式（構図・ライティング・適用方法）を変えたときに上げる。古いキャッシュを無効化する。
+        /// 2: clip のボーン（Transform）のカーブを適用しないようにした（HID-599）。
         /// </summary>
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
 
         private const ulong FnvOffsetBasis = 14695981039346656037UL;
         private const ulong FnvPrime = 1099511628211UL;

@@ -2863,6 +2863,7 @@ namespace Hidano.FacialControl.Editor.Inspector
         private void RefreshRendererSummary(VisualElement rowElement, AnimationClip clip)
         {
             if (rowElement == null) return;
+            ExpressionClipBoneCurveNotice.Refresh(rowElement, clip);
             var summary = rowElement.Q<ListView>(ExpressionRowRendererSummaryName);
             if (summary == null) return;
 
@@ -2896,14 +2897,9 @@ namespace Hidano.FacialControl.Editor.Inspector
             };
             summary.Rebuild();
 
-            if (clip == null)
-            {
-                summary.headerTitle = "影響する SkinnedMeshRenderer (AnimationClip 未割当)";
-            }
-            else
-            {
-                summary.headerTitle = $"影響する SkinnedMeshRenderer ({rendererPaths.Count} 件)";
-            }
+            summary.headerTitle = clip == null
+                ? "影響する SkinnedMeshRenderer (AnimationClip 未割当)"
+                : $"影響する SkinnedMeshRenderer ({rendererPaths.Count} 件)";
         }
 
         // ====================================================================
