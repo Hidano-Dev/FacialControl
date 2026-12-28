@@ -1,11 +1,11 @@
 using System.Net;
 
-namespace Hidano.FacialControl.Domain.Interfaces
+namespace Hidano.FacialControl.Adapters.OSC
 {
     /// <summary>
     /// UDP データグラム送信の抽象。OSC bundle 等のワイヤ送出をソケット実装から切り離す。
-    /// 本番実装は Adapters 層の <c>UdpDatagramSender</c>（<c>System.Net.Sockets.UdpClient</c>）、
-    /// テストは Tests/Shared の <c>FakeDatagramSender</c> でパケットをメモリに記録する。
+    /// 本番実装は <see cref="UdpDatagramSender"/>（<c>System.Net.Sockets.UdpClient</c>）、
+    /// テストは osc の Tests/EditMode/Testing の <c>FakeDatagramSender</c> でパケットをメモリに記録する。
     /// </summary>
     public interface IDatagramSender
     {

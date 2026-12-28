@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
-using Hidano.FacialControl.Domain.Interfaces;
+using Hidano.FacialControl.Adapters.OSC;
 using Hidano.FacialControl.Testing;
 
-namespace Hidano.FacialControl.Tests.Shared
+namespace Hidano.FacialControl.Osc.Tests.EditMode.Testing
 {
     /// <summary>
     /// <see cref="IDatagramSender"/> のインメモリ Fake。送信されたパケットをコピーして記録し、ソケットを開かない。

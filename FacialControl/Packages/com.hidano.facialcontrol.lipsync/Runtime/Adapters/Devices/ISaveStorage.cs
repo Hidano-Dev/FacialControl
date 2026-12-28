@@ -1,10 +1,10 @@
-namespace Hidano.FacialControl.Domain.Interfaces
+namespace Hidano.FacialControl.LipSync.Adapters.Devices
 {
     /// <summary>
     /// キー・値形式の永続化ストレージの抽象（<c>UnityEngine.PlayerPrefs</c> 相当）。
-    /// Domain 層に置くことで、Unity API に触れずに保存ロジックを記述・テストできる。
-    /// 本番実装は各モジュールの Adapters 層（例: LipSync の <c>DefaultPlayerPrefsBackend</c>）、
-    /// テストは Tests/Shared の <c>InMemorySaveStorage</c> を使い分ける。
+    /// 保存ロジックを Unity API に触れずに記述・テストするための境界。
+    /// 本番実装は <c>DefaultPlayerPrefsBackend</c>（<see cref="IPlayerPrefsBackend"/> 経由）、
+    /// テストは lipsync の Tests/Shared の <c>InMemorySaveStorage</c> を使い分ける。
     /// </summary>
     public interface ISaveStorage
     {

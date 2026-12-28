@@ -14,7 +14,7 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         {
             var source = new TimelineGazeInputSource(InputSourceId.Parse("timeline:gaze-0"));
 
-            Assert.That(source, Is.InstanceOf<Hidano.FacialControl.Domain.Interfaces.IInjectedInputSource>());
+            Assert.That(source, Is.InstanceOf<IInjectedInputSource>());
             Assert.That(source.ReplacedSource, Is.Null);
         }
 

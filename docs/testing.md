@@ -41,7 +41,7 @@ public sealed class TransitionCalculatorTests : SizedTestFixture
 
 ### 2. 外部依存は Fake を注入し、`Dependencies` に登録する
 
-`SizedTestFixture` は SetUp でサイズを読み、**Small のテストに Fake 以外が注入されていれば `Assert.Fail`** する。Fake は `IFakeDependency` マーカーを実装したもの（Tests/Shared の `ManualTimeProvider`、`InMemorySaveStorage`、`FakeDatagramSender`、lipsync の `FakePlayerPrefsBackend`）。
+`SizedTestFixture` は SetUp でサイズを読み、**Small のテストに Fake 以外が注入されていれば `Assert.Fail`** する。Fake は `IFakeDependency` マーカーを実装したもの（core の Tests/Shared の `ManualTimeProvider`、lipsync の Tests/Shared の `InMemorySaveStorage` と `FakePlayerPrefsBackend`、osc の Tests/EditMode/Testing の `FakeDatagramSender`）。
 
 ```csharp
 [SmallTest]
@@ -59,11 +59,11 @@ public sealed class StalenessMonitorTests : SizedTestFixture
 
 派生側の `[SetUp]` の中で `UseDependency(new InMemorySaveStorage())` と書いてもよい。
 
-| 依存 | インターフェース（Domain） | 本番実装（Adapters） | Fake（Tests/Shared） |
+| 依存 | インターフェース（置き場所） | 本番実装（Adapters） | Fake（置き場所） |
 |---|---|---|---|
-| 時間 | `ITimeProvider` | `UnityTimeProvider` | `ManualTimeProvider` |
-| 保存 | `ISaveStorage` | lipsync `DefaultPlayerPrefsBackend`（`IPlayerPrefsBackend : ISaveStorage`） | `InMemorySaveStorage`、`FakePlayerPrefsBackend` |
-| 通信 | `IDatagramSender` | `UdpDatagramSender`（`OscSender.SetBundleSender` で差し替え） | `FakeDatagramSender` |
+| 時間 | `ITimeProvider`（core の Domain） | `UnityTimeProvider` | `ManualTimeProvider`（core の Tests/Shared） |
+| 保存 | `ISaveStorage`（lipsync の Adapters） | lipsync `DefaultPlayerPrefsBackend`（`IPlayerPrefsBackend : ISaveStorage`） | `InMemorySaveStorage`、`FakePlayerPrefsBackend`（lipsync の Tests/Shared） |
+| 通信 | `IDatagramSender`（osc の Adapters） | `UdpDatagramSender`（`OscSender.SetBundleSender` で差し替え） | `FakeDatagramSender`（osc の Tests/EditMode/Testing） |
 
 ### 3. 置き場所
 

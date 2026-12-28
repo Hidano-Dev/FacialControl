@@ -139,14 +139,10 @@ public interface Hidano.FacialControl.Domain.Interfaces.IAnalogInputSource
 public interface Hidano.FacialControl.Domain.Interfaces.IBlendCoverageSource
     public method void WriteBlendCoverage(System.Span<float> coverage)
     public property bool ProvidesBlendCoverage { get; }
-public interface Hidano.FacialControl.Domain.Interfaces.IDatagramSender
-    public method void Send(byte[] buffer, int length, System.Net.IPEndPoint endpoint)
 public interface Hidano.FacialControl.Domain.Interfaces.IExpressionSuppressible
     public method void SetExpressionSuppression(Hidano.FacialControl.Domain.Services.ExpressionSuppressionState suppression)
 public interface Hidano.FacialControl.Domain.Interfaces.IExpressionWeightSource
     public method bool TryGetExpressionWeight(string expressionId, out float weight)
-public interface Hidano.FacialControl.Domain.Interfaces.IInjectedInputSource
-    public property Hidano.FacialControl.Domain.Interfaces.IInputSource ReplacedSource { get; }
 public interface Hidano.FacialControl.Domain.Interfaces.IInputSource
     public method bool TryWriteValues(System.Span<float> output)
     public method void Tick(float deltaTime)
@@ -157,20 +153,12 @@ public interface Hidano.FacialControl.Domain.Interfaces.IInputSource
 public interface Hidano.FacialControl.Domain.Interfaces.IJsonParser
     public method Hidano.FacialControl.Domain.Models.FacialProfile ParseProfile(string json)
     public method string SerializeProfile(Hidano.FacialControl.Domain.Models.FacialProfile profile)
-public interface Hidano.FacialControl.Domain.Interfaces.ILipSyncContributeMaskProvider
-    public property System.Collections.BitArray ContributeMask { get; }
 public interface Hidano.FacialControl.Domain.Interfaces.ILipSyncProvider
     public method void GetLipSyncValues(System.Span<float> output)
     public property System.ReadOnlySpan<string> BlendShapeNames { get; }
 public interface Hidano.FacialControl.Domain.Interfaces.IProfileRepository
     public method Hidano.FacialControl.Domain.Models.FacialProfile LoadProfile(string path)
     public method void SaveProfile(string path, Hidano.FacialControl.Domain.Models.FacialProfile profile)
-public interface Hidano.FacialControl.Domain.Interfaces.ISaveStorage
-    public method int GetInt(string key, int defaultValue)
-    public method string GetString(string key, string defaultValue)
-    public method void Save()
-    public method void SetInt(string key, int value)
-    public method void SetString(string key, string value)
 public interface Hidano.FacialControl.Domain.Interfaces.ISourceOutputFrameSink
     public method void OnCaptureStarted(Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot snapshot, Hidano.FacialControl.Domain.Services.SourceOutputFrame frame)
     public method void OnCaptureStopped()
@@ -221,9 +209,6 @@ public readonly struct Hidano.FacialControl.Domain.Models.AnalogInputBindingProf
     public ctor(string version, Hidano.FacialControl.Domain.Models.AnalogBindingEntry[] bindings)
     public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.AnalogBindingEntry> Bindings { get; }
     public property string Version { get; }
-public enum Hidano.FacialControl.Domain.Models.AnalogInputShape
-    Scalar = 0
-    Vector2 = 1
 public enum Hidano.FacialControl.Domain.Models.AnalogTargetAxis
     X = 0
     Y = 1
