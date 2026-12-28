@@ -54,7 +54,7 @@ Layer.inputSources に `timeline:{layer}` が宣言済みなら宣言の weight 
   - Graph 停止 / Pause / Destroy で `ReleaseAll()`。Edit ではプレビュー bridge だけを呼ぶ
 - `FacialValueMixerBehaviour`: アクティブなクリップ（重なりは後ろ優先）のカーブを評価し、乗っ取った Analog sink の `SetAxes` または Gaze sink の `Publish(x, y)` に渡す。クリップ外では sink を無効化
 
-Analog の乗っ取りが消費者に届くのは、registry の差し替えを購読する消費者（core の `IRegistryAttachableAnalogConsumer` を実装した `AnalogExpressionInputSource` / `AnalogBlendShapeInputSource`）。InputSystem の analog expression 経路は binding 構築時に registry へ接続済みで、設定変更は要らない。
+Analog の乗っ取りが消費者に届くのは、registry の差し替えを購読する消費者（core の `IRegistryAttachableAnalogConsumer` を実装した `AnalogExpressionInputSource`）。InputSystem の analog expression 経路は binding 構築時に registry へ接続済みで、設定変更は要らない。
 
 ## ベイク
 
