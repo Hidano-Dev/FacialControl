@@ -44,6 +44,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "expr-layer-undeclared",
             // HID-293: Blend のレイヤーで最大スタック深度を超えて押しても、排他モードと深度が録画時と同じ。
             "blend-stack-overflow",
+            // HID-546: Timeline が再生する表情の抑止リストで、他の表情（Analog 消費者）を止める。
+            "expression-suppression",
         };
 
         /// <summary>
@@ -71,6 +73,7 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             "expr-layer-declared",
             "expr-layer-undeclared",
             "blend-stack-overflow",
+            "expression-suppression",
         };
 
         private static readonly Func<RecEquivalenceScenario>[] Factories =
@@ -100,6 +103,8 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
             ExpressionLayerUndeclared,
             // HID-293
             BlendStackOverflow,
+            // HID-546
+            ExpressionSuppression,
         };
 
         /// <summary>全シナリオを生成する（呼ぶたびに新しいインスタンス）。</summary>
@@ -345,6 +350,46 @@ namespace Hidano.FacialControl.Timeline.Tests.Shared
                 .TriggerOff(T(1.70), RecEquivalenceSpec.ShockExpressionId)
                 .TriggerOff(T(1.90), RecEquivalenceSpec.SmileExpressionId)
                 .Build();
+        }
+
+        /// <summary>
+        /// HID-546: angry（emotion の trigger の表情）の抑止リストに squint（overlay の Analog 消費者の表情）を入れた Profile で、
+        /// smile を押したまま angry を on / off する。angry の遷移の途中での off（遷移中の適用度での抑止）と、抑止中の Analog の更新を含む。
+        /// Timeline の Play では angry を state sink が持つので、その適用度が抑止に入らないと squint が止まらない。
+        /// </summary>
+        private static RecEquivalenceScenario ExpressionSuppression()
+        {
+            RecEquivalenceSpec.ExpressionSpec angry = FindExpression(RecEquivalenceSpec.AngryExpressionId);
+            var profile = new RecEquivalenceSpec.ProfileVariant(
+                new[] { RecEquivalenceSpec.EmotionLayer },
+                ExclusionMode.LastWins,
+                Array.Empty<RecEquivalenceSpec.ExpressionSpec>(),
+                replacedExpressions: new[] { angry.WithSuppressedExpressions(RecEquivalenceSpec.SquintExpressionId) });
+            return new RecEquivalenceScenarioBuilder("expression-suppression", 0, 2.2d)
+                .WithProfile(profile)
+                .Analog(T(0.05), 0.7f)
+                .TriggerOn(T(0.10), RecEquivalenceSpec.SmileExpressionId)
+                .TriggerOn(T(0.40), RecEquivalenceSpec.AngryExpressionId)
+                .Analog(T(0.70), 0.9f)
+                .TriggerOff(T(0.95), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOn(T(1.25), RecEquivalenceSpec.AngryExpressionId)
+                .TriggerOff(T(1.32), RecEquivalenceSpec.AngryExpressionId)
+                .Analog(T(1.50), 0.4f)
+                .TriggerOff(T(1.80), RecEquivalenceSpec.SmileExpressionId)
+                .Build();
+        }
+
+        private static RecEquivalenceSpec.ExpressionSpec FindExpression(string id)
+        {
+            foreach (RecEquivalenceSpec.ExpressionSpec spec in RecEquivalenceSpec.Expressions)
+            {
+                if (string.Equals(spec.Id, id, StringComparison.Ordinal))
+                {
+                    return spec;
+                }
+            }
+
+            throw new ArgumentException("unknown expression: " + id, nameof(id));
         }
 
         /// <summary>

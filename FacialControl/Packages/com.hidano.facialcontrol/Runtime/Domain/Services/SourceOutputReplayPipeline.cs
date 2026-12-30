@@ -342,7 +342,7 @@ namespace Hidano.FacialControl.Domain.Services
                 }
             }
 
-            return found;
+            return SuppressionStateSourceSet.AccumulateRecordedWeight(frame, handle, found, ref weight);
         }
 
         // ライブの LayerInputSourceAggregator のレイヤー 1 本ぶんと同じ計算を、記録したスロットで行う。
