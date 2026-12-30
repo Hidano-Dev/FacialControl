@@ -10,7 +10,7 @@ using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Testing;
 using NUnit.Framework;
 using UnityEditor;
-using UnityEditor.Compilation;
+using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
@@ -65,6 +65,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         private const string StateLogOffset = StatePrefix + "LogOffset";
         private const string StateHostCount = StatePrefix + "HostCount";
         private const string StateReceiverCount = StatePrefix + "ReceiverCount";
+        private const string StateReloadUnlocked = StatePrefix + "ReloadUnlocked";
 
         [UnityTest]
         public IEnumerator RecompileDuringPlay_Twice_ReceivingResumesWithoutErrorsOrLeftoverComponents()
@@ -77,10 +78,12 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
             RecordComponentCountsAndLogOffset();
 
             yield return new ReloadScriptsDuringPlay();
+            MarkReloadCompleted();
             yield return WaitForReceivedValue(phase: 1);
             AssertAfterReload(reloadNumber: 1);
 
             yield return new ReloadScriptsDuringPlay();
+            MarkReloadCompleted();
             yield return WaitForReceivedValue(phase: 2);
             AssertAfterReload(reloadNumber: 2);
         }
@@ -88,6 +91,12 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         [UnityTearDown]
         public IEnumerator UnityTearDown()
         {
+            // リロードを待つ途中でテストが打ち切られたら、外した止めを戻す（後続のテスト中にリロードが入らないように）。
+            if (SessionState.GetBool(StateReloadUnlocked, false))
+            {
+                EditorApplication.LockReloadAssemblies();
+            }
+
             if (Application.isPlaying)
             {
                 yield return new ExitPlayMode();
@@ -108,12 +117,19 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
             foreach (string key in new[]
                      {
                          StateSavedPref, StateHadPref, StateLogPath, StateLogOffset, StateHostCount, StateReceiverCount,
+                         StateReloadUnlocked,
                      })
             {
                 SessionState.EraseString(key);
                 SessionState.EraseInt(key);
                 SessionState.EraseBool(key);
             }
+        }
+
+        // リロード後のドメインでは、テストランナーが止めを掛け直している。
+        private static void MarkReloadCompleted()
+        {
+            SessionState.EraseBool(StateReloadUnlocked);
         }
 
         // ---------------------------------------------------------------
@@ -293,7 +309,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         {
             string path = SessionState.GetString(StateLogPath, null);
             long offset = long.Parse(SessionState.GetString(StateLogOffset, "0"));
-            var problems = new List<string>();
+            var lines = new List<string>();
 
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
@@ -303,36 +319,69 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
                     string line;
                     while ((line = reader.ReadLine()) != null)
                     {
-                        if (IsProblemLine(line))
-                        {
-                            problems.Add(line);
-                        }
+                        lines.Add(line);
                     }
+                }
+            }
+
+            var problems = new List<string>();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                if (IsProblemLine(lines, i, out string origin))
+                {
+                    problems.Add(origin == null ? lines[i] : lines[i] + "  <- " + origin);
                 }
             }
             return problems;
         }
 
-        // 受信を壊す兆候だけを拾う（データグラムの破棄などの診断の警告は、ここでは見ない）。
-        private static readonly string[] ProblemMarkers =
+        // FacialControl 自身が出す、受信を壊す兆候の文言（データグラムの破棄などの診断の警告は見ない）。
+        private static readonly string[] OwnProblemMarkers =
         {
-            "NullReferenceException",
-            "MissingReferenceException",
-            "ObjectDisposedException",
-            "SocketException",
             "は使用中です",
             "UDP bind failed",
             "OscReceiver が初期化されていません",
             "の受信スレッドで例外が発生しました",
         };
 
-        private static bool IsProblemLine(string line)
+        private const string ExceptionMarker = "Exception";
+        private const string OwnStackFrameMarker = "Hidano.FacialControl";
+        private const int StackTraceLookahead = 20;
+
+        /// <summary>
+        /// FacialControl に関わる問題の行なら true。例外は、直後のスタックトレースに FacialControl の型が
+        /// あるものだけを数える（リロード中に他のパッケージや Editor 自身が出す例外では落とさない）。
+        /// </summary>
+        private static bool IsProblemLine(List<string> lines, int index, out string origin)
         {
-            for (int i = 0; i < ProblemMarkers.Length; i++)
+            origin = null;
+            string line = lines[index];
+            for (int i = 0; i < OwnProblemMarkers.Length; i++)
             {
-                if (line.IndexOf(ProblemMarkers[i], StringComparison.Ordinal) >= 0)
+                if (line.IndexOf(OwnProblemMarkers[i], StringComparison.Ordinal) >= 0)
                 {
                     return true;
+                }
+            }
+
+            if (line.IndexOf(ExceptionMarker, StringComparison.Ordinal) < 0
+                || line.StartsWith(" ", StringComparison.Ordinal)
+                || line.StartsWith("\t", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            int end = Math.Min(lines.Count, index + 1 + StackTraceLookahead);
+            for (int i = index; i < end; i++)
+            {
+                if (lines[i].IndexOf(OwnStackFrameMarker, StringComparison.Ordinal) >= 0)
+                {
+                    origin = lines[i].Trim();
+                    return true;
+                }
+                if (i > index && lines[i].Length == 0)
+                {
+                    break;
                 }
             }
             return false;
@@ -377,13 +426,12 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         /// </summary>
         /// <remarks>
         /// テストランナーは実行中のリロードを止めている（<c>LockReloadAssemblies</c>）ので、
-        /// テストフレームワークの <c>WaitForDomainReload</c> と同じく、待つ間だけ止めを外す。
-        /// まず再コンパイルなしの読み込み直しを頼み、起きなければ実際に再コンパイルさせる（実機の手順と同じ）。
+        /// テストフレームワークの <c>WaitForDomainReload</c> と同じく、待つ間だけ止めを外し、
+        /// 読み込み直しの要求が片付くまで待つ。片付いたのに続いていれば、リロードは起きなかった。
         /// </remarks>
         private sealed class ReloadScriptsDuringPlay : IEditModeTestYieldInstruction
         {
-            private const double ReloadOnlyWaitSeconds = 30.0;
-            private const double RecompileWaitSeconds = 300.0;
+            private const double ReloadWaitSeconds = 120.0;
 
             public bool ExpectDomainReload => true;
 
@@ -391,29 +439,30 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
 
             public IEnumerator Perform()
             {
+                SessionState.SetBool(StateReloadUnlocked, true);
                 EditorApplication.UnlockReloadAssemblies();
-
-                Debug.Log("[OscReceiverRecompileDuringPlayTests] Play 中に EditorUtility.RequestScriptReload を呼ぶ。");
-                EditorUtility.RequestScriptReload();
-                double deadline = EditorApplication.timeSinceStartup + ReloadOnlyWaitSeconds;
-                while (EditorApplication.timeSinceStartup < deadline)
+                try
                 {
-                    yield return null;
+                    EditorUtility.RequestScriptReload();
+                    double deadline = EditorApplication.timeSinceStartup + ReloadWaitSeconds;
+                    while ((InternalEditorUtility.IsScriptReloadRequested() || EditorApplication.isCompiling)
+                           && EditorApplication.timeSinceStartup < deadline)
+                    {
+                        yield return null;
+                    }
+                }
+                finally
+                {
+                    // ここに来るのはリロードが起きなかったとき（起きればこの列挙ごと捨てられる）。
+                    EditorApplication.LockReloadAssemblies();
+                    SessionState.EraseBool(StateReloadUnlocked);
                 }
 
-                Debug.Log("[OscReceiverRecompileDuringPlayTests] 読み込み直しが起きないので、CompilationPipeline で再コンパイルさせる。");
-                CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
-                deadline = EditorApplication.timeSinceStartup + RecompileWaitSeconds;
-                while (EditorApplication.timeSinceStartup < deadline)
-                {
-                    yield return null;
-                }
-
-                EditorApplication.LockReloadAssemblies();
                 throw new AssertionException(
-                    "Play 中のドメインリロードが起きなかった（RequestScriptReload も再コンパイルも効かない）。"
+                    "Play 中のドメインリロードが起きなかった（EditorUtility.RequestScriptReload が効かない）。"
                     + " isPlaying=" + Application.isPlaying
                     + " isCompiling=" + EditorApplication.isCompiling
+                    + " reloadRequested=" + InternalEditorUtility.IsScriptReloadRequested()
                     + " scriptCompilationFailed=" + EditorUtility.scriptCompilationFailed);
             }
         }
