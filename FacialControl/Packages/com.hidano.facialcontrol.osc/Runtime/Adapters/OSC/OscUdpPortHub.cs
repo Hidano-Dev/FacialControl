@@ -49,7 +49,10 @@ namespace Hidano.FacialControl.Adapters.OSC
                     return null;
                 }
                 s_ports[port] = shared;
+                // 最初の購読者を登録してから受信スレッドを起動する。先に起動すると、購読者の
+                // CaptureRemoteEndPoints を見ないまま Receive で待ち、最初のデータグラムの送信元を取りこぼす。
                 shared.TrySubscribe(subscriber);
+                shared.StartThread();
                 return shared;
             }
         }
@@ -130,15 +133,8 @@ namespace Hidano.FacialControl.Adapters.OSC
                 socket.Bind(new IPEndPoint(IPAddress.IPv6Any, port));
                 DisableConnectionResetReporting(socket);
 
-                var shared = new OscUdpSharedPort(port, socket);
-                shared._thread = new Thread(shared.ReceiveThreadMain)
-                {
-                    IsBackground = true,
-                    Name = "FacialControl.OscReceive:" + port
-                };
-                shared._thread.Start();
                 error = null;
-                return shared;
+                return new OscUdpSharedPort(port, socket);
             }
             catch (Exception ex)
             {
@@ -147,6 +143,17 @@ namespace Hidano.FacialControl.Adapters.OSC
                 error = ex;
                 return null;
             }
+        }
+
+        /// <summary>受信スレッドを起動する。<see cref="TryOpen"/> の後、最初の購読者を加えてから 1 回だけ呼ぶ。</summary>
+        public void StartThread()
+        {
+            _thread = new Thread(ReceiveThreadMain)
+            {
+                IsBackground = true,
+                Name = "FacialControl.OscReceive:" + _port
+            };
+            _thread.Start();
         }
 
         /// <summary>後から加わった購読者がより大きい受信バッファを求めたら広げる（狭めはしない）。</summary>
