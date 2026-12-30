@@ -11,7 +11,8 @@ namespace Hidano.FacialControl.Adapters.OSC
     {
         /// <summary>
         /// <paramref name="buffer"/> の先頭 <paramref name="length"/> バイトを <paramref name="endpoint"/> へ送信する。
-        /// 呼び出し側スレッドをブロックしない実装であることが望ましい。
+        /// <see cref="OscSender"/> は送信スレッド（<see cref="OscSendWorker"/>）から呼ぶので、メインスレッド以外から
+        /// 呼ばれてよい実装にする。OS の送信を待ってブロックしてもよい（メインスレッドは待たない。HID-421）。
         /// </summary>
         void Send(byte[] buffer, int length, IPEndPoint endpoint);
     }

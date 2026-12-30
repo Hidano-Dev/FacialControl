@@ -192,8 +192,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
 
             for (int tick = 0; tick < 5; tick++)
             {
-                bus.Publish(output, gaze);
-                binding.OnLateTick(DeltaTime);
+                Tick(bus, binding, output, gaze);
                 while (TryReceive(receiver, out byte[] datagram, out _))
                 {
                     var reader = new OscPacketReader(datagram);
@@ -238,6 +237,20 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
             return binding;
         }
 
+        /// <summary>
+        /// 1 フレーム進め、送信スレッドが送り終える（対応表要求への返信を含む）まで待つ（HID-421）。
+        /// </summary>
+        private static void Tick(FacialOutputBus bus, OscSenderAdapterBinding binding, float[] output, GazeSnapshot[] gaze)
+        {
+            bus.Publish(output, gaze);
+            binding.OnLateTick(DeltaTime);
+            for (int i = 0; i < binding.HelperSenderCount; i++)
+            {
+                OscSender sender = binding.GetHelperSender(i);
+                Assert.That(sender == null || sender.WaitForPendingSends(5000), Is.True, "送信スレッドが送り終える。");
+            }
+        }
+
         private UdpClient OpenSocket(out int port)
         {
             port = PortBase + System.Threading.Interlocked.Increment(ref s_portCounter);
@@ -258,8 +271,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
             var received = new bool[expectedSlotCount];
             for (int tick = 0; tick < MaxTicks; tick++)
             {
-                bus.Publish(output, gaze);
-                binding.OnLateTick(DeltaTime);
+                Tick(bus, binding, output, gaze);
                 while (TryReceive(receiver, out byte[] datagram, out IPEndPoint remote))
                 {
                     ReadValues(datagram, remote, frame, received);
@@ -322,8 +334,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
             assembler.Reset(version);
             for (int tick = 0; tick < MaxTicks; tick++)
             {
-                bus.Publish(output, gaze);
-                binding.OnLateTick(DeltaTime);
+                Tick(bus, binding, output, gaze);
                 while (TryReceive(receiver, out byte[] datagram, out _))
                 {
                     ReadLayout(datagram, assembler, collectedChunks);
@@ -351,8 +362,7 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
             var chunks = new List<int>();
             for (int tick = 0; tick < 10; tick++)
             {
-                bus.Publish(output, Array.Empty<GazeSnapshot>());
-                binding.OnLateTick(DeltaTime);
+                Tick(bus, binding, output, Array.Empty<GazeSnapshot>());
                 while (TryReceive(receiver, out byte[] datagram, out _))
                 {
                     ReadLayout(datagram, assembler, chunks);

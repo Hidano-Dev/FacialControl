@@ -11,7 +11,7 @@ FacialControl/Packages/com.hidano.facialcontrol.osc/Runtime/Adapters/AdapterBind
 FacialControl/Packages/com.hidano.facialcontrol.osc/Runtime/Adapters/OSC/OscBundleBuilder.cs 710
 FacialControl/Packages/com.hidano.facialcontrol.osc/Runtime/Adapters/OSC/OscIndexedFrameCodec.cs 636
 FacialControl/Packages/com.hidano.facialcontrol.osc/Runtime/Adapters/OSC/OscReceiver.cs 537
-FacialControl/Packages/com.hidano.facialcontrol.osc/Runtime/Adapters/OSC/OscSender.cs 727
+FacialControl/Packages/com.hidano.facialcontrol.osc/Runtime/Adapters/OSC/OscSender.cs 684
 FacialControl/Packages/com.hidano.facialcontrol.rec/Runtime/Adapters/Playable/RecCharacterBinding.cs 671
 FacialControl/Packages/com.hidano.facialcontrol.rec/Runtime/Domain/Services/RecFrameFormat.cs 933
 FacialControl/Packages/com.hidano.facialcontrol.rec/Runtime/Domain/Services/RecFrameState.cs 1015

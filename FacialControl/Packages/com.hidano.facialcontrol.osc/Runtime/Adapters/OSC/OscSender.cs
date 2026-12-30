@@ -12,8 +12,14 @@ using uOSC;
 namespace Hidano.FacialControl.Adapters.OSC
 {
     /// <summary>
-    /// uOsc クライアントをラップし、BlendShape 値を OSC メッセージとして送信する。
-    /// uOscClient の内部スレッドで非同期送信を行い、メインスレッドの負荷をゼロにする。
+    /// BlendShape 値を OSC で送信する。bundle と値フレームは <see cref="OscSendWorker"/>（送信スレッド）へ渡し、
+    /// メインスレッドは OS の送信（<c>sendto</c>）を待たない（HID-421）。送信が追いつかなければ古いフレームを捨てる。
+    /// 送信用ソケットに届いた対応表要求への返信も送信スレッドで行う。
+    /// bundle と値フレームの送信（<see cref="SendBundle(byte[], string, byte[][], float[], int, bool)"/> /
+    /// <see cref="SendIndexedFrame"/>）は、1 フレームに 1 回、そのフレームに送るものをまとめて渡す
+    /// （名前つきアドレスと値フレームを両方送るなら <c>includeIndexedValues: true</c>）。同じ OscSender に
+    /// 1 フレームに 2 回渡すと、送信が追いつかない間は後のほうだけが送られる。
+    /// 名前つきアドレスの個別送信（<see cref="SendAll"/> / <see cref="SendSingle"/>）は uOscClient の内部スレッドで送る。
     /// </summary>
     public class OscSender : MonoBehaviour
     {
@@ -60,17 +66,13 @@ namespace Hidano.FacialControl.Adapters.OSC
         [NonSerialized] private OscMapping[] _mappings;
 
         // 値フレーム（/_facialcontrol/values）と対応表要求への返信。ConfigureIndexedFrame で設定する。
-        // チャンク番号を上限（MaxLayoutChunkCount）まで並べた要求も読める大きさ。
-        private const int LayoutRequestBufferBytes = 24 * 1024;
-        private const int MaxLayoutRequestsPerPump = 16;
-        [NonSerialized] private Guid _indexedSenderUuid;
         [NonSerialized] private OscFrameLayout _indexedLayout;
-        [NonSerialized] private byte[][] _indexedLayoutChunkMessages = Array.Empty<byte[]>();
         [NonSerialized] private float[] _indexedSlotValues;
-        [NonSerialized] private byte[] _layoutRequestBuffer;
-        private readonly List<int> _layoutRequestChunkIndices = new List<int>();
-        [NonSerialized] private bool[] _layoutChunkSentInPump = Array.Empty<bool>();
-        [NonSerialized] private int _layoutChunkSendBudget;
+        [NonSerialized] private readonly OscLayoutReplier _layoutReplier = new OscLayoutReplier();
+
+        // 送信スレッド。送信先のソケット（または差し替えた IDatagramSender）ごとに 1 つ。最初の送信で作る。
+        [NonSerialized] private OscSendWorker _sendWorker;
+        [NonSerialized] private readonly OscSendDiagnostics _sendDiagnostics = new OscSendDiagnostics();
 
         /// <summary>
         /// 送信先エンドポイント（IP アドレス / host）。
@@ -113,6 +115,12 @@ namespace Hidano.FacialControl.Adapters.OSC
         /// </summary>
         public int MappingCount => _oscAddresses != null ? _oscAddresses.Length : 0;
 
+        /// <summary>
+        /// 送信スレッドの診断値（捨てたフレーム数・フレーム 1 つの送信時間など）。
+        /// 捨てたフレームが増える、送信時間が長いときは OS の送信が詰まっている。
+        /// </summary>
+        public OscSendDiagnostics SendDiagnostics => _sendDiagnostics;
+
         /// <summary><see cref="ConfigureIndexedFrame"/> で設定した対応表（未設定なら null）。テスト/診断用。</summary>
         internal OscFrameLayout IndexedLayout => _indexedLayout;
 
@@ -147,26 +155,24 @@ namespace Hidano.FacialControl.Adapters.OSC
                 messages[i] = OscIndexedFrameCodec.WriteLayoutMessage(layout.Version, i, chunks.Length, entries, chunks[i]);
             }
 
-            _indexedSenderUuid = senderUuid;
             _indexedLayout = layout;
-            _indexedLayoutChunkMessages = messages;
-            _layoutChunkSentInPump = new bool[messages.Length];
             _indexedSlotValues = slotValues;
+            _layoutReplier.Configure(senderUuid, layout.Version, messages);
         }
 
         /// <summary>値フレームの送信と対応表要求への返信をやめる。</summary>
         public void ClearIndexedFrame()
         {
-            _indexedSenderUuid = Guid.Empty;
             _indexedLayout = null;
-            _indexedLayoutChunkMessages = Array.Empty<byte[]>();
-            _layoutChunkSentInPump = Array.Empty<bool>();
             _indexedSlotValues = null;
+            _layoutReplier.Clear();
         }
 
         /// <summary>
-        /// 送信元識別と値フレーム（<c>/_facialcontrol/values</c>）だけを同じ timestamp で送り、続けて対応表要求に返信する。
-        /// <see cref="ConfigureIndexedFrame"/> の前、または送信を開始していなければ何もしない。ヒープ確保をしない。
+        /// 送信元識別と値フレーム（<c>/_facialcontrol/values</c>）だけを同じ timestamp で組み立て、送信スレッドへ渡す。
+        /// 送信を待たずに戻る。対応表要求への返信は送信スレッドが行う。
+        /// <see cref="ConfigureIndexedFrame"/> の前、または送信を開始していなければ何もしない。ヒープ確保をしない
+        /// （送信スレッドを作る最初の 1 回と、パケットの置き場を広げるときを除く）。
         /// </summary>
         public void SendIndexedFrame(byte[] senderUuidBytes, string startedAtUnixMs)
         {
@@ -188,103 +194,7 @@ namespace Hidano.FacialControl.Adapters.OSC
                 _indexedLayout.Version,
                 new ReadOnlySpan<float>(_indexedSlotValues, 0, _indexedLayout.SlotCount));
 
-            EnsureBundleClient();
-            for (int i = 0; i < packetCount; i++)
-            {
-                OscBundlePacket packet = _bundleBuilder.GetPacket(i);
-                SendBundlePacket(packet);
-            }
-
-            PumpLayoutRequests();
-        }
-
-        /// <summary>
-        /// 送信用ソケットに届いた対応表要求（<c>/_facialcontrol/layout_request</c>）を読み、要求元へ対応表の
-        /// チャンクを返す。返信した要求の数を返す。自分の送信元 UUID 宛てで、バージョンが今の対応表と一致するか
-        /// 未知（0）の要求だけに返す（違うバージョンの要求は、受信側が新しい値フレームを見て要求し直す）。
-        /// 1 回で読む要求は <see cref="MaxLayoutRequestsPerPump"/> 件まで、返すチャンクは合計で対応表 1 つ分まで
-        /// （同じ要求内の重複したチャンク番号は 1 回だけ返す）。返しきれなかった要求は、受信側の再要求で拾う。
-        /// 要求が届いていなければヒープ確保をしない。
-        /// </summary>
-        public int PumpLayoutRequests()
-        {
-            if (_indexedLayout == null || _udpBundleSender == null || _bundleSenderOverride != null)
-                return 0;
-
-            _layoutRequestBuffer ??= new byte[LayoutRequestBufferBytes];
-            _layoutChunkSendBudget = _indexedLayoutChunkMessages.Length;
-            int answered = 0;
-            for (int i = 0; i < MaxLayoutRequestsPerPump && _layoutChunkSendBudget > 0; i++)
-            {
-                if (!_udpBundleSender.TryReceive(_layoutRequestBuffer, out int length, out IPEndPoint remote))
-                    break;
-
-                if (TryAnswerLayoutRequest(new ReadOnlySpan<byte>(_layoutRequestBuffer, 0, length), remote))
-                    answered++;
-            }
-
-            return answered;
-        }
-
-        private bool TryAnswerLayoutRequest(ReadOnlySpan<byte> datagram, IPEndPoint remote)
-        {
-            var reader = new OscPacketReader(datagram);
-            bool answered = false;
-            while (reader.TryReadNext(out OscMessageView message))
-            {
-                if (!OscIndexedFrameCodec.IsLayoutRequestAddress(message.Address))
-                    continue;
-
-                if (!OscIndexedFrameCodec.TryReadLayoutRequestMessage(
-                        in message, out Guid senderUuid, out int version, _layoutRequestChunkIndices))
-                    continue;
-
-                if (senderUuid != _indexedSenderUuid)
-                    continue;
-
-                if (version != OscFrameLayoutVersion.Unknown && version != _indexedLayout.Version)
-                    continue;
-
-                SendLayoutChunks(remote);
-                answered = true;
-            }
-
-            return answered;
-        }
-
-        private void SendLayoutChunks(IPEndPoint remote)
-        {
-            byte[][] messages = _indexedLayoutChunkMessages;
-            if (_layoutRequestChunkIndices.Count == 0)
-            {
-                for (int i = 0; i < messages.Length && _layoutChunkSendBudget > 0; i++)
-                    SendLayoutChunk(messages[i], remote);
-                return;
-            }
-
-            Array.Clear(_layoutChunkSentInPump, 0, _layoutChunkSentInPump.Length);
-            for (int i = 0; i < _layoutRequestChunkIndices.Count && _layoutChunkSendBudget > 0; i++)
-            {
-                int chunkIndex = _layoutRequestChunkIndices[i];
-                if (chunkIndex >= messages.Length || _layoutChunkSentInPump[chunkIndex])
-                    continue;
-
-                _layoutChunkSentInPump[chunkIndex] = true;
-                SendLayoutChunk(messages[chunkIndex], remote);
-            }
-        }
-
-        private void SendLayoutChunk(byte[] message, IPEndPoint remote)
-        {
-            _layoutChunkSendBudget--;
-            try
-            {
-                _udpBundleSender.Send(message, message.Length, remote);
-            }
-            catch (SocketException ex)
-            {
-                Debug.LogWarning($"[OscSender] 対応表を {remote} へ返せませんでした: {ex.Message}");
-            }
+            SubmitPackets(packetCount);
         }
 
         /// <summary>
@@ -476,8 +386,8 @@ namespace Hidano.FacialControl.Adapters.OSC
         }
 
         /// <summary>
-        /// frame bundle を送る。<paramref name="includeIndexedValues"/> が true で <see cref="ConfigureIndexedFrame"/>
-        /// 済みなら、同じ timestamp の値フレームのパケットを後ろに足し、送信後に対応表要求へ返信する。
+        /// frame bundle を組み立て、送信スレッドへ渡す。<paramref name="includeIndexedValues"/> が true で
+        /// <see cref="ConfigureIndexedFrame"/> 済みなら、同じ timestamp の値フレームのパケットを後ろに足す。
         /// </summary>
         public void SendBundle(
             byte[] senderUuidBytes,
@@ -529,17 +439,24 @@ namespace Hidano.FacialControl.Adapters.OSC
                     new ReadOnlySpan<float>(_indexedSlotValues, 0, _indexedLayout.SlotCount));
             }
 
+            SubmitPackets(packetCount);
+        }
+
+        /// <summary>
+        /// 組み立てたパケットを送信スレッドの置き場へ写して渡す。OS の送信は待たない。
+        /// </summary>
+        private void SubmitPackets(int packetCount)
+        {
             EnsureBundleClient();
+            OscSendWorker worker = EnsureSendWorker();
+            worker.BeginFrame(_bundleEndpoint);
             for (int i = 0; i < packetCount; i++)
             {
                 OscBundlePacket packet = _bundleBuilder.GetPacket(i);
-                SendBundlePacket(packet);
+                worker.AddPacket(packet.Buffer, packet.Length);
             }
 
-            if (sendIndexed)
-            {
-                PumpLayoutRequests();
-            }
+            worker.CommitFrame();
         }
 
         /// <summary>
@@ -645,6 +562,7 @@ namespace Hidano.FacialControl.Adapters.OSC
         /// </summary>
         internal void SetBundleSender(IDatagramSender sender)
         {
+            StopSendWorker();
             _bundleSenderOverride = sender;
             if (sender != null && _udpBundleSender != null)
             {
@@ -653,10 +571,47 @@ namespace Hidano.FacialControl.Adapters.OSC
             }
         }
 
-        private void SendBundlePacket(in OscBundlePacket packet)
+        /// <summary>
+        /// 渡したフレームを送信スレッドが送り終えるまで待つ（テスト用）。送信スレッドが無ければすぐ true。
+        /// </summary>
+        internal bool WaitForPendingSends(int timeoutMilliseconds)
         {
-            IDatagramSender sender = _bundleSenderOverride ?? _udpBundleSender;
-            sender.Send(packet.Buffer, packet.Length, _bundleEndpoint);
+            OscSendWorker worker = _sendWorker;
+            return worker == null || worker.WaitForIdle(timeoutMilliseconds);
+        }
+
+        /// <summary>
+        /// 今の送信先（<see cref="UdpDatagramSender"/> か、<see cref="SetBundleSender"/> で差し替えたもの）で送る
+        /// 送信スレッドを返す。送信先が変わっていれば作り直す。対応表要求への返信は、自分のソケットで送るときだけ行う
+        /// （差し替え中はソケットが無い）。
+        /// </summary>
+        private OscSendWorker EnsureSendWorker()
+        {
+            IDatagramSender sender = _bundleSenderOverride ?? (IDatagramSender)_udpBundleSender;
+            if (_sendWorker != null && ReferenceEquals(_sendWorker.Sender, sender))
+            {
+                return _sendWorker;
+            }
+
+            StopSendWorker();
+            UdpDatagramSender socket = _bundleSenderOverride == null ? _udpBundleSender : null;
+            OscLayoutReplier replier = _layoutReplier;
+            OscSendDiagnostics diagnostics = _sendDiagnostics;
+            Action idleWork = null;
+            if (socket != null)
+            {
+                idleWork = () => replier.Pump(socket, diagnostics);
+            }
+
+            _sendWorker = new OscSendWorker(sender, idleWork, diagnostics, $"OscSender {_endpoint}:{_port}");
+            return _sendWorker;
+        }
+
+        private void StopSendWorker()
+        {
+            OscSendWorker worker = _sendWorker;
+            _sendWorker = null;
+            worker?.Stop();
         }
 
         private static IPAddress ResolveIpAddress(string address)
@@ -685,6 +640,8 @@ namespace Hidano.FacialControl.Adapters.OSC
 
         private void CloseBundleClient()
         {
+            // 送信スレッドがソケットを使い終えてから閉じる。
+            StopSendWorker();
             if (_udpBundleSender != null)
             {
                 _udpBundleSender.Dispose();
