@@ -70,6 +70,9 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         // 同じドメインで外したまま打ち切られたときだけ true が残る。
         private static bool s_reloadUnlocked;
 
+        // リロードの前に立てる印。static はドメインリロードで消えるので、リロード後に残っていればリロードは起きていない。
+        private static bool s_setBeforeReload;
+
         [UnityTest]
         public IEnumerator RecompileDuringPlay_Twice_ReceivingResumesWithoutErrorsOrLeftoverComponents()
         {
@@ -263,6 +266,8 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
 
         private static void AssertAfterReload(int reloadNumber)
         {
+            Assert.That(s_setBeforeReload, Is.False,
+                $"{reloadNumber} 回目: リロード前に立てた static の印が消えている（本物のドメインリロードが起きた）。");
             OscReceiverHost host = FindController(ReceiverRootName).GetComponentInChildren<OscReceiverHost>(true);
             Assert.That(host, Is.Not.Null, $"{reloadNumber} 回目のリロード後: 受信側に OscReceiverHost がある。");
             Assert.That(host.Receiver, Is.Not.Null, $"{reloadNumber} 回目のリロード後: OscReceiverHost が OscReceiver を持つ。");
@@ -465,6 +470,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
 
             public IEnumerator Perform()
             {
+                s_setBeforeReload = true;
                 s_reloadUnlocked = true;
                 EditorApplication.UnlockReloadAssemblies();
                 try
