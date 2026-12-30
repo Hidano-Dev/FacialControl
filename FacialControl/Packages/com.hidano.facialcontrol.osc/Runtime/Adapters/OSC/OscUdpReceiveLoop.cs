@@ -21,15 +21,22 @@ namespace Hidano.FacialControl.Adapters.OSC
         public Action OnDatagramCommitted;
     }
 
-    /// <summary>固定長リングのスロットへ UDP データグラムを直接受信するバックグラウンドループ。</summary>
+    /// <summary>
+    /// UDP データグラムを固定長リングのスロットへ受け取るループ。
+    /// </summary>
+    /// <remarks>
+    /// ソケットと受信スレッドは <see cref="OscUdpPortHub"/> がポートごとに 1 つだけ持つ（HID-420）。同じポートを受ける
+    /// ループが複数あれば、受けたデータグラムを全員のリングへ写し、各ループの対応表（<see cref="TableProvider"/>）で解決する。
+    /// <see cref="ThreadHooks"/> は共有の受信スレッドから呼ばれる（<c>OnThreadStopping</c> だけは <see cref="Stop"/> を呼んだスレッドから）。
+    /// </remarks>
     public sealed class OscUdpReceiveLoop : IDisposable
     {
         private readonly OscDatagramRing _ring;
         private readonly OscReceiveDiagnostics _diagnostics;
         private readonly object _stateLock = new object();
-        private Socket _socket;
-        private Thread _thread;
-        private OscReceiveOptions _options;
+        // 共有の受信スレッドからの書き込みと Stop を排他する。Stop が抜けた後は、このループのリングにもフックにも触れない。
+        private readonly object _deliverLock = new object();
+        private OscUdpSharedPort _sharedPort;
         private OscReceiveThreadHooks _threadHooks;
         private int _stopRequested;
         private int _isRunning;
@@ -37,11 +44,8 @@ namespace Hidano.FacialControl.Adapters.OSC
         private int _state;
         private int _boundPort = -1;
         private int _captureRemoteEndPoints;
+        private int _threadStartedNotified;
         private Exception _pendingFault;
-
-        // Windows の SIO_UDP_CONNRESET。対応表要求の宛先が閉じていても、次の受信を ConnectionReset で失敗させない。
-        private const int SioUdpConnReset = -1744830452;
-        private static readonly EndPoint s_anyEndPoint = new IPEndPoint(IPAddress.IPv6Any, 0);
 
         public OscUdpReceiveLoop(OscDatagramRing ring, OscReceiveDiagnostics diagnostics)
         {
@@ -56,7 +60,7 @@ namespace Hidano.FacialControl.Adapters.OSC
             {
                 lock (_stateLock)
                 {
-                    if (_thread != null) throw new InvalidOperationException("ThreadHooks must be set before Start.");
+                    if (_sharedPort != null) throw new InvalidOperationException("ThreadHooks must be set before Start.");
                     _threadHooks = value;
                 }
             }
@@ -72,7 +76,7 @@ namespace Hidano.FacialControl.Adapters.OSC
 
         /// <summary>
         /// true の間、受信したデータグラムの送信元をリングに記録する（<see cref="Socket.ReceiveFrom(byte[], int, int, SocketFlags, ref EndPoint)"/>
-        /// は送信元ごとに確保するので、必要な間だけ有効にする）。
+        /// は送信元ごとに確保するので、必要な間だけ有効にする）。同じポートの購読者の誰かが true なら、共有ソケットは送信元を取る。
         /// </summary>
         public bool CaptureRemoteEndPoints
         {
@@ -86,30 +90,8 @@ namespace Hidano.FacialControl.Adapters.OSC
         /// </summary>
         public bool TrySendTo(byte[] buffer, int length, EndPoint remote)
         {
-            if (buffer == null || remote == null)
-            {
-                return false;
-            }
-
-            Socket socket = Volatile.Read(ref _socket);
-            if (socket == null)
-            {
-                return false;
-            }
-
-            try
-            {
-                socket.SendTo(buffer, 0, length, SocketFlags.None, remote);
-                return true;
-            }
-            catch (SocketException)
-            {
-                return false;
-            }
-            catch (ObjectDisposedException)
-            {
-                return false;
-            }
+            OscUdpSharedPort shared = Volatile.Read(ref _sharedPort);
+            return shared != null && IsRunning && shared.TrySendTo(buffer, length, remote);
         }
 
         /// <summary>
@@ -133,74 +115,65 @@ namespace Hidano.FacialControl.Adapters.OSC
             lock (_stateLock)
             {
                 if (IsRunning) return;
-                if (State == OscReceiveState.Stopping || (_thread != null && _thread.IsAlive))
+                if (_sharedPort != null)
                 {
-                    Debug.LogError("[OscReceiver] UDP receive loop is still stopping; Start is rejected.");
-                    return;
+                    // 受信スレッドの例外で止まったまま Stop されていない。購読を外してから開き直す。
+                    OscUdpPortHub.Release(_sharedPort, this);
+                    _sharedPort = null;
                 }
 
-                _options = options;
-                _stopRequested = 0;
-                _faulted = 0;
+                Volatile.Write(ref _stopRequested, 0);
+                Volatile.Write(ref _faulted, 0);
+                Volatile.Write(ref _threadStartedNotified, 0);
                 Volatile.Write(ref _state, (int)OscReceiveState.Stopped);
-                _boundPort = port;
-                try
-                {
-                    var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Dgram, ProtocolType.Udp);
-                    socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                    socket.SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, false);
-                    if (options.SocketReceiveBufferBytes != 0)
-                        socket.ReceiveBufferSize = options.SocketReceiveBufferBytes;
-                    socket.Bind(new IPEndPoint(IPAddress.IPv6Any, port));
-                    DisableConnectionResetReporting(socket);
-                    _socket = socket;
+                Volatile.Write(ref _boundPort, port);
 
-                    _thread = new Thread(ReceiveThreadMain)
-                    {
-                        IsBackground = true,
-                        Name = "FacialControl.OscReceive:" + port
-                    };
-                    Volatile.Write(ref _isRunning, 1);
-                    Volatile.Write(ref _state, (int)OscReceiveState.Running);
-                    _thread.Start();
-                }
-                catch (Exception ex)
+                // 購読した瞬間から共有スレッドが配り始めるので、Running にしてから加える。
+                Volatile.Write(ref _isRunning, 1);
+                Volatile.Write(ref _state, (int)OscReceiveState.Running);
+                OscUdpSharedPort shared = OscUdpPortHub.Acquire(port, options, this, out Exception error);
+                if (shared == null)
                 {
                     Volatile.Write(ref _faulted, 1);
                     Volatile.Write(ref _isRunning, 0);
                     Volatile.Write(ref _state, (int)OscReceiveState.Faulted);
-                    _thread = null;
-                    CloseSocket();
-                    Debug.LogError("[OscReceiver] UDP bind failed on port " + port + ": " + ex.Message);
+                    Debug.LogError("[OscReceiver] UDP bind failed on port " + port + ": " + error?.Message);
+                    return;
                 }
+
+                Volatile.Write(ref _sharedPort, shared);
             }
         }
 
         public void Stop()
         {
-            Thread thread;
+            OscUdpSharedPort shared;
             lock (_stateLock)
             {
-                thread = _thread;
-                if (thread == null && _socket == null) return;
-                Volatile.Write(ref _stopRequested, 1);
-                if (thread != null && thread.IsAlive)
-                    Volatile.Write(ref _state, (int)OscReceiveState.Stopping);
-                CloseSocket();
+                shared = _sharedPort;
+                if (shared == null) return;
+                lock (_deliverLock)
+                {
+                    Volatile.Write(ref _stopRequested, 1);
+                }
+                Volatile.Write(ref _sharedPort, null);
             }
 
-            if (thread != null && thread != Thread.CurrentThread)
-                thread.Join(500);
+            OscUdpPortHub.Release(shared, this);
 
-            if (thread == null || !thread.IsAlive)
+            if (Volatile.Read(ref _threadStartedNotified) != 0)
             {
-                Volatile.Write(ref _isRunning, 0);
-                lock (_stateLock)
-                {
-                    _thread = null;
-                    if (State != OscReceiveState.Faulted)
-                        Volatile.Write(ref _state, (int)OscReceiveState.Stopped);
-                }
+                try { _threadHooks.OnThreadStopping?.Invoke(); }
+                catch (Exception ex) { RecordFault(ex); }
+            }
+
+            Volatile.Write(ref _isRunning, 0);
+            try { _ring.Clear(); }
+            catch (Exception ex) { RecordFault(ex); }
+            lock (_stateLock)
+            {
+                if (State != OscReceiveState.Faulted)
+                    Volatile.Write(ref _state, (int)OscReceiveState.Stopped);
             }
         }
 
@@ -209,149 +182,94 @@ namespace Hidano.FacialControl.Adapters.OSC
             Stop();
         }
 
-        private void ReceiveThreadMain()
+        /// <summary>共有の受信スレッドが、受信を待つ前に呼ぶ。最初の 1 回だけ <c>OnThreadStarted</c> を呼ぶ。</summary>
+        internal void NotifyThreadStarted()
         {
-            OscReceiveThreadHooks hooks = _threadHooks;
-            try
+            if (Volatile.Read(ref _threadStartedNotified) != 0) return;
+            lock (_deliverLock)
             {
-                hooks.OnThreadStarted?.Invoke();
-                while (Volatile.Read(ref _stopRequested) == 0)
+                if (Volatile.Read(ref _stopRequested) != 0 || Volatile.Read(ref _threadStartedNotified) != 0) return;
+                Volatile.Write(ref _threadStartedNotified, 1);
+                _threadHooks.OnThreadStarted?.Invoke();
+            }
+        }
+
+        /// <summary>共有の受信スレッドが、受けたデータグラムをこのループのリングへ写す。</summary>
+        internal void DeliverFromSharedPort(byte[] datagram, int length, EndPoint remote)
+        {
+            lock (_deliverLock)
+            {
+                if (Volatile.Read(ref _stopRequested) != 0 || Volatile.Read(ref _faulted) != 0) return;
+                if (Volatile.Read(ref _threadStartedNotified) == 0)
                 {
-                    if (!_ring.TryReserveSlot(out int slot)) continue;
-                    bool committed = false;
-                    try
+                    Volatile.Write(ref _threadStartedNotified, 1);
+                    _threadHooks.OnThreadStarted?.Invoke();
+                }
+
+                if (length > _ring.SlotBytes)
+                {
+                    _diagnostics.IncrementOversizedDatagrams();
+                    return;
+                }
+
+                int slot;
+                // 予約が埋まっているのはメインスレッドの CommitExternal の最中だけ。すぐ空くので待つ。
+                while (!_ring.TryReserveSlot(out slot))
+                {
+                    Thread.Yield();
+                }
+
+                bool committed = false;
+                try
+                {
+                    ArraySegment<byte> segment = _ring.GetSlotSegment(slot);
+                    System.Buffer.BlockCopy(datagram, 0, segment.Array, segment.Offset, length);
+                    if (remote != null && Volatile.Read(ref _captureRemoteEndPoints) != 0)
                     {
-                        // Span<byte> オーバーロードは Unity Mono で呼び出しごとにスロット長の一時配列を確保するため、
-                        // backing 配列 + オフセットの byte[] オーバーロードで受ける（確保ゼロ、2026-09-15 実測）。
-                        ArraySegment<byte> segment = _ring.GetSlotSegment(slot);
-                        int length;
-                        EndPoint remote = null;
-                        if (Volatile.Read(ref _captureRemoteEndPoints) != 0)
-                        {
-                            remote = s_anyEndPoint;
-                            length = _socket.ReceiveFrom(segment.Array, segment.Offset, segment.Count, SocketFlags.None, ref remote);
-                        }
-                        else
-                        {
-                            length = _socket.Receive(segment.Array, segment.Offset, segment.Count, SocketFlags.None);
-                        }
+                        _ring.SetRemoteEndPoint(slot, remote);
+                    }
 
-                        if (length > _ring.SlotBytes)
-                        {
-                            _diagnostics.IncrementOversizedDatagrams();
-                            _ring.Abort(slot);
-                            continue;
-                        }
-
-                        if (Volatile.Read(ref _stopRequested) != 0)
-                        {
-                            _ring.Abort(slot);
-                            break;
-                        }
-
-                        if (remote != null)
-                        {
-                            _ring.SetRemoteEndPoint(slot, remote);
-                        }
-
-                        OscAddressKeyTable table = TableProvider != null ? TableProvider() : null;
-                        if (table == null)
-                        {
-                            _ring.Commit(slot, length, 0, 0);
-                        }
-                        else
-                        {
-                            _ring.ParseAndCommit(slot, length, table);
-                        }
+                    OscAddressKeyTable table = TableProvider != null ? TableProvider() : null;
+                    if (table == null)
+                    {
+                        _ring.Commit(slot, length, 0, 0);
+                    }
+                    else
+                    {
+                        // 失敗したら ParseAndCommit 自身がスロットを戻す。
                         committed = true;
-                        _diagnostics.IncrementReceivedDatagrams();
-                        if (Volatile.Read(ref _stopRequested) == 0)
-                            hooks.OnDatagramCommitted?.Invoke();
+                        _ring.ParseAndCommit(slot, length, table);
                     }
-                    catch (SocketException ex) when (IsExpectedStop(ex))
-                    {
-                        if (!committed) _ring.Abort(slot);
-                        break;
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                        if (!committed) _ring.Abort(slot);
-                        if (Volatile.Read(ref _stopRequested) != 0) break;
-                        throw;
-                    }
-                    catch (SocketException ex) when (ex.SocketErrorCode == SocketError.MessageSize)
-                    {
-                        if (!committed) _ring.Abort(slot);
-                        _diagnostics.IncrementOversizedDatagrams();
-                    }
-                    catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionReset)
-                    {
-                        // 送った対応表要求の宛先が閉じていた（ICMP port unreachable）。受信は続ける。
-                        if (!committed) _ring.Abort(slot);
-                    }
-                    catch
-                    {
-                        if (!committed) _ring.Abort(slot);
-                        throw;
-                    }
+                    committed = true;
                 }
-            }
-            catch (Exception ex)
-            {
-                if (Volatile.Read(ref _stopRequested) == 0)
+                catch
                 {
-                    Volatile.Write(ref _faulted, 1);
-                    Volatile.Write(ref _state, (int)OscReceiveState.Faulted);
-                    RecordFault(ex);
+                    if (!committed) _ring.Abort(slot);
+                    throw;
                 }
+
+                _diagnostics.IncrementReceivedDatagrams();
+                _threadHooks.OnDatagramCommitted?.Invoke();
             }
-            finally
+        }
+
+        internal void ReportOversizedFromSharedPort()
+        {
+            if (Volatile.Read(ref _stopRequested) != 0) return;
+            _diagnostics.IncrementOversizedDatagrams();
+        }
+
+        /// <summary>共有の受信スレッドで起きた例外を記録し、このループを止まった状態にする（Stop で後始末する）。</summary>
+        internal void ReportFaultFromSharedPort(Exception fault)
+        {
+            lock (_deliverLock)
             {
-                try { hooks.OnThreadStopping?.Invoke(); }
-                catch (Exception ex) { RecordFault(ex); }
+                if (Volatile.Read(ref _stopRequested) != 0) return;
+                Volatile.Write(ref _faulted, 1);
                 Volatile.Write(ref _isRunning, 0);
-                CloseSocket();
-                if (Volatile.Read(ref _stopRequested) != 0)
-                {
-                    try { _ring.Clear(); }
-                    catch (Exception ex) { RecordFault(ex); }
-                    Volatile.Write(ref _state, (int)OscReceiveState.Stopped);
-                }
+                Volatile.Write(ref _state, (int)OscReceiveState.Faulted);
+                RecordFault(fault);
             }
-        }
-
-        private static bool IsExpectedStop(SocketException ex)
-        {
-            return ex.SocketErrorCode == SocketError.Interrupted ||
-                   ex.SocketErrorCode == SocketError.OperationAborted ||
-                   ex.SocketErrorCode == SocketError.NotSocket;
-        }
-
-        private static void DisableConnectionResetReporting(Socket socket)
-        {
-            if (Environment.OSVersion.Platform != PlatformID.Win32NT)
-            {
-                return;
-            }
-
-            try
-            {
-                socket.IOControl(SioUdpConnReset, new byte[] { 0, 0, 0, 0 }, null);
-            }
-            catch (SocketException)
-            {
-            }
-            catch (NotSupportedException)
-            {
-            }
-        }
-
-        private void CloseSocket()
-        {
-            Socket socket = Interlocked.Exchange(ref _socket, null);
-            if (socket == null) return;
-            try { socket.Close(); }
-            catch (SocketException) { }
         }
     }
 }
