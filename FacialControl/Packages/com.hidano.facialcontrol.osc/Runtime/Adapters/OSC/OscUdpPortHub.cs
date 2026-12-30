@@ -35,22 +35,21 @@ namespace Hidano.FacialControl.Adapters.OSC
             if (subscriber == null) throw new ArgumentNullException(nameof(subscriber));
             lock (s_lock)
             {
-                if (!s_ports.TryGetValue(port, out OscUdpSharedPort shared) || !shared.IsAlive)
-                {
-                    shared = OscUdpSharedPort.TryOpen(port, options, out error);
-                    if (shared == null)
-                    {
-                        return null;
-                    }
-                    s_ports[port] = shared;
-                }
-                else
+                if (s_ports.TryGetValue(port, out OscUdpSharedPort shared) && shared.TrySubscribe(subscriber))
                 {
                     shared.EnsureReceiveBufferSize(options.SocketReceiveBufferBytes);
+                    error = null;
+                    return shared;
                 }
 
-                shared.Subscribe(subscriber);
-                error = null;
+                // 無い、または受信スレッドが終わりかけている（終わった後の購読は誰にも配られない）。開き直す。
+                shared = OscUdpSharedPort.TryOpen(port, options, out error);
+                if (shared == null)
+                {
+                    return null;
+                }
+                s_ports[port] = shared;
+                shared.TrySubscribe(subscriber);
                 return shared;
             }
         }
@@ -104,7 +103,8 @@ namespace Hidano.FacialControl.Adapters.OSC
         private Socket _socket;
         private Thread _thread;
         private int _stopRequested;
-        private int _threadEnded;
+        // 受信スレッドが終わる（終わった）。_subscribersLock の中で立て、立った後は購読を受け付けない。
+        private int _dead;
 
         private OscUdpSharedPort(int port, Socket socket)
         {
@@ -115,7 +115,7 @@ namespace Hidano.FacialControl.Adapters.OSC
         public int Port => _port;
 
         /// <summary>ソケットが開いていて、受信スレッドが動いているなら true。</summary>
-        public bool IsAlive => Volatile.Read(ref _stopRequested) == 0 && Volatile.Read(ref _threadEnded) == 0;
+        public bool IsAlive => Volatile.Read(ref _stopRequested) == 0 && Volatile.Read(ref _dead) == 0;
 
         public static OscUdpSharedPort TryOpen(int port, in OscReceiveOptions options, out Exception error)
         {
@@ -163,16 +163,19 @@ namespace Hidano.FacialControl.Adapters.OSC
             catch (ObjectDisposedException) { }
         }
 
-        public void Subscribe(OscUdpReceiveLoop subscriber)
+        /// <summary>購読者を加える。受信スレッドが終わっている（終わりかけている）なら加えずに false を返す。</summary>
+        public bool TrySubscribe(OscUdpReceiveLoop subscriber)
         {
             lock (_subscribersLock)
             {
+                if (Volatile.Read(ref _dead) != 0 || Volatile.Read(ref _stopRequested) != 0) return false;
                 OscUdpReceiveLoop[] current = _subscribers;
-                if (Array.IndexOf(current, subscriber) >= 0) return;
+                if (Array.IndexOf(current, subscriber) >= 0) return true;
                 var next = new OscUdpReceiveLoop[current.Length + 1];
                 Array.Copy(current, next, current.Length);
                 next[current.Length] = subscriber;
                 Volatile.Write(ref _subscribers, next);
+                return true;
             }
         }
 
@@ -227,6 +230,7 @@ namespace Hidano.FacialControl.Adapters.OSC
         private void ReceiveThreadMain()
         {
             Socket socket = Volatile.Read(ref _socket);
+            Exception fault = null;
             try
             {
                 while (Volatile.Read(ref _stopRequested) == 0)
@@ -235,7 +239,15 @@ namespace Hidano.FacialControl.Adapters.OSC
                     bool capture = false;
                     for (int i = 0; i < subscribers.Length; i++)
                     {
-                        subscribers[i].NotifyThreadStarted();
+                        try
+                        {
+                            subscribers[i].NotifyThreadStarted();
+                        }
+                        catch (Exception ex)
+                        {
+                            // フックの例外で、同じポートの他の購読者を止めない。
+                            subscribers[i].ReportFaultFromSharedPort(ex);
+                        }
                         capture |= subscribers[i].CaptureRemoteEndPoints;
                     }
 
@@ -296,16 +308,26 @@ namespace Hidano.FacialControl.Adapters.OSC
             }
             catch (Exception ex)
             {
-                if (Volatile.Read(ref _stopRequested) == 0)
-                {
-                    OscUdpReceiveLoop[] subscribers = Volatile.Read(ref _subscribers);
-                    for (int i = 0; i < subscribers.Length; i++) subscribers[i].ReportFaultFromSharedPort(ex);
-                }
+                fault = ex;
             }
             finally
             {
-                Volatile.Write(ref _threadEnded, 1);
+                OscUdpReceiveLoop[] orphaned;
+                lock (_subscribersLock)
+                {
+                    Volatile.Write(ref _dead, 1);
+                    orphaned = _subscribers;
+                }
                 CloseSocket();
+
+                // 止められていないのに終わった（例外、または外からソケットを中断された）。残った購読者を止まった状態にして、
+                // 次の StartReceiving で開き直せるようにする。
+                if (Volatile.Read(ref _stopRequested) == 0)
+                {
+                    Exception reported = fault ?? new InvalidOperationException(
+                        "OSC receive socket on port " + _port + " stopped unexpectedly.");
+                    for (int i = 0; i < orphaned.Length; i++) orphaned[i].ReportFaultFromSharedPort(reported);
+                }
             }
         }
 
