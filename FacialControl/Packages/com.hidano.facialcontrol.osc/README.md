@@ -48,6 +48,7 @@ OSC Receiver / OSC Sender は次の制御アドレスだけを使う。BlendShap
 - **bundle 解釈**: 既定 `AtomicSwap`（同一 bundle を 1 フレームで一括反映）。`IndividualMessage` で受信順に個別反映
 - **staleness fail-safe**: `stalenessSeconds` を超えて受信が途絶えると `RevertToBase`（ベース表情へ戻す）または `HoldLastValue`（最後の値を保持）
 - **ポート使用中の警告**: listen ポートが使用中なら警告を出す。別のポートへの自動繰り上げはしない（送信側が知らないポートで待ち受ける事故を防ぐため）。占有しているものを止めるか、送信側と受信側のポートを変える
+- **同じポートを複数のキャラクターで受ける**: 同じアプリ内で同じ listen ポートを設定した Receiver 同士は、1 つのソケットと受信スレッドを共有し、届いたデータグラムを全員に配る（ユニキャストでも全員が受ける）。BlendShape の対応はキャラクターごとに解決する。別のアプリが同じポートを使っている場合は従来どおり警告を出す
 - 受信スレッドは Unity API を呼ばず、メインスレッドの `Update` でパースと反映を行う
 
 登録するソース id: BlendShape は `<slug>`、Gaze は `<slug>:<channelId>`（左右共通）。

@@ -6,6 +6,7 @@
 
 ### Added
 
+- 同じアプリ内で同じ受信ポートを設定した OSC 受信（`OscReceiverAdapterBinding` / `OscReceiver` / `OscUdpReceiveLoop`）が、ポートごとに 1 つのソケットと受信スレッドを共有し、届いたデータグラムを全員のリングへ配るようにした。これまでは SO_REUSEADDR で OS に共有させていたため、ユニキャストは 1 つの受信にしか届かず、後から開いた受信には「使用中」の警告が出ていた。送信側はキャラクターの数によらず 1 つの宛先へ送ればよい。BlendShape の対応・診断カウンタ・受信スレッドの例外は受信ごとに分かれる。別のアプリが占有しているポートの警告は従来どおり（HID-420）
 - FacialControl 同士の新しい OSC プロトコル（BlendShape ごとの名前つきアドレスをやめ、対応表バージョン + 固定インデックスの値の配列で送る）の部品を追加した。送受信の切り替えは Changed を参照
   - `OscFrameLayout` — 値フレームの slot と BlendShape 名・gaze チャネル（X / Y の 2 slot、属性ペア付き）の対応表
   - `OscFrameLayoutVersion` — 送信元の UUID・起動時刻・対応表の内容から計算するバージョン。0 を使わず、前回と同じ値にならない
