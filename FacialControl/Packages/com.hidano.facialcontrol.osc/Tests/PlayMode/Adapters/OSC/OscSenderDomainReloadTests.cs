@@ -82,10 +82,13 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.OSC
             reloaded.SetBundleSender(datagrams);
 
             byte[][] addressUtf8 = { System.Text.Encoding.UTF8.GetBytes(Mappings[0].OscAddress) };
+            // 送信は送信スレッドが行い、追いつかないフレームは捨てるので、1 つずつ送り終えるのを待つ（HID-421）。
             Assert.DoesNotThrow(() => reloaded.SendBundle(
                 SenderUuidBytes, StartedAtUnixMs, new[] { 0.5f }, 1), "設定時のアドレス表で送る。");
+            Assert.IsTrue(reloaded.WaitForPendingSends(5000));
             Assert.DoesNotThrow(() => reloaded.SendBundle(
                 SenderUuidBytes, StartedAtUnixMs, addressUtf8, new[] { 0.5f }, 1), "呼び出し側のアドレス表で送る。");
+            Assert.IsTrue(reloaded.WaitForPendingSends(5000));
 
             LogAssert.NoUnexpectedReceived();
             Assert.AreEqual(2, datagrams.SendCount, "bundle 1 つが 1 datagram に収まる。");
@@ -126,11 +129,14 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.OSC
 
         private sealed class CountingDatagramSender : IDatagramSender
         {
-            public int SendCount { get; private set; }
+            private int _sendCount;
+
+            // 送信スレッドから呼ばれる。
+            public int SendCount => System.Threading.Volatile.Read(ref _sendCount);
 
             public void Send(byte[] buffer, int length, IPEndPoint endpoint)
             {
-                SendCount++;
+                System.Threading.Interlocked.Increment(ref _sendCount);
             }
         }
 
