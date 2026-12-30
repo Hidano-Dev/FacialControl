@@ -4,10 +4,12 @@
 #   - Small : EditMode、PR ごとに実行（push / pull_request すべて）
 #   - Medium: EditMode + PlayMode、マージ前ゲート（pull_request と main / develop への push）
 #   - Large : 手動 / 夜間（.github/workflows/ci-large.yml）
+# Unity なしの検査（dotnet test + 構造チェック）は dotnet-and-structure ジョブが
+# GitHub のランナー（ubuntu-latest）で回す。Unity のジョブとは独立に走る。
 # サイズ未宣言テストは test-size-check ジョブ（静的）と Small ジョブ内の
 # TestSizeDeclarationTests（reflection）の両方で検出する。
 #
-# 実行環境: オンプレ Ubuntu のセルフホストランナー（ラベル linux-unity、docs/backlog.md S-22）。
+# 実行環境（Unity のジョブ）: オンプレ Ubuntu のセルフホストランナー（ラベル linux-unity、docs/backlog.md S-22）。
 #   - ランナーは 1 台のため全ジョブは直列に走る。同じ作業ディレクトリを共有するので、
 #     checkout は clean: false にして FacialControl/Library（import キャッシュ）を残し、
 #     それ以外の未追跡ファイルは git clean で毎回消す
@@ -43,6 +45,43 @@ env:
   MEDIUM_CATEGORY: Medium
 
 jobs:
+  # Unity なしの検査。GitHub のランナーで動かし、オンプレの Unity ランナーが止まっていても進む。
+  # push の前に回す checks.fast と同じコマンド（docs/testing.md「Unity なしで Small を回す」「構造チェック」）
+  dotnet-and-structure:
+    name: Unity なしの検査（dotnet test + 構造チェック）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # fork の PR でも動く（GitHub のランナー）ので、トークンは読み取りだけにする
+    permissions:
+      contents: read
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@v4
+
+      - name: .NET 8 SDK の用意
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Domain / Application の Small テストと公開 API の一覧（dotnet test）
+        run: dotnet test dotnet/ --logger "trx;LogFileName=dotnet-small.trx" --results-directory "${{ env.TEST_RESULTS_DIR }}"
+
+      - name: 構造チェック（ファイルの大きさ・消した型の復活）
+        if: always()
+        run: python3 scripts/check_structure.py
+
+      - name: 構造チェック自体のテスト
+        if: always()
+        run: python3 -m unittest discover -s scripts/tests
+
+      - name: テスト結果アップロード
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: ${{ env.TEST_RESULTS_DIR }}/dotnet-small.trx
+          if-no-files-found: ignore
+
   package-validation:
     name: パッケージバリデーション
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
