@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using Hidano.FacialControl.Adapters.AdapterBindings;
 using Hidano.FacialControl.Adapters.OSC;
 using Hidano.FacialControl.Adapters.Playable;
@@ -65,7 +66,10 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         private const string StateLogOffset = StatePrefix + "LogOffset";
         private const string StateHostCount = StatePrefix + "HostCount";
         private const string StateReceiverCount = StatePrefix + "ReceiverCount";
-        private const string StateReloadUnlocked = StatePrefix + "ReloadUnlocked";
+
+        // リロードの止めを外したままか。static はドメインリロードで false に戻る（リロード後はテストランナーが止めを掛け直す）ので、
+        // 同じドメインで外したまま打ち切られたときだけ true が残る。
+        private static bool s_reloadUnlocked;
 
         [UnityTest]
         public IEnumerator RecompileDuringPlay_Twice_ReceivingResumesWithoutErrorsOrLeftoverComponents()
@@ -78,12 +82,10 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
             RecordComponentCountsAndLogOffset();
 
             yield return new ReloadScriptsDuringPlay();
-            MarkReloadCompleted();
             yield return WaitForReceivedValue(phase: 1);
             AssertAfterReload(reloadNumber: 1);
 
             yield return new ReloadScriptsDuringPlay();
-            MarkReloadCompleted();
             yield return WaitForReceivedValue(phase: 2);
             AssertAfterReload(reloadNumber: 2);
         }
@@ -92,8 +94,9 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         public IEnumerator UnityTearDown()
         {
             // リロードを待つ途中でテストが打ち切られたら、外した止めを戻す（後続のテスト中にリロードが入らないように）。
-            if (SessionState.GetBool(StateReloadUnlocked, false))
+            if (s_reloadUnlocked)
             {
+                s_reloadUnlocked = false;
                 EditorApplication.LockReloadAssemblies();
             }
 
@@ -117,19 +120,12 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
             foreach (string key in new[]
                      {
                          StateSavedPref, StateHadPref, StateLogPath, StateLogOffset, StateHostCount, StateReceiverCount,
-                         StateReloadUnlocked,
                      })
             {
                 SessionState.EraseString(key);
                 SessionState.EraseInt(key);
                 SessionState.EraseBool(key);
             }
-        }
-
-        // リロード後のドメインでは、テストランナーが止めを掛け直している。
-        private static void MarkReloadCompleted()
-        {
-            SessionState.EraseBool(StateReloadUnlocked);
         }
 
         // ---------------------------------------------------------------
@@ -344,13 +340,27 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
             "の受信スレッドで例外が発生しました",
         };
 
-        private const string ExceptionMarker = "Exception";
+        // 例外の見出し行（"NullReferenceException: ..." のように、行頭が例外の型名とコロン）。スタックの行は含まない。
+        private static readonly Regex ExceptionHeader =
+            new Regex(@"^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*Exception(?::|$)", RegexOptions.CultureInvariant);
+
+        // 受信を壊したときに出る型。スタックが付いていなければ、出どころが分からなくても問題として数える。
+        private static readonly string[] SuspectExceptionTypes =
+        {
+            "NullReferenceException",
+            "ObjectDisposedException",
+            "MissingReferenceException",
+            "SocketException",
+        };
+
         private const string OwnStackFrameMarker = "Hidano.FacialControl";
-        private const int StackTraceLookahead = 20;
+        private const string LogEntryTerminator = "(Filename:";
+        private const int StackTraceLookahead = 200;
 
         /// <summary>
-        /// FacialControl に関わる問題の行なら true。例外は、直後のスタックトレースに FacialControl の型が
-        /// あるものだけを数える（リロード中に他のパッケージや Editor 自身が出す例外では落とさない）。
+        /// FacialControl に関わる問題の行なら true。例外は、その記録（"(Filename:" の行まで）のスタックに
+        /// FacialControl の型があるものと、スタックの無い受信を壊す型のものを数える
+        /// （リロード中に他のパッケージや Editor 自身が出す例外では落とさない）。
         /// </summary>
         private static bool IsProblemLine(List<string> lines, int index, out string origin)
         {
@@ -364,24 +374,40 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
                 }
             }
 
-            if (line.IndexOf(ExceptionMarker, StringComparison.Ordinal) < 0
-                || line.StartsWith(" ", StringComparison.Ordinal)
-                || line.StartsWith("\t", StringComparison.Ordinal))
+            if (!ExceptionHeader.IsMatch(line))
             {
                 return false;
             }
 
+            bool hasStack = false;
             int end = Math.Min(lines.Count, index + 1 + StackTraceLookahead);
-            for (int i = index; i < end; i++)
+            for (int i = index + 1; i < end; i++)
             {
-                if (lines[i].IndexOf(OwnStackFrameMarker, StringComparison.Ordinal) >= 0)
-                {
-                    origin = lines[i].Trim();
-                    return true;
-                }
-                if (i > index && lines[i].Length == 0)
+                string next = lines[i];
+                if (next.StartsWith(LogEntryTerminator, StringComparison.Ordinal) || ExceptionHeader.IsMatch(next))
                 {
                     break;
+                }
+                if (next.Trim().Length > 0)
+                {
+                    hasStack = true;
+                }
+                if (next.IndexOf(OwnStackFrameMarker, StringComparison.Ordinal) >= 0)
+                {
+                    origin = next.Trim();
+                    return true;
+                }
+            }
+
+            if (!hasStack)
+            {
+                for (int i = 0; i < SuspectExceptionTypes.Length; i++)
+                {
+                    if (line.IndexOf(SuspectExceptionTypes[i], StringComparison.Ordinal) >= 0)
+                    {
+                        origin = "スタックなし";
+                        return true;
+                    }
                 }
             }
             return false;
@@ -431,6 +457,8 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         /// </remarks>
         private sealed class ReloadScriptsDuringPlay : IEditModeTestYieldInstruction
         {
+            // 要求の印が立つ前・消えた直後にリロードが始まる場合に備え、印が無くてもこの間は待つ。
+            private const double MinimumWaitSeconds = 15.0;
             private const double ReloadWaitSeconds = 120.0;
 
             public bool ExpectDomainReload => true;
@@ -439,23 +467,28 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
 
             public IEnumerator Perform()
             {
-                SessionState.SetBool(StateReloadUnlocked, true);
+                s_reloadUnlocked = true;
                 EditorApplication.UnlockReloadAssemblies();
                 try
                 {
                     EditorUtility.RequestScriptReload();
-                    double deadline = EditorApplication.timeSinceStartup + ReloadWaitSeconds;
-                    while ((InternalEditorUtility.IsScriptReloadRequested() || EditorApplication.isCompiling)
-                           && EditorApplication.timeSinceStartup < deadline)
+                    double start = EditorApplication.timeSinceStartup;
+                    while (EditorApplication.timeSinceStartup < start + ReloadWaitSeconds
+                           && (EditorApplication.timeSinceStartup < start + MinimumWaitSeconds
+                               || InternalEditorUtility.IsScriptReloadRequested()
+                               || EditorApplication.isCompiling))
                     {
                         yield return null;
                     }
                 }
                 finally
                 {
-                    // ここに来るのはリロードが起きなかったとき（起きればこの列挙ごと捨てられる）。
-                    EditorApplication.LockReloadAssemblies();
-                    SessionState.EraseBool(StateReloadUnlocked);
+                    // ここに来るのはリロードが起きなかったとき（起きればこの列挙ごとドメインが捨てられる）。
+                    if (s_reloadUnlocked)
+                    {
+                        s_reloadUnlocked = false;
+                        EditorApplication.LockReloadAssemblies();
+                    }
                 }
 
                 throw new AssertionException(
