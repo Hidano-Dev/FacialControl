@@ -105,10 +105,13 @@ namespace Hidano.FacialControl.Timeline.Playables
 
             if (!ReferenceEquals(_receiver, receiver) || !ReferenceEquals(_sink, expressionSink))
             {
+                DetachWeightSource();
                 _receiver = receiver;
                 _sink = expressionSink;
                 _hasEvaluationTime = false;
                 receiver.TryCreateExpressionTransitionPlayer(_layerName, _stateEvents, out _player);
+                // 抑止リストの抑止元の適用度を、値と同じ再生器（Director の時刻）から読ませる（HID-546）。
+                expressionSink.SetExpressionWeightSource(_player);
             }
 
             double rawTime = FacialMixerTarget.TrackTime(playable);
@@ -215,8 +218,14 @@ namespace Hidano.FacialControl.Timeline.Playables
             return playable.GetGraph().GetResolver() as PlayableDirector;
         }
 
+        private void DetachWeightSource()
+        {
+            (_sink as Timeline.Adapters.InputSources.TimelineExpressionStateSink)?.SetExpressionWeightSource(null);
+        }
+
         private void ReleaseReceiver()
         {
+            DetachWeightSource();
             if (_receiver != null)
             {
                 _receiver.ReleaseAll();

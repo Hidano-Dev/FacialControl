@@ -5,7 +5,7 @@ namespace Hidano.FacialControl.Domain.Models
     /// <summary>
     /// AnimationClip サンプリング由来の表情スナップショット値型。
     /// 1 つの AnimationClip を時刻 0 で評価して得られる
-    /// (Id, TransitionDuration, TransitionCurvePreset, BlendShapes[], Bones[], RendererPaths[]) を
+    /// (Id, TransitionDuration, TransitionCurvePreset, BlendShapes[], RendererPaths[]) を
     /// 不変に保持する Domain 値型で、Unity 非依存（UnityEngine.* を参照しない）。
     /// <para>
     /// 配列防御コピー責務は本型のコンストラクタが担う。外部からの書換不可性は
@@ -31,9 +31,6 @@ namespace Hidano.FacialControl.Domain.Models
         /// <summary>BlendShape スナップショット配列。外部から書換不可（防御コピー済）。</summary>
         public ReadOnlyMemory<BlendShapeSnapshot> BlendShapes { get; }
 
-        /// <summary>Bone スナップショット配列。外部から書換不可（防御コピー済）。</summary>
-        public ReadOnlyMemory<BoneSnapshot> Bones { get; }
-
         /// <summary>サマリ用 SkinnedMeshRenderer Transform 階層パス配列。外部から書換不可（防御コピー済）。</summary>
         public ReadOnlyMemory<string> RendererPaths { get; }
 
@@ -44,21 +41,18 @@ namespace Hidano.FacialControl.Domain.Models
         /// <param name="transitionDuration">遷移時間（秒）</param>
         /// <param name="transitionCurvePreset">遷移カーブプリセット</param>
         /// <param name="blendShapes">BlendShape スナップショット配列（null は空 Memory）</param>
-        /// <param name="bones">Bone スナップショット配列（null は空 Memory）</param>
         /// <param name="rendererPaths">RendererPath サマリ配列（null は空 Memory、要素 null は空文字に正規化）</param>
         public ExpressionSnapshot(
             string id,
             float transitionDuration,
             TransitionCurvePreset transitionCurvePreset,
             BlendShapeSnapshot[] blendShapes,
-            BoneSnapshot[] bones,
             string[] rendererPaths)
         {
             Id = id ?? string.Empty;
             TransitionDuration = transitionDuration;
             TransitionCurvePreset = transitionCurvePreset;
             BlendShapes = CloneOrEmpty(blendShapes);
-            Bones = CloneOrEmpty(bones);
             RendererPaths = CloneRendererPaths(rendererPaths);
         }
 
@@ -73,7 +67,6 @@ namespace Hidano.FacialControl.Domain.Models
                 transitionDuration: Expression.DefaultTransitionDuration,
                 transitionCurvePreset: Models.TransitionCurvePreset.Linear,
                 blendShapes: null,
-                bones: null,
                 rendererPaths: null);
         }
 
@@ -83,7 +76,6 @@ namespace Hidano.FacialControl.Domain.Models
                 && TransitionDuration.Equals(other.TransitionDuration)
                 && TransitionCurvePreset == other.TransitionCurvePreset
                 && BlendShapes.Equals(other.BlendShapes)
-                && Bones.Equals(other.Bones)
                 && RendererPaths.Equals(other.RendererPaths);
         }
 
@@ -98,7 +90,6 @@ namespace Hidano.FacialControl.Domain.Models
                 hash = (hash * 31) + TransitionDuration.GetHashCode();
                 hash = (hash * 31) + (int)TransitionCurvePreset;
                 hash = (hash * 31) + BlendShapes.Length;
-                hash = (hash * 31) + Bones.Length;
                 hash = (hash * 31) + RendererPaths.Length;
                 return hash;
             }

@@ -87,7 +87,7 @@ Edit モードのスクラブは Play と同じレイヤー合成規則（オフ
 
 - **Edit プレビューの Analog は analog expression 宣言のある binding だけ**。`IAnalogExpressionBindingDeclaration` を実装した binding（InputSystem）の消費者は Edit でも再現し、それ以外のアナログ消費者は Play でのみ反映される
 - **値提供型はレイヤー宣言のあるソースだけ**。Play の乗っ取り（registry の `Replace`）はレイヤーの宣言スロットにだけ届き、`FacialController.TryBindLayerInputSource` で実行時に後付け接続されたスロットは置き換わらない（REC 再生の注入も同じ）。Edit プレビューも宣言どおりに合成する。宣言の無い値提供型チャネルは診断 `ValueProviderNotDeclared` で知らせる
-- **InputSystem 以外で registry を購読しない analog 消費者には Timeline の Analog が届かない場合がある**。Timeline は registry の `Replace` でアナログソースを乗っ取るため、core の `AnalogExpressionInputSource` / `AnalogBlendShapeInputSource`（`IRegistryAttachableAnalogConsumer` で registry に接続済みのもの）には届くが、構築時にソースを直接掴んだまま registry を購読しない独自の消費者は差し替えを追えない
+- **InputSystem 以外で registry を購読しない analog 消費者には Timeline の Analog が届かない場合がある**。Timeline は registry の `Replace` でアナログソースを乗っ取るため、core の `AnalogExpressionInputSource`（`IRegistryAttachableAnalogConsumer` で registry に接続済みのもの）には届くが、構築時にソースを直接掴んだまま registry を購読しない独自の消費者は差し替えを追えない
 
 ## 再生時の挙動
 

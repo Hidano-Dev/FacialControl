@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Timeline.Domain.Services;
@@ -15,12 +16,16 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
     /// <see cref="ContributeMask"/> はホストの BlendShape 数に揃えた全 false の専用 BitArray を返す。
     /// 本 sink がレイヤー入力源として接続された場合でも、<see cref="LayerInputSourceAggregator"/> の
     /// <c>layerMask.Or(source.ContributeMask)</c> が長さ不一致で <see cref="ArgumentException"/> を投げないようにするための多層防御。
+    /// <para>Play では表情の値を Director の時刻で計算する再生器を <see cref="SetExpressionWeightSource"/> で渡し、
+    /// <see cref="IExpressionWeightSource"/> としての適用度（抑止リストの抑止元。HID-546）をその値にする。
+    /// シーク・一時停止・Director の速度でも、値と抑止が同じ時刻で動く。</para>
     /// </remarks>
-    public sealed class TimelineExpressionStateSink : ExpressionTriggerInputSourceBase, ITimelineTriggerSink
+    public sealed class TimelineExpressionStateSink : ExpressionTriggerInputSourceBase, ITimelineTriggerSink, IExpressionWeightSource
     {
         private static readonly string[] EmptyBlendShapeNames = Array.Empty<string>();
 
         private readonly BitArray _hostSizedEmptyMask;
+        private IExpressionWeightSource _weightSource;
 
         /// <param name="id">入力源識別子。</param>
         /// <param name="maxStackDepth">Expression スタックの最大深度。</param>
@@ -54,5 +59,20 @@ namespace Hidano.FacialControl.Timeline.Adapters.InputSources
         /// ホストの BlendShape 数に揃えた全 false のマスク。本 sink は値を書かないため寄与 index は常に空。
         /// </summary>
         public override BitArray ContributeMask => _hostSizedEmptyMask;
+
+        /// <summary>
+        /// <see cref="IExpressionWeightSource"/> として返す適用度の出どころを渡す。null なら自分のスタックの適用度を返す。
+        /// </summary>
+        public void SetExpressionWeightSource(IExpressionWeightSource source)
+        {
+            _weightSource = source;
+        }
+
+        bool IExpressionWeightSource.TryGetExpressionWeight(string expressionId, out float weight)
+        {
+            return _weightSource != null
+                ? _weightSource.TryGetExpressionWeight(expressionId, out weight)
+                : TryGetExpressionWeight(expressionId, out weight);
+        }
     }
 }

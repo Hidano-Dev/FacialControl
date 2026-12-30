@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Runtime/Domain と Runtime/Application を 1 つのアセンブリにまとめてビルドする。
+    本体のコードが参照する Unity の型（Debug・LogType・GameObject）の代わりは UnityStubs/ に置く。
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Hidano.FacialControl.Core</AssemblyName>
+    <RootNamespace>Hidano.FacialControl</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(FacialControlPackageDir)Runtime/Domain/**/*.cs" />
+    <Compile Include="$(FacialControlPackageDir)Runtime/Application/**/*.cs" />
+    <Compile Include="UnityStubs/**/*.cs" />
+  </ItemGroup>
+</Project>

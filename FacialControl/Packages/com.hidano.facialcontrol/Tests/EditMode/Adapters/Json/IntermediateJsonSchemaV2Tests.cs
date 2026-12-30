@@ -86,15 +86,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                     Assert.AreEqual(s.snapshot.blendShapes[j].value, d.snapshot.blendShapes[j].value);
                 }
 
-                Assert.AreEqual(s.snapshot.bones.Count, d.snapshot.bones.Count);
-                for (int j = 0; j < s.snapshot.bones.Count; j++)
-                {
-                    Assert.AreEqual(s.snapshot.bones[j].bonePath, d.snapshot.bones[j].bonePath);
-                    Assert.AreEqual(s.snapshot.bones[j].position, d.snapshot.bones[j].position);
-                    Assert.AreEqual(s.snapshot.bones[j].rotationEuler, d.snapshot.bones[j].rotationEuler);
-                    Assert.AreEqual(s.snapshot.bones[j].scale, d.snapshot.bones[j].scale);
-                }
-
                 Assert.AreEqual(s.snapshot.rendererPaths.Count, d.snapshot.rendererPaths.Count);
                 for (int j = 0; j < s.snapshot.rendererPaths.Count; j++)
                 {
@@ -162,7 +153,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         public void Parse_MissingSnapshot_ProducesEmptySnapshot()
         {
             // expressions[].snapshot 欠落 → 空 snapshot に正規化される。
-            // 既定値: transitionDuration=Expression.DefaultTransitionDuration (1/15), transitionCurvePreset="Linear", blendShapes/bones/rendererPaths は空 List。
+            // 既定値: transitionDuration=Expression.DefaultTransitionDuration (1/15), transitionCurvePreset="Linear", blendShapes/rendererPaths は空 List。
             var json =
                 "{" +
                 "\"schemaVersion\":\"1.0\"," +
@@ -183,10 +174,43 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
             Assert.AreEqual("Linear", expr.snapshot.transitionCurvePreset);
             Assert.IsNotNull(expr.snapshot.blendShapes);
             Assert.AreEqual(0, expr.snapshot.blendShapes.Count);
-            Assert.IsNotNull(expr.snapshot.bones);
-            Assert.AreEqual(0, expr.snapshot.bones.Count);
             Assert.IsNotNull(expr.snapshot.rendererPaths);
             Assert.AreEqual(0, expr.snapshot.rendererPaths.Count);
+        }
+
+        // ================================================================
+        // Test 3b: Parse_LegacySnapshotWithBones_IgnoresBonesAndKeepsBlendShapes
+        // ================================================================
+
+        [Test]
+        public void Parse_LegacySnapshotWithBones_IgnoresBonesAndKeepsBlendShapes()
+        {
+            // 旧版が書き出した snapshot.bones（表情のボーン姿勢。v1 で削除）が残っていても、
+            // エラーなく読めて、BlendShape はそのまま残ること（schemaVersion は上げない）。
+            var json =
+                "{" +
+                "\"schemaVersion\":\"1.0\"," +
+                "\"layers\":[]," +
+                "\"expressions\":[{\"id\":\"smile-id\",\"name\":\"Smile\",\"layer\":\"emotion\",\"layerOverrideMask\":[]," +
+                "\"snapshot\":{\"transitionDuration\":0.25,\"transitionCurvePreset\":\"Linear\"," +
+                "\"blendShapes\":[{\"rendererPath\":\"Body\",\"name\":\"Smile\",\"value\":1.0}]," +
+                "\"bones\":[{\"bonePath\":\"Armature/Head\",\"position\":{\"x\":0,\"y\":0,\"z\":0}," +
+                "\"rotationEuler\":{\"x\":0,\"y\":5,\"z\":0},\"scale\":{\"x\":1,\"y\":1,\"z\":1}}]," +
+                "\"rendererPaths\":[\"Body\"]}}]," +
+                "\"rendererPaths\":[\"Body\"]" +
+                "}";
+
+            var parser = new SystemTextJsonParser();
+            var dto = parser.ParseProfileSnapshotV2(json);
+
+            Assert.IsNotNull(dto);
+            Assert.AreEqual(1, dto.expressions.Count);
+            var snapshot = dto.expressions[0].snapshot;
+            Assert.IsNotNull(snapshot);
+            Assert.AreEqual(1, snapshot.blendShapes.Count);
+            Assert.AreEqual("Smile", snapshot.blendShapes[0].name);
+            Assert.AreEqual(1.0f, snapshot.blendShapes[0].value);
+            Assert.AreEqual(1, snapshot.rendererPaths.Count);
         }
 
         // ================================================================
@@ -280,16 +304,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                                 new BlendShapeSnapshotDto { rendererPath = "Body", name = "Smile",   value = 1.0f },
                                 new BlendShapeSnapshotDto { rendererPath = "Body", name = "EyeShut", value = 0.5f },
                             },
-                            bones = new List<BoneSnapshotDto>
-                            {
-                                new BoneSnapshotDto
-                                {
-                                    bonePath      = "Armature/Head",
-                                    position      = new Vector3(0f, 0f, 0f),
-                                    rotationEuler = new Vector3(0f, 5f, 0f),
-                                    scale         = new Vector3(1f, 1f, 1f),
-                                },
-                            },
                             rendererPaths = new List<string> { "Body" },
                         },
                     },
@@ -307,7 +321,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                             {
                                 new BlendShapeSnapshotDto { rendererPath = "Body", name = "Anger", value = 1.0f },
                             },
-                            bones = new List<BoneSnapshotDto>(),
                             rendererPaths = new List<string> { "Body" },
                         },
                     },

@@ -21,8 +21,9 @@ namespace Hidano.FacialControl.Editor.Thumbnails
     {
         /// <summary>
         /// 生成方式（構図・ライティング・適用方法）を変えたときに上げる。古いキャッシュを無効化する。
+        /// 2: clip のボーン（Transform）のカーブを適用しないようにした（HID-599）。
         /// </summary>
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
 
         private const ulong FnvOffsetBasis = 14695981039346656037UL;
         private const ulong FnvPrime = 1099511628211UL;
@@ -52,23 +53,6 @@ namespace Hidano.FacialControl.Editor.Thumbnails
                 hash = AppendString(hash, blendShapes[i].RendererPath);
                 hash = AppendString(hash, blendShapes[i].Name);
                 hash = AppendFloat(hash, blendShapes[i].Value);
-            }
-
-            var bones = snapshot.Bones.Span;
-            hash = AppendInt(hash, bones.Length);
-            for (int i = 0; i < bones.Length; i++)
-            {
-                var bone = bones[i];
-                hash = AppendString(hash, bone.BonePath);
-                hash = AppendFloat(hash, bone.PositionX);
-                hash = AppendFloat(hash, bone.PositionY);
-                hash = AppendFloat(hash, bone.PositionZ);
-                hash = AppendFloat(hash, bone.EulerX);
-                hash = AppendFloat(hash, bone.EulerY);
-                hash = AppendFloat(hash, bone.EulerZ);
-                hash = AppendFloat(hash, bone.ScaleX);
-                hash = AppendFloat(hash, bone.ScaleY);
-                hash = AppendFloat(hash, bone.ScaleZ);
             }
 
             return hash.ToString("x16", CultureInfo.InvariantCulture);

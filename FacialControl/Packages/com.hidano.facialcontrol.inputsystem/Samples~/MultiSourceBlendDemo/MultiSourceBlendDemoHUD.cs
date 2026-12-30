@@ -28,11 +28,11 @@ namespace Hidano.FacialControl.Samples
         [SerializeField]
         private string _inputSourceSlug = "input-system";
 
-        [Tooltip("HUD で観測する LeftEye Transform (BonePose ターゲット)。アナログ機能未使用時は未割当で OK。")]
+        [Tooltip("HUD で観測する LeftEye Transform (目線で回る目ボーン)。目線を使わない場合は未割当で OK。")]
         [SerializeField]
         private Transform _leftEye;
 
-        [Tooltip("HUD で観測する RightEye Transform (BonePose ターゲット)。アナログ機能未使用時は未割当で OK。")]
+        [Tooltip("HUD で観測する RightEye Transform (目線で回る目ボーン)。目線を使わない場合は未割当で OK。")]
         [SerializeField]
         private Transform _rightEye;
 
@@ -113,7 +113,7 @@ namespace Hidano.FacialControl.Samples
 
         private void DrawBoneSection()
         {
-            GUILayout.Label("<b>BonePose 出力 (Eye Euler)</b>", RichStyle());
+            GUILayout.Label("<b>目ボーン (Eye Euler)</b>", RichStyle());
             DrawBone("  LeftEye", _leftEye);
             DrawBone("  RightEye", _rightEye);
         }

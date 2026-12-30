@@ -105,37 +105,25 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Sampling
         }
 
         [Test]
-        public void SampleSnapshot_TransformCurves_ReturnsBoneSnapshot()
+        public void SampleSnapshot_TransformCurves_SkipsWithoutWarning()
         {
+            // 表情のボーン姿勢は v1 で扱わない。Transform カーブは警告なしで読み捨て、BlendShape だけを採る。
             var clip = CreateTrackedClip();
-            // Position
+            SetFloatCurve(clip, "Body/Face", typeof(SkinnedMeshRenderer), "blendShape.Smile", 50f);
             SetFloatCurve(clip, "Armature/Head", typeof(Transform), "m_LocalPosition.x", 0.1f);
-            SetFloatCurve(clip, "Armature/Head", typeof(Transform), "m_LocalPosition.y", 0.2f);
-            SetFloatCurve(clip, "Armature/Head", typeof(Transform), "m_LocalPosition.z", 0.3f);
-            // Euler (raw 形式)
-            SetFloatCurve(clip, "Armature/Head", typeof(Transform), "localEulerAnglesRaw.x", 10f);
             SetFloatCurve(clip, "Armature/Head", typeof(Transform), "localEulerAnglesRaw.y", 20f);
-            SetFloatCurve(clip, "Armature/Head", typeof(Transform), "localEulerAnglesRaw.z", 30f);
-            // Scale
-            SetFloatCurve(clip, "Armature/Head", typeof(Transform), "m_LocalScale.x", 1.1f);
-            SetFloatCurve(clip, "Armature/Head", typeof(Transform), "m_LocalScale.y", 1.2f);
             SetFloatCurve(clip, "Armature/Head", typeof(Transform), "m_LocalScale.z", 1.3f);
+            SetFloatCurve(clip, "Armature/Head", typeof(Transform), "m_LocalRotation.w", 1f);
 
             var sampler = new AnimationClipExpressionSampler();
             var snapshot = sampler.SampleSnapshot("expr-002", clip);
 
-            Assert.AreEqual(1, snapshot.Bones.Length);
-            var bone = snapshot.Bones.Span[0];
-            Assert.AreEqual("Armature/Head", bone.BonePath);
-            Assert.AreEqual(0.1f, bone.PositionX, 1e-5f);
-            Assert.AreEqual(0.2f, bone.PositionY, 1e-5f);
-            Assert.AreEqual(0.3f, bone.PositionZ, 1e-5f);
-            Assert.AreEqual(10f, bone.EulerX, 1e-5f);
-            Assert.AreEqual(20f, bone.EulerY, 1e-5f);
-            Assert.AreEqual(30f, bone.EulerZ, 1e-5f);
-            Assert.AreEqual(1.1f, bone.ScaleX, 1e-5f);
-            Assert.AreEqual(1.2f, bone.ScaleY, 1e-5f);
-            Assert.AreEqual(1.3f, bone.ScaleZ, 1e-5f);
+            Assert.AreEqual(1, snapshot.BlendShapes.Length);
+            Assert.AreEqual("Smile", snapshot.BlendShapes.Span[0].Name);
+            Assert.AreEqual(0.5f, snapshot.BlendShapes.Span[0].Value, 1e-5f);
+            Assert.AreEqual(1, snapshot.RendererPaths.Length);
+            Assert.AreEqual("Body/Face", snapshot.RendererPaths.Span[0]);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]
@@ -155,7 +143,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Sampling
             // 未対応 binding は skip され、BlendShape のみ採用される
             Assert.AreEqual(1, snapshot.BlendShapes.Length);
             Assert.AreEqual("Smile", snapshot.BlendShapes.Span[0].Name);
-            Assert.AreEqual(0, snapshot.Bones.Length);
         }
 
         [Test]

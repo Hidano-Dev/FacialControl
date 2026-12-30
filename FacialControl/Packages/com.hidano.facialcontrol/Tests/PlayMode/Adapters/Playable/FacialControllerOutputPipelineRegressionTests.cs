@@ -14,9 +14,9 @@ using Hidano.FacialControl.Testing;
 namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
 {
     /// <summary>
-    /// 実機不具合の再発防止: LateUpdate における「BlendShape writer → FacialOutputBus publish → bone writer」の
-    /// 順序が崩れると、出力バスの購読者（OSC 送信等）が 1 フレーム古い BlendShape 値を受け取り、
-    /// かつ publish 時点で目ボーン回転が先行適用される症状が出た。
+    /// 実機不具合の再発防止: LateUpdate における「BlendShape writer → FacialOutputBus publish」の
+    /// 順序が崩れると、出力バスの購読者（OSC 送信等）が 1 フレーム古い BlendShape 値を受け取る症状が出た。
+    /// （表情のボーン姿勢を書く bone writer は v1 で削除した。）
     /// 順序を観測するために private な <c>_outputWriter</c> を reflection で差し替えているが、
     /// 検証対象は「購読者が観測する値と順序」という公開契約である。
     /// </summary>
@@ -51,17 +51,16 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
         }
 
         [UnityTest]
-        public IEnumerator LateUpdate_WriterPublishAndBoneWriterOrder_IsPreserved()
+        public IEnumerator LateUpdate_WriterRunsBeforePublish_IsPreserved()
         {
-            _controllerGameObject = CreateControllerHost(out Transform jawBone);
+            _controllerGameObject = CreateControllerHost();
 
             var controller = _controllerGameObject.AddComponent<FacialController>();
             var profile = CreateProfileWithExpression();
             var profileAsset = ScriptableObject.CreateInstance<TestableOutputPipelineProfileSO>();
             var binding = new OutputPipelineOrderBinding
             {
-                Slug = "output-pipeline-order",
-                BoneToObserve = jawBone
+                Slug = "output-pipeline-order"
             };
 
             profileAsset.ProfileToLoad = profile;
@@ -77,11 +76,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             binding.Writer = writer;
             ReplaceOutputWriter(controller, writer);
 
-            Quaternion initialJawRotation = jawBone.localRotation;
-            controller.SetActiveBoneSnapshots(new ReadOnlyMemory<BoneSnapshot>(new[]
-            {
-                new BoneSnapshot("Head/Jaw", 0f, 0f, 0f, 12f, 0f, 0f, 1f, 1f, 1f)
-            }));
             controller.Activate(profile.Expressions.Span[0]);
 
             yield return null;
@@ -93,21 +87,12 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
             Assert.That(binding.PublishCount, Is.GreaterThanOrEqualTo(1));
             Assert.That(binding.WriterWasCalledBeforePublish, Is.True);
             Assert.That(binding.PublishedWeight, Is.EqualTo(writer.LastWeights[0]).Within(0.0001f));
-            Assert.That(Quaternion.Angle(initialJawRotation, binding.BoneRotationDuringPublish), Is.LessThan(0.001f));
-            Assert.That(Quaternion.Angle(initialJawRotation, jawBone.localRotation), Is.GreaterThan(1f));
         }
 
-        private GameObject CreateControllerHost(out Transform jawBone)
+        private GameObject CreateControllerHost()
         {
             var root = new GameObject("FacialControllerOutputPipelineRegressionTestsHost");
             root.AddComponent<Animator>();
-
-            var head = new GameObject("Head");
-            head.transform.SetParent(root.transform, false);
-
-            var jaw = new GameObject("Jaw");
-            jaw.transform.SetParent(head.transform, false);
-            jawBone = jaw.transform;
 
             var meshObject = new GameObject("FaceMesh");
             meshObject.transform.SetParent(root.transform, false);
@@ -180,12 +165,10 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
         [Serializable]
         private sealed class OutputPipelineOrderBinding : AdapterBindingBase, IFacialOutputObserver
         {
-            [NonSerialized] public Transform BoneToObserve;
             [NonSerialized] public TrackingBlendShapeOutputWriter Writer;
             [NonSerialized] public int PublishCount;
             [NonSerialized] public bool WriterWasCalledBeforePublish;
             [NonSerialized] public float PublishedWeight;
-            [NonSerialized] public Quaternion BoneRotationDuringPublish;
 
             private IFacialOutputBus _bus;
 
@@ -202,9 +185,6 @@ namespace Hidano.FacialControl.Tests.PlayMode.Adapters.Playable
                 PublishCount++;
                 WriterWasCalledBeforePublish = Writer != null && Writer.WriteCount > 0;
                 PublishedWeight = postBlendValues.Length > 0 ? postBlendValues[0] : 0f;
-                BoneRotationDuringPublish = BoneToObserve != null
-                    ? BoneToObserve.localRotation
-                    : Quaternion.identity;
             }
 
             public override void Dispose()

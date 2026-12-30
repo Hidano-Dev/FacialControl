@@ -1,0 +1,28 @@
+# 消した型の名前(scripts/check_structure.py)。1 行に 1 つ、名前空間を付けずに書く。
+# FacialControl/Packages/ のどこかでこの名前の class / struct / interface / enum / record が宣言されると失敗する。
+# 型を消す Issue が、消した型の名前をここへ足す。
+# HID-594: 表情のボーン姿勢（実行時につながっていなかった）を削除。目線の目ボーンは残す。
+AnalogBonePoseProvider
+BonePoseComposer
+BonePoseSnapshot
+BoneSnapshot
+BoneSnapshotDto
+BoneTransformResolver
+BoneWriter
+HumanoidBoneAutoAssigner
+IBonePoseProvider
+IBonePoseSource
+# HID-595: Domain / Application のうちテスト以外から使われていない型を削除。
+ExpressionResolver
+FacialOutputData
+FacialState
+IBlinkTrigger
+ProfileUseCase
+# HID-596: core の Adapters / Editor のうちテスト以外から使われていない型を削除。
+AnalogBlendShapeInputSource
+AnimationClipCache
+FacialControlConfig
+JsonSchemaDefinition
+NativeArrayPool
+# HID-597: inputsystem のテスト以外から使われていない InputSystemAdapter を削除。
+InputSystemAdapter

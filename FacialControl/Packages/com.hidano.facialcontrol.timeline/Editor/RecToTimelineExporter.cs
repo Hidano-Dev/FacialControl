@@ -20,19 +20,6 @@ using UnityEngine.Timeline;
 
 namespace Hidano.FacialControl.Timeline.Editor
 {
-    /// <summary>REC → Timeline / AnimationClip の書き出しの選択（HID-583）。</summary>
-    public sealed class RecTimelineExportOptions
-    {
-        /// <summary>既定（値の保持）。</summary>
-        public static RecTimelineExportOptions Default { get; } = new RecTimelineExportOptions();
-
-        /// <summary>
-        /// 録画したフレームの間を線形に補間するか。既定 false は値の保持（次の録画フレームまで直前の値のまま。HID-582 の既定と同じ）。
-        /// true にすると録画と違うフレームレートで再生・サンプリングしたときに滑らかになるが、録画の値そのものではなくなる。
-        /// </summary>
-        public bool InterpolateBetweenFrames { get; set; }
-    }
-
     /// <summary>
     /// REC（<c>.fcrec</c> v2。入力源ごとの出力。HID-581）を TimelineAsset に書き出す（HID-583）。
     /// </summary>
@@ -71,6 +58,13 @@ namespace Hidano.FacialControl.Timeline.Editor
             RecSourceRemap sourceRemap = null,
             RecTimelineExportOptions options = null)
         {
+            if (recording == null)
+            {
+                throw new ArgumentNullException(nameof(recording));
+            }
+
+            // 長さ（開始オフセット + dt の合計）が上限を超える REC は、Timeline を作る前に止める（HID-414）。
+            RecFrameLimits.RequireExportableDuration(recording.StartOffsetSeconds + recording.DurationSeconds, "The REC");
             var timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             PopulateTimeline(timeline, recording, profileAsset, sourceRemap, options);
             return timeline;
@@ -110,12 +104,14 @@ namespace Hidano.FacialControl.Timeline.Editor
             RecSourceRemap sourceRemap,
             RecTimelineExportOptions options)
         {
+            RecFrameLimits.RequireExportableDuration(recording.StartOffsetSeconds + recording.DurationSeconds, "The REC");
             options ??= RecTimelineExportOptions.Default;
             RecFrameTrackBuilder.Result built = RecFrameTrackBuilder.Build(
                 recording,
                 sourceRemap,
                 CreateGazeSlugResolver(profileAsset),
                 options.InterpolateBetweenFrames);
+            RecFrameLimits.RequireExportableDuration(built.DurationSeconds, "The REC's frames"); // Footer が実際より短い REC（HID-414）
 
             // Play で下流（合成・OverrideMask・抑止・目線のボーン）を録画時の設定で計算し直すための情報（HID-583）。
             // トラックを作る前に組み立てる（上限を超えたら Timeline を変えずに止める）。

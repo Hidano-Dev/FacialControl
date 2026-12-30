@@ -45,17 +45,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
             public bool TryWriteValues(Span<float> output) => false;
         }
 
-        private sealed class StubInjectedInputSource : StubInputSource, IInjectedInputSource
-        {
-            public StubInjectedInputSource(string id, IInputSource replacedSource)
-                : base(id)
-            {
-                ReplacedSource = replacedSource;
-            }
-
-            public IInputSource ReplacedSource { get; }
-        }
-
         [Test]
         public void Register_PrimarySlug_TryResolveBySlugReturnsRegisteredSource()
         {
@@ -460,24 +449,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.InputSources
             Assert.IsTrue(registry.TryResolve("osc:vrchat", out compositeResolved));
             Assert.AreSame(replacedComposite, compositeResolved);
             Assert.AreEqual(1, registry.RegisteredIds.Count);
-        }
-
-        [Test]
-        public void InjectedInputSource_MarkerContract_PreservesReplacedSourceReference()
-        {
-            var original = new StubInputSource("original");
-            var injected = new StubInjectedInputSource("injected", original);
-
-            Assert.That(injected, Is.InstanceOf<IInjectedInputSource>());
-            Assert.That(injected.ReplacedSource, Is.SameAs(original));
-        }
-
-        [Test]
-        public void InjectedInputSource_MarkerContract_AllowsNullForRegisterWithoutOriginal()
-        {
-            var injected = new StubInjectedInputSource("injected", replacedSource: null);
-
-            Assert.That(injected.ReplacedSource, Is.Null);
         }
     }
 }

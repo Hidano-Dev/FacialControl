@@ -25,6 +25,92 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
     {
         private SystemTextJsonParser _parser;
 
+        /// <summary>
+        /// 技術仕様書 §13.7 のサンプルプロファイル JSON（schema v1.0 / snapshot 形式）
+        /// </summary>
+        private const string SampleProfileJson = @"{
+    ""schemaVersion"": ""1.0"",
+    ""rendererPaths"":[""Armature/Body"", ""Face""],
+    ""layers"": [
+        {""name"": ""emotion"", ""priority"": 0, ""exclusionMode"": ""lastWins"", ""inputSources"": [
+            {""id"": ""input""},
+            {""id"": ""osc"", ""options"": {""stalenessSeconds"": 1.0}}
+        ]},
+        {""name"": ""lipsync"", ""priority"": 1, ""exclusionMode"": ""blend"", ""inputSources"": [
+            {""id"": ""lipsync""}
+        ]},
+        {""name"": ""eye"", ""priority"": 2, ""exclusionMode"": ""lastWins"", ""inputSources"": [
+            {""id"": ""input""}
+        ]}
+    ],
+    ""expressions"": [
+        {
+            ""id"": ""smile"",
+            ""name"": ""笑顔"",
+            ""layer"": ""emotion"",
+            ""layerOverrideMask"": [""lipsync""],
+            ""phonemeOverrides"": [
+                {""phoneme"": ""A"", ""expression"": ""mouth_a_smile""}
+            ],
+            ""snapshot"": {
+                ""transitionDuration"": 0.0667,
+                ""transitionCurvePreset"": ""EaseInOut"",
+                ""blendShapes"": [
+                    {""rendererPath"": """", ""name"": ""Fcl_ALL_Joy"", ""value"": 1.0},
+                    {""rendererPath"": """", ""name"": ""Fcl_EYE_Joy"", ""value"": 0.8},
+                    {""rendererPath"": ""Face"", ""name"": ""Fcl_EYE_Joy_R"", ""value"": 0.6}
+                ],
+                ""rendererPaths"": [""Armature/Body"", ""Face""]
+            }
+        },
+        {
+            ""id"": ""smile_closed_eye"",
+            ""name"": ""笑顔（閉眼）"",
+            ""layer"": ""emotion"",
+            ""layerOverrideMask"": [],
+            ""suppressedExpressions"": [""mouth_o""],
+            ""snapshot"": {
+                ""transitionDuration"": 0.15,
+                ""transitionCurvePreset"": ""Linear"",
+                ""blendShapes"": [
+                    {""rendererPath"": """", ""name"": ""Fcl_ALL_Joy"", ""value"": 1.0},
+                    {""rendererPath"": """", ""name"": ""Fcl_EYE_Close"", ""value"": 1.0}
+                ],
+                ""rendererPaths"": [""Armature/Body""]
+            }
+        },
+        {
+            ""id"": ""mouth_a_smile"",
+            ""name"": ""あ（笑顔）"",
+            ""layer"": ""lipsync"",
+            ""layerOverrideMask"": [],
+            ""snapshot"": {
+                ""transitionDuration"": 0.0,
+                ""transitionCurvePreset"": ""Linear"",
+                ""blendShapes"": [
+                    {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_A"", ""value"": 0.7},
+                    {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_Joy"", ""value"": 0.5}
+                ],
+                ""rendererPaths"": [""Face""]
+            }
+        },
+        {
+            ""id"": ""mouth_o"",
+            ""name"": ""お"",
+            ""layer"": ""lipsync"",
+            ""layerOverrideMask"": [],
+            ""snapshot"": {
+                ""transitionDuration"": 0.0,
+                ""transitionCurvePreset"": ""Linear"",
+                ""blendShapes"": [
+                    {""rendererPath"": ""Face"", ""name"": ""Fcl_MTH_O"", ""value"": 1.0}
+                ],
+                ""rendererPaths"": [""Face""]
+            }
+        }
+    ]
+}";
+
         [SetUp]
         public void SetUp()
         {
@@ -190,7 +276,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         [Test]
         public void SerializeParseSerialize_SampleJson_ProducesIdenticalString()
         {
-            var profile = _parser.ParseProfile(JsonSchemaDefinition.SampleProfileJson);
+            var profile = _parser.ParseProfile(SampleProfileJson);
 
             var s1 = _parser.SerializeProfile(profile);
             var p2 = _parser.ParseProfile(s1);
@@ -403,7 +489,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         [Test]
         public void ParseProfile_PopulatesLayerInputSourcesAlignedWithLayers()
         {
-            var profile = _parser.ParseProfile(JsonSchemaDefinition.SampleProfileJson);
+            var profile = _parser.ParseProfile(SampleProfileJson);
 
             Assert.AreEqual(profile.Layers.Length, profile.LayerInputSources.Length,
                 "LayerInputSources の外側インデックスは Layers と揃う");
@@ -661,7 +747,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
                         value = 28.25f,
                     },
                 },
-                bones = new List<BoneSnapshotDto>(),
                 rendererPaths = new List<string> { "Body", "Face" },
             };
         }
@@ -1277,7 +1362,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         [Test]
         public void ParseProfile_SampleProfileJson_ReadsPhonemeOverridesAndRoundTrips()
         {
-            var profile = _parser.ParseProfile(JsonSchemaDefinition.SampleProfileJson);
+            var profile = _parser.ParseProfile(SampleProfileJson);
 
             var smile = profile.FindExpressionById("smile");
             Assert.IsTrue(smile.HasValue);
@@ -1354,7 +1439,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         [Test]
         public void ParseProfile_OverlayOverridesMissing_IsEmpty()
         {
-            var profile = _parser.ParseProfile(JsonSchemaDefinition.SampleProfileJson);
+            var profile = _parser.ParseProfile(SampleProfileJson);
 
             Assert.AreEqual(0, profile.FindExpressionById("mouth_a_smile").Value.OverlayOverrides.Length);
         }
@@ -1609,23 +1694,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters.Json
         }
     ] }
 }";
-
-        #endregion
-
-        #region JsonSchemaDefinition 定数
-
-        [Test]
-        public void JsonSchemaDefinition_Layer_InputSourcesFieldName_IsInputSources()
-        {
-            Assert.AreEqual("inputSources", JsonSchemaDefinition.Profile.Layer.InputSources);
-        }
-
-        [Test]
-        public void JsonSchemaDefinition_InputSource_FieldNames_Correct()
-        {
-            Assert.AreEqual("id", JsonSchemaDefinition.Profile.InputSource.Id);
-            Assert.AreEqual("options", JsonSchemaDefinition.Profile.InputSource.Options);
-        }
 
         #endregion
     }

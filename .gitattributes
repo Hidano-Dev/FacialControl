@@ -159,3 +159,6 @@ Assets/Plugins/**       linguist-vendored
 
 # Exceptions for .asset files such as lightning pre-baking
 LightingData.asset     binary
+
+# 公開 API の一覧（dotnet/FacialControl.Tests.Small の CorePublicApiTests が生成・比較する）。OS によらず LF で持つ
+dotnet/api/*.txt        text eol=lf

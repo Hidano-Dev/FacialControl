@@ -16,8 +16,6 @@ using Hidano.FacialControl.Editor.Inspector.AdapterBindings;
 using Hidano.FacialControl.Editor.Sampling;
 using Hidano.FacialControl.Editor.Thumbnails;
 using Hidano.FacialControl.Editor.Variant;
-using Hidano.FacialControl.Editor.Windows.Routing;
-using Hidano.FacialControl.Editor.Windows.Routing.Logic;
 
 namespace Hidano.FacialControl.Editor.Inspector
 {
@@ -65,7 +63,6 @@ namespace Hidano.FacialControl.Editor.Inspector
         public const string ExpressionLibraryFoldoutName = "facial-character-expression-library-foldout";
         public const string ExpressionLibraryAddButtonName = "facial-character-expression-library-add-button";
         public const string ExpressionThumbnailRegenerateButtonName = "facial-character-expression-thumbnail-regenerate-button";
-        public const string RoutingEditorOpenButtonName = "facial-character-routing-editor-open-button";
         public const string ExpressionPhonemeOverridesFoldoutName = "expression-row-phoneme-overrides-foldout";
         public const string ExpressionPhonemeOverrideRowName = "expression-row-phoneme-override-row";
         public const string ExpressionPhonemeOverridePhonemeFieldName = "expression-row-phoneme-override-phoneme";
@@ -457,21 +454,6 @@ namespace Hidano.FacialControl.Editor.Inspector
             _saveStatusLabel.style.unityFontStyleAndWeight = FontStyle.Italic;
             _saveStatusLabel.style.color = new StyleColor(new Color(0.55f, 0.55f, 0.55f));
             bar.Add(_saveStatusLabel);
-
-            // ルーティング編集はレイヤー・配線・スロットを横断する操作のため、
-            // タブ内ではなく全タブ共通バーに常時表示する。
-            // エディタ本体は com.hidano.facialcontrol.routing-editor にあり、
-            // 未導入（ハンドラ未登録）ならボタン自体を出さない。
-            if (RoutingEditorLauncher.IsAvailable && target is ScriptableObject routingProfile)
-            {
-                var routingButton = new Button(() => RoutingEditorLauncher.Open(routingProfile))
-                {
-                    name = RoutingEditorOpenButtonName,
-                    text = "ルーティングを編集",
-                };
-                routingButton.AddToClassList(FacialControlStyles.ActionButton);
-                bar.Add(routingButton);
-            }
 
             root.Add(bar);
         }
@@ -2881,6 +2863,7 @@ namespace Hidano.FacialControl.Editor.Inspector
         private void RefreshRendererSummary(VisualElement rowElement, AnimationClip clip)
         {
             if (rowElement == null) return;
+            ExpressionClipBoneCurveNotice.Refresh(rowElement, clip);
             var summary = rowElement.Q<ListView>(ExpressionRowRendererSummaryName);
             if (summary == null) return;
 
@@ -2914,14 +2897,9 @@ namespace Hidano.FacialControl.Editor.Inspector
             };
             summary.Rebuild();
 
-            if (clip == null)
-            {
-                summary.headerTitle = "影響する SkinnedMeshRenderer (AnimationClip 未割当)";
-            }
-            else
-            {
-                summary.headerTitle = $"影響する SkinnedMeshRenderer ({rendererPaths.Count} 件)";
-            }
+            summary.headerTitle = clip == null
+                ? "影響する SkinnedMeshRenderer (AnimationClip 未割当)"
+                : $"影響する SkinnedMeshRenderer ({rendererPaths.Count} 件)";
         }
 
         // ====================================================================

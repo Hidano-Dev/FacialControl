@@ -8,7 +8,7 @@ Google の「Test size」の考え方をこのリポジトリに導入したと�
 
 | サイズ | 実行モード | 使ってよいもの | 禁止 | 既定 Timeout |
 |---|---|---|---|---|
-| **Small** | EditMode（同期） | 純粋な C#、インメモリの `ScriptableObject.CreateInstance`、`new GameObject()` とエンジン組み込みコンポーネント（`SkinnedMeshRenderer` 等）、Fake（`ManualTimeProvider` / `InMemorySaveStorage` / `FakeDatagramSender`）、`LogAssert` | シーンロード、MonoBehaviour のライフサイクル（`AddComponent<FacialController>` 等）、`UnityWebRequest`、`PlayerPrefs` / `EditorPrefs`、ファイル I/O、`Resources.*`（`FindObjectsOfTypeAll` を含む）/ `AssetDatabase`、`WaitForSeconds`・`[UnityTest]`、`Time.time` 等の直接参照、`DateTime.Now` / `Stopwatch` / `Thread.Sleep`、`EditorWindow`（`RoutingEditorWindow` 等の派生型の生成を含む）、`InputSystem` / `PlayerLoop` のグローバル状態、ソケット、実デバイス（`Microphone.devices` を読む `DefaultMicrophoneDeviceEnumerator` 等） | 60 秒 |
+| **Small** | EditMode（同期） | 純粋な C#、インメモリの `ScriptableObject.CreateInstance`、`new GameObject()` とエンジン組み込みコンポーネント（`SkinnedMeshRenderer` 等）、Fake（`ManualTimeProvider` / `InMemorySaveStorage` / `FakeDatagramSender`）、`LogAssert` | シーンロード、MonoBehaviour のライフサイクル（`AddComponent<FacialController>` 等）、`UnityWebRequest`、`PlayerPrefs` / `EditorPrefs`、ファイル I/O、`Resources.*`（`FindObjectsOfTypeAll` を含む）/ `AssetDatabase`、`WaitForSeconds`・`[UnityTest]`、`Time.time` 等の直接参照、`DateTime.Now` / `Stopwatch` / `Thread.Sleep`、`EditorWindow`（`RecTimelineExportWindow` 等の派生型の生成を含む）、`InputSystem` / `PlayerLoop` のグローバル状態、ソケット、実デバイス（`Microphone.devices` を読む `DefaultMicrophoneDeviceEnumerator` 等） | 60 秒 |
 | **Medium** | PlayMode（エディタ上）、または EditMode でローカル資源を使うもの | シーン、コルーチン、フレーム待ち、Physics、ローカルアセット読み込み（AssetDatabase）、ファイル I/O、PlayerPrefs、MonoBehaviour、ループバック UDP（`127.0.0.1`）、性能・GC 計測 | 外部ネットワーク通信、実デバイス、実機ビルド | 300 秒 |
 | **Large** | 実機ビルド、または実サーバー・実デバイス等の外部システム接続 | すべて | — | 900 秒 |
 
@@ -41,7 +41,7 @@ public sealed class TransitionCalculatorTests : SizedTestFixture
 
 ### 2. 外部依存は Fake を注入し、`Dependencies` に登録する
 
-`SizedTestFixture` は SetUp でサイズを読み、**Small のテストに Fake 以外が注入されていれば `Assert.Fail`** する。Fake は `IFakeDependency` マーカーを実装したもの（Tests/Shared の `ManualTimeProvider`、`InMemorySaveStorage`、`FakeDatagramSender`、lipsync の `FakePlayerPrefsBackend`）。
+`SizedTestFixture` は SetUp でサイズを読み、**Small のテストに Fake 以外が注入されていれば `Assert.Fail`** する。Fake は `IFakeDependency` マーカーを実装したもの（core の Tests/Shared の `ManualTimeProvider`、lipsync の Tests/Shared の `InMemorySaveStorage` と `FakePlayerPrefsBackend`、osc の Tests/EditMode/Testing の `FakeDatagramSender`）。
 
 ```csharp
 [SmallTest]
@@ -59,11 +59,11 @@ public sealed class StalenessMonitorTests : SizedTestFixture
 
 派生側の `[SetUp]` の中で `UseDependency(new InMemorySaveStorage())` と書いてもよい。
 
-| 依存 | インターフェース（Domain） | 本番実装（Adapters） | Fake（Tests/Shared） |
+| 依存 | インターフェース（置き場所） | 本番実装（Adapters） | Fake（置き場所） |
 |---|---|---|---|
-| 時間 | `ITimeProvider` | `UnityTimeProvider` | `ManualTimeProvider` |
-| 保存 | `ISaveStorage` | lipsync `DefaultPlayerPrefsBackend`（`IPlayerPrefsBackend : ISaveStorage`） | `InMemorySaveStorage`、`FakePlayerPrefsBackend` |
-| 通信 | `IDatagramSender` | `UdpDatagramSender`（`OscSender.SetBundleSender` で差し替え） | `FakeDatagramSender` |
+| 時間 | `ITimeProvider`（core の Domain） | `UnityTimeProvider` | `ManualTimeProvider`（core の Tests/Shared） |
+| 保存 | `ISaveStorage`（lipsync の Adapters） | lipsync `DefaultPlayerPrefsBackend`（`IPlayerPrefsBackend : ISaveStorage`） | `InMemorySaveStorage`、`FakePlayerPrefsBackend`（lipsync の Tests/Shared） |
+| 通信 | `IDatagramSender`（osc の Adapters） | `UdpDatagramSender`（`OscSender.SetBundleSender` で差し替え） | `FakeDatagramSender`（osc の Tests/EditMode/Testing） |
 
 ### 3. 置き場所
 
@@ -74,12 +74,13 @@ public sealed class StalenessMonitorTests : SizedTestFixture
 
 ## CI での回し方
 
-CI はオンプレの Ubuntu 機に登録したセルフホストランナー（`unity-ci-ubuntu-facialcontrol`、ラベル `linux-unity`。`docs/backlog.md` S-22）で動く。Unity 6000.3.19f1（Personal ライセンス）を Xvfb の仮想ディスプレイ上で batchmode 実行し、`.github/actions/run-unity-tests` が `ProjectVersion.txt` とエディタのバージョン一致を確認してから起動する。ランナーは 1 台なのでジョブは直列に走り、`FacialControl/Library` は作業ディレクトリに残して再利用する（初回だけ全 import が走る）。fork からの PR ではセルフホストのジョブを起動しない。手動実行（Run workflow）時は `include_medium` で Medium ジョブの有無を選べる。
+Unity のジョブはオンプレの Ubuntu 機に登録したセルフホストランナー（`unity-ci-ubuntu-facialcontrol`、ラベル `linux-unity`。`docs/backlog.md` S-22）で動く。Unity 6000.3.19f1（Personal ライセンス）を Xvfb の仮想ディスプレイ上で batchmode 実行し、`.github/actions/run-unity-tests` が `ProjectVersion.txt` とエディタのバージョン一致を確認してから起動する。ランナーは 1 台なのでジョブは直列に走り、`FacialControl/Library` は作業ディレクトリに残して再利用する（初回だけ全 import が走る）。fork からの PR ではセルフホストのジョブを起動しない。Unity なしの検査（`dotnet-and-structure`）だけは GitHub のランナーで動き、Unity のジョブとは独立に走る。手動実行（Run workflow）時は `include_medium` で Medium ジョブの有無を選べる。
 
 Windows 固有の挙動（パス区切り等）はこの CI では検出できないため、Windows でのみ再現する不具合は従来どおりローカルの batchmode 実行で確認する。
 
 | ジョブ | 内容 | タイミング |
 |---|---|---|
+| `dotnet-and-structure` | GitHub のランナー（`ubuntu-latest`）で `dotnet test dotnet/`（Domain / Application の Small テストと公開 API の一覧）、`python3 scripts/check_structure.py`、`python3 -m unittest discover -s scripts/tests`。Unity 不要で、オンプレのランナーが止まっていても走る | すべての push / PR |
 | `test-size-check` | `scripts/check-test-sizes.ps1`（Unity 不要）。サイズ未宣言 fixture、Small ファイルの禁止 API、Small asmdef の参照逸脱を検出 | すべての push / PR |
 | `small-tests` / `lipsync-small-tests` | EditMode `-testCategory Small` | すべての push / PR |
 | `medium-tests` / `lipsync-medium-tests` | EditMode + PlayMode `-testCategory Medium` | PR（マージ前ゲート）と main への push |
@@ -103,6 +104,61 @@ pwsh ./scripts/check-test-sizes.ps1
 & "D:/UnityEditors/6000.3.19f1/Editor/Unity.exe" -batchmode -nographics -projectPath ./FacialControl `
     -runTests -testPlatform PlayMode -testCategory Medium -testResults ./test-results/medium-playmode.xml
 ```
+
+## Unity なしで Small を回す（dotnet test）
+
+Domain / Application と、その Small テスト（`Tests/Small`・`Tests/Shared`・`Tests/Testing`）は Unity を起動せずに .NET 8 SDK で回せる。push の前に数秒で確かめるための経路で、Unity 側の Small ジョブの代わりではない（Unity 側の CI はこれまでどおり回す）。
+
+```bash
+# リポジトリ直下から（.NET 8 SDK が必要）
+dotnet test dotnet/
+```
+
+- 構成: リポジトリ直下の `dotnet/` に 2 つのプロジェクトがある。ソースはパッケージの場所から glob で取り込み、コピーしない。`dotnet/` は Unity プロジェクト（`FacialControl/`）の外なので Unity には読み込まれず、`.meta` も要らない。
+  - `FacialControl.Core`（`netstandard2.1`、C# 9）: `Runtime/Domain/**` と `Runtime/Application/**` を 1 つのアセンブリ `Hidano.FacialControl.Core` にまとめる。
+  - `FacialControl.Tests.Small`（`net8.0`、NUnit 3.14）: テストのアセンブリ名は Domain の `InternalsVisibleTo` に合わせて `Hidano.FacialControl.Tests.Small`。`Tests/Shared/ManagedAllocationProbe.cs`（`Unity.Profiling` を使う）は取り込まず、`GC.GetAllocatedBytesForCurrentThread` を使う代わりを `Harness/` に置く。
+- Unity の型の代わり: `UnityEngine.Debug`・`UnityEngine.LogType`・空の `UnityEngine.GameObject` は `dotnet/FacialControl.Core/UnityStubs/`、`UnityEngine.TestTools.LogAssert` は `dotnet/FacialControl.Tests.Small/Harness/` にある。本体とテストのコードは変えない。
+- `LogAssert` の代わりは Unity Test Framework と同じ厳しさにしてある。期待していない Error / Assert / Exception のログが出たテスト、`LogAssert.Expect` したログが出なかったテストは失敗する。期待は登録順に照合し、Warning / Log は `NoUnexpectedReceived` でだけ問われる。この挙動は `Harness/Tests/UnityLogScopeTests.cs` で確かめている。
+- 外したテスト: Unity でしか意味のないテストは `dotnet/FacialControl.Tests.Small/small.runsettings` の NUnit フィルタで外し、同じファイルに 1 件ごとの理由を書く。いまは `TestSizeDeclarationTests.ProductAssemblies_AreDiscoverableAndSorted` の 1 件（Domain を別アセンブリとして探すが、dotnet 側は Domain と Application を 1 つにまとめている）。
+- Domain / Application や Small テストが新しく Unity の型を使うと、dotnet 側のビルドが失敗する。代わりの型を `UnityStubs/` に最小限で足すか、そのファイルを取り込みから外す（外したら理由を csproj のコメントに書く）。
+
+### 公開 API の一覧（Domain / Application）
+
+`dotnet test dotnet/` の中で、Domain と Application の公開 API が `dotnet/api/core-public-api.txt` と一致するかを確かめる（`Harness/Tests/CorePublicApiTests.cs`）。構造だけを変える PR で、公開 API が意図せず変わっていないことを PR の差分で分かるようにするため。
+
+- 中身: `Hidano.FacialControl` 名前空間の public な型（入れ子は public / protected）と、その public / protected なメンバー（コンストラクタ・フィールド・定数・プロパティ・イベント・メソッド・演算子）の宣言。型の宣言を 1 行、その下にメンバーを 1 行ずつ（空白 4 つで字下げ）書く。引数名と既定値も API として扱う。デストラクタとコンパイラが作る名前（`<Clone>$` 等）は含めない。Unity の代わりの型（`UnityStubs/` の `UnityEngine.*`）も含めない。
+- 並び: 型は完全名、メンバーは行の文字列の序数順。改行は LF。型名はリフレクションの表記に頼らず組み立て、数値は InvariantCulture で書くので、Windows と Linux で同じ一覧になる（`.gitattributes` で `dotnet/api/*.txt` を `eol=lf` にしてある。CRLF で取り出しても比較は改行コードを無視する）。
+- 失敗したとき: 一覧にあって実際に無い行を `-`、実際にあって一覧に無い行を `+` で出す（メンバー行は「型の宣言行 :: メンバー行」の形）。
+- 意図して API を変えたとき: 一覧を書き直して、差分をコミットする。
+
+```bash
+# リポジトリ直下から
+FACIALCONTROL_UPDATE_PUBLIC_API=1 dotnet test dotnet/
+```
+
+```powershell
+$env:FACIALCONTROL_UPDATE_PUBLIC_API = "1"; dotnet test dotnet/; Remove-Item Env:FACIALCONTROL_UPDATE_PUBLIC_API
+```
+
+- 比較と書式のテストは `Harness/Tests/PublicApiSnapshotTests.cs`（メンバーを足す・消す・型を変える・引数名を変えると失敗すること、改行コードと入力の順で結果が変わらないこと）。
+- 範囲外: Adapters と Editor の公開 API（Unity なしではビルドできない）。
+- CI では `dotnet-and-structure` ジョブ（「CI での回し方」）がすべての push / PR で回す。push の前にも手元で `dotnet test dotnet/` を回して確かめる。
+
+## 構造チェック（ファイルの大きさ・消した型の復活）
+
+リファクタリングが計画どおりの形に進んでいることを、Unity なしで機械的に確かめる（python3 の標準ライブラリだけで動く）。
+
+```bash
+# リポジトリ直下から
+python3 scripts/check_structure.py            # 検査（失敗なら終了コード 1）
+python3 scripts/check_structure.py --update   # ファイルを小さくしたあと、一覧の行数を下げる
+python3 -m unittest discover -s scripts/tests # スクリプト自体のテスト
+```
+
+- **ファイルの大きさ（減る方向だけ許す）**: `FacialControl/Packages/com.hidano.facialcontrol*/` の `Runtime/` と `Editor/` にあるテスト以外の `.cs`（`Tests/` フォルダの中は除く）は 1 ファイル 500 行まで（空行を含む。改行コードによらない）。いま超えているファイルは `scripts/structure/oversize-files.txt` に「パス 許す行数」で載っている。一覧に無いファイルが 500 行を超える、または一覧のファイルが許す行数を超えると失敗する。超えたらファイルを分ける（一覧の行数を手で上げない）。
+- **`--update`**: 一覧のファイルの許す行数を現在の行数まで下げ、500 行以下になったファイルと無くなったファイルを一覧から消す。行数を上げることも、一覧に無いファイルを足すこともしない。ファイルを小さくした PR では `--update` の結果も一緒にコミットする（一覧が緩いままだと、また大きくできてしまう。検査は「注意」として知らせる）。新しく 500 行を超えるファイルを意図して一覧に足すときだけ `--update --accept-new` を使い、PR で理由を説明する。
+- **消した型の復活**: `scripts/structure/removed-types.txt` に載せた名前の `class` / `struct` / `interface` / `enum` / `record` が `FacialControl/Packages/` のどこか（テスト・サンプルを含む）で宣言されていたら失敗する。コメントと文字列リテラルの中は見ない。型を消す Issue は、消した型の名前（名前空間なし）を 1 行に 1 つ足す。
+- 一覧のパスは `/` 区切りで書く（Windows と Linux で同じ結果になる）。
 
 ## REC → Timeline 往復検証
 

@@ -141,7 +141,7 @@ namespace Hidano.FacialControl.Editor.Windows
             root.Add(_includeSampleExpressionsToggle);
 
             var sampleHelpLabel = new Label(
-                "BlendShape 名はモデル依存のため、必要に応じて Expression 作成ウィンドウで調整してください");
+                "BlendShape 名はモデル依存のため、必要に応じて AnimationClip 側で調整してください");
             sampleHelpLabel.style.whiteSpace = WhiteSpace.Normal;
             sampleHelpLabel.style.marginTop = 2;
             sampleHelpLabel.style.marginBottom = 4;

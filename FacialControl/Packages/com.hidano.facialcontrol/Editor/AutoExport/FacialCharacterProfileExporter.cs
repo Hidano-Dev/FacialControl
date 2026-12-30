@@ -382,7 +382,6 @@ namespace Hidano.FacialControl.Editor.AutoExport
             dto.transitionDuration = snapshot.TransitionDuration;
             dto.transitionCurvePreset = snapshot.TransitionCurvePreset.ToString();
             dto.blendShapes = new List<BlendShapeSnapshotDto>(snapshot.BlendShapes.Length);
-            dto.bones = new List<BoneSnapshotDto>(snapshot.Bones.Length);
             dto.rendererPaths = new List<string>(snapshot.RendererPaths.Length);
 
             var bsSpan = snapshot.BlendShapes.Span;
@@ -393,19 +392,6 @@ namespace Hidano.FacialControl.Editor.AutoExport
                     rendererPath = bsSpan[i].RendererPath ?? string.Empty,
                     name = bsSpan[i].Name ?? string.Empty,
                     value = bsSpan[i].Value,
-                });
-            }
-
-            var boneSpan = snapshot.Bones.Span;
-            for (int i = 0; i < boneSpan.Length; i++)
-            {
-                var b = boneSpan[i];
-                dto.bones.Add(new BoneSnapshotDto
-                {
-                    bonePath = b.BonePath ?? string.Empty,
-                    position = new Vector3(b.PositionX, b.PositionY, b.PositionZ),
-                    rotationEuler = new Vector3(b.EulerX, b.EulerY, b.EulerZ),
-                    scale = new Vector3(b.ScaleX, b.ScaleY, b.ScaleZ),
                 });
             }
 
@@ -423,7 +409,6 @@ namespace Hidano.FacialControl.Editor.AutoExport
                 transitionDuration = 0.25f,
                 transitionCurvePreset = "Linear",
                 blendShapes = new List<BlendShapeSnapshotDto>(),
-                bones = new List<BoneSnapshotDto>(),
                 rendererPaths = new List<string>(),
             };
         }

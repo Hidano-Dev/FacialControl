@@ -110,18 +110,20 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters
         }
 
         [Test]
-        public void StartReceiving_TwoReceiversSamePort_SecondReceiverDoesNotShiftAndWarns()
+        public void StartReceiving_TwoReceiversSamePort_SharesPortWithoutWarning()
         {
             int port = AllocatePortRange();
             var first = CreateReceiver(port);
             var second = CreateReceiver(port);
 
             first.StartReceiving();
-            LogAssert.Expect(LogType.Warning, new Regex("OSC 受信ポート " + port + " は使用中です"));
             second.StartReceiving();
 
             Assert.That(first.ActivePort, Is.EqualTo(port));
             Assert.That(second.ActivePort, Is.EqualTo(port), "後発も繰り上がらない。");
+            Assert.That(first.IsRunning && second.IsRunning, Is.True,
+                "同じアプリ内の受信同士は 1 つのソケットを共有して両方が受信する（HID-420）。");
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]

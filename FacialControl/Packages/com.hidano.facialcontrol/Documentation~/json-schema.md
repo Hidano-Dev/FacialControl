@@ -49,7 +49,7 @@
 | `suppressedExpressions` | string[] | この表情がアクティブな間、出力を止める Expression の id（任意） |
 | `phonemeOverrides` | PhonemeOverride[] | この表情がそのレイヤーで一番上にアクティブな間、リップシンクの音素の口形を差し替える（任意） |
 | `overlayOverrides` | OverlayOverride[] | この表情がそのレイヤーで一番上にアクティブな間、InputSystem の Overlay 行で重ねる Expression を差し替える（任意） |
-| `snapshot` | ExpressionSnapshot | BlendShape / ボーン値と遷移設定 |
+| `snapshot` | ExpressionSnapshot | BlendShape 値と遷移設定 |
 
 ### PhonemeOverride
 
@@ -74,7 +74,7 @@
 | `transitionDuration` | float | 遷移時間（秒）。0〜1 にクランプ。既定 0.0667（1/15 秒） |
 | `transitionCurvePreset` | string | `"Linear"` / `"EaseIn"` / `"EaseOut"` / `"EaseInOut"`。未知の値は Linear |
 | `blendShapes` | `{ rendererPath, name, value }[]` | value は正規化 0〜1（ランタイムで ×100 して適用） |
-| `bones` | `{ bonePath, position, rotationEuler, scale }[]` | ボーンポーズ |
+| `bones` | — | 旧版が書き出していたボーンポーズ。v1 では読み飛ばす（残っていてもエラーにならない） |
 | `rendererPaths` | string[] | この snapshot が参照する rendererPath |
 
 ## GazeChannel
@@ -124,7 +124,6 @@
                 "transitionDuration": 0.0667,
                 "transitionCurvePreset": "EaseInOut",
                 "blendShapes": [{ "rendererPath": "Face", "name": "Fcl_ALL_Joy", "value": 1.0 }],
-                "bones": [],
                 "rendererPaths": ["Face"]
             }
         },
@@ -137,7 +136,6 @@
                 "transitionDuration": 0.0667,
                 "transitionCurvePreset": "Linear",
                 "blendShapes": [{ "rendererPath": "Face", "name": "Fcl_MTH_A_Joy", "value": 1.0 }],
-                "bones": [],
                 "rendererPaths": ["Face"]
             }
         },
@@ -150,7 +148,6 @@
                 "transitionDuration": 0.0667,
                 "transitionCurvePreset": "Linear",
                 "blendShapes": [{ "rendererPath": "Face", "name": "Fcl_MTH_O", "value": 1.0 }],
-                "bones": [],
                 "rendererPaths": ["Face"]
             }
         }

@@ -33,6 +33,35 @@ namespace Hidano.FacialControl.Timeline.Tests.EditMode
         }
 
         [Test]
+        public void TryGetExpressionWeight_AsWeightSource_ReturnsAttachedSourceWeightAndOwnWeightWhenDetached()
+        {
+            var sink = CreateSink();
+            sink.TriggerOn("smile");
+            sink.Tick(1f);
+            var attached = new FixedWeightSource { Weight = 0.3f };
+            IExpressionWeightSource asWeightSource = sink;
+
+            sink.SetExpressionWeightSource(attached);
+            Assert.That(asWeightSource.TryGetExpressionWeight("smile", out float delegated), Is.True);
+            Assert.That(delegated, Is.EqualTo(0.3f), "再生器を渡すと、抑止の元になる適用度はその値（Director の時刻）");
+
+            sink.SetExpressionWeightSource(null);
+            Assert.That(asWeightSource.TryGetExpressionWeight("smile", out float own), Is.True);
+            Assert.That(own, Is.EqualTo(1f), "外すと自分のスタックの適用度に戻る");
+        }
+
+        private sealed class FixedWeightSource : IExpressionWeightSource
+        {
+            public float Weight;
+
+            public bool TryGetExpressionWeight(string expressionId, out float weight)
+            {
+                weight = Weight;
+                return true;
+            }
+        }
+
+        [Test]
         public void ContributeMask_MatchesHostBlendShapeCount_AndIsAllFalse()
         {
             var sink = CreateSink();

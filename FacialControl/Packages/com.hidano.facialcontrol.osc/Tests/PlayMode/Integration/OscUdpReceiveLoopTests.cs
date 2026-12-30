@@ -135,5 +135,80 @@ namespace Hidano.FacialControl.Tests.PlayMode.Integration
                 yield return null;
             }
         }
+
+        [UnityTest]
+        public IEnumerator Start_TwoLoopsOnSamePort_BothReceiveUnicastDatagram()
+        {
+            var options = new OscReceiveOptions(512, 4, 0);
+            var firstDiagnostics = new OscReceiveDiagnostics();
+            var secondDiagnostics = new OscReceiveDiagnostics();
+            var firstRing = new OscDatagramRing(options, firstDiagnostics);
+            var secondRing = new OscDatagramRing(options, secondDiagnostics);
+            using (var first = new OscUdpReceiveLoop(firstRing, firstDiagnostics))
+            using (var second = new OscUdpReceiveLoop(secondRing, secondDiagnostics))
+            {
+                int port = OscPortResolver.ResolveAvailablePort(38400);
+                Assert.That(port, Is.GreaterThan(0));
+                first.Start(port, options);
+                second.Start(port, options);
+                Assert.That(first.IsRunning && second.IsRunning, Is.True);
+
+                SendLoopback(port, new byte[] { 5, 6, 7, 8 });
+                var wait = System.Diagnostics.Stopwatch.StartNew();
+                while ((firstDiagnostics.ReceivedDatagramCount == 0 || secondDiagnostics.ReceivedDatagramCount == 0)
+                       && wait.ElapsedMilliseconds < 2000)
+                    yield return null;
+
+                // ユニキャストでも、同じポートを受けるループ全員に同じデータグラムが届く（HID-420）。
+                var drain = new OscDrainBuffer(options);
+                Assert.That(firstRing.Drain(drain), Is.EqualTo(1));
+                Assert.That(drain.GetDatagram(0).ToArray(), Is.EqualTo(new byte[] { 5, 6, 7, 8 }));
+                Assert.That(secondRing.Drain(drain), Is.EqualTo(1));
+                Assert.That(drain.GetDatagram(0).ToArray(), Is.EqualTo(new byte[] { 5, 6, 7, 8 }));
+
+                // 片方を止めても、もう片方は受け続ける。
+                first.Stop();
+                Assert.That(first.IsRunning, Is.False);
+                Assert.That(second.IsRunning, Is.True);
+                SendLoopback(port, new byte[] { 9 });
+                wait.Restart();
+                while (secondDiagnostics.ReceivedDatagramCount < 2 && wait.ElapsedMilliseconds < 2000)
+                    yield return null;
+
+                Assert.That(secondDiagnostics.ReceivedDatagramCount, Is.EqualTo(2));
+                Assert.That(firstDiagnostics.ReceivedDatagramCount, Is.EqualTo(1), "止めたループには届かない。");
+                Assert.That(secondRing.Drain(drain), Is.EqualTo(1));
+                Assert.That(drain.GetDatagram(0).ToArray(), Is.EqualTo(new byte[] { 9 }));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Stop_LastLoopOnPort_ReleasesPortForOtherSockets()
+        {
+            var options = OscReceiveOptions.Default;
+            var ring = new OscDatagramRing(options, new OscReceiveDiagnostics());
+            var otherRing = new OscDatagramRing(options, new OscReceiveDiagnostics());
+            int port = OscPortResolver.ResolveAvailablePort(38500);
+            using (var first = new OscUdpReceiveLoop(ring, new OscReceiveDiagnostics()))
+            using (var second = new OscUdpReceiveLoop(otherRing, new OscReceiveDiagnostics()))
+            {
+                first.Start(port, options);
+                second.Start(port, options);
+                first.Stop();
+                Assert.That(OscPortResolver.IsPortAvailable(port), Is.False, "まだ購読者が残っている間はソケットを閉じない。");
+                second.Stop();
+            }
+
+            yield return null;
+            Assert.That(OscPortResolver.IsPortAvailable(port), Is.True, "最後の購読者が止めたらソケットを閉じる。");
+        }
+
+        private static void SendLoopback(int port, byte[] payload)
+        {
+            using (var sender = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+            {
+                sender.SendTo(payload, new IPEndPoint(IPAddress.Loopback, port));
+            }
+        }
     }
 }

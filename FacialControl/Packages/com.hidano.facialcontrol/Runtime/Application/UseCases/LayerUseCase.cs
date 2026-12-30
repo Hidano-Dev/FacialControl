@@ -60,10 +60,9 @@ namespace Hidano.FacialControl.Application.UseCases
         // 入力源の Tick 後に抑止係数を計算し直す通知（HID-550）。毎フレームの確保を避けるため 1 度だけ作る。
         private Action _recomputeExpressionSuppression;
 
-        // OverrideMask 抑制の計算に加える、レイヤー入力源ではない状態入力源（HID-297。Timeline の state sink 等）。
+        // OverrideMask と抑止リストの計算に加える、レイヤー入力源ではない状態入力源（HID-297 / HID-546。Timeline の state sink 等）。
         // Profile の切り替え（パイプラインの作り直し）をまたいで保つ。
-        private readonly List<ExpressionTriggerInputSourceBase> _suppressionStateSources =
-            new List<ExpressionTriggerInputSourceBase>();
+        private readonly SuppressionStateSourceSet _suppressionStateSources = new SuppressionStateSourceSet();
         private float[] _finalOutput;
         // ベース表情を BlendShape index 順に解決した出力初期値。
         // プロファイル構築時に 1 度だけ確保し、毎フレーム _finalOutput へコピーする（GC ゼロ維持）。
@@ -263,6 +262,8 @@ namespace Hidano.FacialControl.Application.UseCases
                 }
             }
 
+            // 状態入力源は Aggregator に Tick されないので、ここで進める（HID-546。抑止の計算に適用度を使う）。
+            _suppressionStateSources.Tick(deltaTime, _registry);
             _aggregator.Aggregate(
                 deltaTime,
                 _layerPriorities,
@@ -594,17 +595,13 @@ namespace Hidano.FacialControl.Application.UseCases
         /// <summary>
         /// 表情の状態だけを持つトリガー型入力源（レイヤー入力源として登録しない Timeline の state sink など）を、
         /// OverrideMask による他レイヤー抑制の計算対象に加える（HID-297）。スタックに積まれている表情の
-        /// OverrideMask が、宣言経路のトリガー型入力源と同じ規則で他レイヤーを抑制する。
+        /// OverrideMask が、宣言経路のトリガー型入力源と同じ規則で他レイヤーを抑制する。表情の適用度は
+        /// <see cref="UpdateWeights"/> が 1 フレームに 1 回進め、抑止リストの抑止元にも入れる（HID-546）。
         /// 同じインスタンスは重複登録しない。null は無視する。
         /// </summary>
         /// <param name="source">抑制の計算に加える入力源。</param>
         public void RegisterSuppressionStateSource(ExpressionTriggerInputSourceBase source)
         {
-            if (source == null || _suppressionStateSources.Contains(source))
-            {
-                return;
-            }
-
             _suppressionStateSources.Add(source);
         }
 
@@ -788,7 +785,8 @@ namespace Hidano.FacialControl.Application.UseCases
                 }
             }
 
-            return found;
+            // 抑止だけの状態入力源（Play の Timeline の state sink 等）の表情も入れる（HID-546）。
+            return _suppressionStateSources.AccumulateWeight(expressionId, found, ref weight);
         }
 
         /// <summary>

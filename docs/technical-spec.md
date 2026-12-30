@@ -496,7 +496,7 @@ public interface IBlinkTrigger
 | # | 当時のスコープ外事項 | 現状 | 根拠 / 変更元 |
 |---|------|------|------|
 | 1 | `ExpressionKind` に Vector2 kind を新設しない | 有効 | Expression に kind 区分は無く、BlendShape 値（と任意のボーン姿勢）を持つ表情ポーズとして合成する。Vector2 の gaze は Expression と独立した `gaze.channels[]`（§12.1）で扱う。`gaze-channel-redesign` が isGaze ダミー Expression を廃止して分離を確定した |
-| 2 | OSC / ARKit native の gaze 駆動を実装しない（`IBonePoseSource` の契約面のみ温存） | 解除済み | `osc-gaze-auto-mapping` が `/_facialcontrol/gaze` 広告と受信側の自動登録を、`gaze-channel-redesign` が `IGazeSourceProvider` を OSC Receiver / InputSystem / iFacialMocap の各 binding に実装。iFacialMocap は ARKit の `leftEye` / `rightEye` 回転から、OSC 受信は mapping mode `gazeArkit8Bs` で ARKit の `eyeLook*` 8 BlendShape から gaze を導出する。ボーン姿勢の注入口は `IBonePoseProvider.SetActiveBoneSnapshots`、`IBonePoseSource` は active な姿勢を読み出す側の契約として残る |
+| 2 | OSC / ARKit native の gaze 駆動を実装しない（`IBonePoseSource` の契約面のみ温存） | 解除済み | `osc-gaze-auto-mapping` が `/_facialcontrol/gaze` 広告と受信側の自動登録を、`gaze-channel-redesign` が `IGazeSourceProvider` を OSC Receiver / InputSystem / iFacialMocap の各 binding に実装。iFacialMocap は ARKit の `leftEye` / `rightEye` 回転から、OSC 受信は mapping mode `gazeArkit8Bs` で ARKit の `eyeLook*` 8 BlendShape から gaze を導出する。表情のボーン姿勢の注入口（`IBonePoseProvider` / `IBonePoseSource`）は v1 で削除した（HID-594） |
 | 3 | BlendShape のみで動く gaze の挙動を schema 再配置以外で変えない | 解除済み | `gaze-channel-redesign`（D-2 / 要件 9）が、ランタイムの消費者が無かった `look*Clip` / `look*Samples` を schema・Inspector から削除した。BlendShape gaze は現在未配線で、新データモデルでの再設計は backlog M-29（同項目の方針は旧 `GazeBindingConfig` 前提のため、着手時に書き直す） |
 | 4 | 自動まばたき・視線追従ターゲットを導入しない | 有効 | `IBlinkTrigger` は定義のみで実装は無い（§11）。Vector3 ターゲット / カメラ目線は未実装で、入力 source の拡張点のみ用意（§12.1、backlog M-5） |
 | 5 | bone path の相対化をしない | 解除済み | backlog S-1（2026-05-10 消化）で `BoneTransformResolver` が相対 path / 単純名の併用に対応し、`gaze-channel-redesign`（要件 7.3）で目ボーンを Animator 起点のフル path で保存するようにした |
@@ -708,8 +708,9 @@ controller.ReloadProfile();           // 現在のプロファイルを JSON か
 - JSON インポート / エクスポート
 - **保存方式**: Undo 連動 + 自動保存。値変更時に JSON に自動反映。Unity の Undo システムと連動
 
-### 16.3 Expression 作成支援ツール
+### 16.3 Expression 作成支援ツール（削除済み。作り直し予定）
 
+- 2026-12 に `com.hidano.facialcontrol.expression-creator` パッケージを削除した（HID-592）。本体の公開 API が固まってから作り直す（v1 リファクタリングのフェーズ 11）。以下は削除前の仕様
 - **PreviewRenderUtility** を使用した独立プレビューウィンドウで BlendShape スライダー操作
 - **モデル指定**: Scene 上のオブジェクト選択と Prefab/FBX アセット指定の両方に対応
 - **リアルタイムプレビュー**: スライダー値変更毎に即座にプレビューを更新

@@ -6,7 +6,7 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
 {
     /// <summary>
     /// アナログ入力バインディング 1 件 (analog binding profile: bindings[]) の Inspector シリアライズ表現。
-    /// 入力源 (InputAction) → BlendShape / BonePose 軸への 1 対 1 写像を宣言する
+    /// 入力源 (InputAction) → BlendShape への 1 対 1 写像を宣言する
     /// （<see cref="Hidano.FacialControl.Domain.Models.AnalogBindingEntry"/> の Adapters 側プロジェクション）。
     /// </summary>
     /// <remarks>
@@ -31,10 +31,10 @@ namespace Hidano.FacialControl.Adapters.ScriptableObject.Serializable
         [Tooltip("入力源 InputAction の参照識別子。InputAction.id の GUID 文字列または action 名を保持する。")]
         public string inputActionRef;
 
-        [Tooltip("ターゲット識別子。BlendShape ターゲットなら BlendShape 名、BonePose ターゲットならボーン名。")]
+        [Tooltip("ターゲット識別子（BlendShape 名）。")]
         public string targetIdentifier;
 
-        [Tooltip("BonePose ターゲット時の Euler 軸 (X/Y/Z)。BlendShape ターゲット時は無視される。")]
+        [Tooltip("Euler 軸 (X/Y/Z)。ボーン姿勢ターゲット（v1 で削除）の名残で、BlendShape では無視される。")]
         public AnalogTargetAxis targetAxis = AnalogTargetAxis.X;
     }
 }

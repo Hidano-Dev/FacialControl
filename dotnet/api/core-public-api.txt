@@ -1,0 +1,649 @@
+public interface Hidano.FacialControl.Adapters.InputSources.IInputSourceRegistry
+    public method bool TryResolve(string layerInputSourceId, out Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method void Register(Hidano.FacialControl.Domain.Models.AdapterSlug slug, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method void Register(Hidano.FacialControl.Domain.Models.AdapterSlug slug, string sub, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method void Replace(Hidano.FacialControl.Domain.Models.AdapterSlug slug, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method void Replace(Hidano.FacialControl.Domain.Models.AdapterSlug slug, string sub, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method void Subscribe(string id, System.Action<Hidano.FacialControl.Domain.Interfaces.IInputSource> handler)
+    public method void Unregister(Hidano.FacialControl.Domain.Models.AdapterSlug slug)
+    public method void Unregister(Hidano.FacialControl.Domain.Models.AdapterSlug slug, string sub)
+    public property System.Collections.Generic.IReadOnlyList<string> RegisteredIds { get; }
+public class Hidano.FacialControl.Application.UseCases.ExpressionUseCase : Hidano.FacialControl.Domain.Interfaces.IActiveExpressionProvider
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile)
+    public method Hidano.FacialControl.Domain.Models.Expression? TryGetTopActiveExpression(string layerName)
+    public method System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.Expression> GetActiveExpressions()
+    public method void Activate(Hidano.FacialControl.Domain.Models.Expression expression)
+    public method void CollectActiveExpressions(System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.Expression> buffer)
+    public method void Deactivate(Hidano.FacialControl.Domain.Models.Expression expression)
+    public method void SetProfile(Hidano.FacialControl.Domain.Models.FacialProfile profile)
+    public property int ResetGeneration { get; }
+public sealed class Hidano.FacialControl.Application.UseCases.Layer2ActiveExpressionProvider : Hidano.FacialControl.Domain.Interfaces.IActiveExpressionProvider
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile)
+    public method Hidano.FacialControl.Domain.Models.Expression? TryGetTopActiveExpression(string layerName)
+    public method bool RemoveSource(string layer, Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method void AddSource(string layer, Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method void SetSources(System.Collections.Generic.IEnumerable<System.ValueTuple<string, Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase>> sources)
+public class Hidano.FacialControl.Application.UseCases.LayerUseCase : Hidano.FacialControl.Domain.Interfaces.IExpressionWeightSource, Hidano.FacialControl.Domain.Interfaces.IWeightInjectionGate, Hidano.FacialControl.Domain.Services.IExpressionWeightReader, System.IDisposable
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, Hidano.FacialControl.Application.UseCases.ExpressionUseCase expressionUseCase, string[] blendShapeNames)
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, Hidano.FacialControl.Application.UseCases.ExpressionUseCase expressionUseCase, string[] blendShapeNames, System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, Hidano.FacialControl.Domain.Interfaces.IInputSource>> additionalInputSources)
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, Hidano.FacialControl.Application.UseCases.ExpressionUseCase expressionUseCase, string[] blendShapeNames, System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, Hidano.FacialControl.Domain.Interfaces.IInputSource>> additionalInputSources, System.Collections.Generic.IReadOnlyList<string> additionalInputSourceIds)
+    public method Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot CreateDownstreamConfigSnapshot(System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.GazeChannelConfigSnapshot> gazeChannels = null)
+    public method Hidano.FacialControl.Domain.Services.SourceOutputFrame StartSourceOutputCapture()
+    public method bool IsLateInputSourceBound(int layerIdx, string id)
+    public method bool ResumeLiveWeights()
+    public method bool SuspendLiveWeights()
+    public method bool TryGetExpressionTriggerSourceById(string id, out Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method bool TryGetExpressionWeight(string expressionId, out float weight)
+    public method bool TryInjectLayerWeight(string layerName, float weight)
+    public method bool UnregisterSuppressionStateSource(Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method float[] GetBlendedOutput()
+    public method void AccumulateBlendedContributions(System.Span<bool> contributes)
+    public method void ApplyRecordedFrame(Hidano.FacialControl.Domain.Services.SourceOutputFrame frame)
+    public method void BindLateInputSource(int layerIdx, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method void BindLateInputSource(int layerIdx, string declaredId, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method void CollectLayerWeights(System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.LayerWeightEntry> buffer)
+    public method void Dispose()
+    public method void RegisterSuppressionStateSource(Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method void SetLayerWeight(string layer, float weight)
+    public method void SetProfile(Hidano.FacialControl.Domain.Models.FacialProfile profile, string[] blendShapeNames)
+    public method void SetSourceValueObserver(Hidano.FacialControl.Domain.Adapters.ILayerSourceValueObserver observer)
+    public method void StartSourceOutputReplay(Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot snapshot)
+    public method void StopSourceOutputCapture()
+    public method void StopSourceOutputReplay()
+    public method void UnbindLateInputSource(int layerIdx, string id)
+    public method void UpdateWeights(float deltaTime)
+    public property Hidano.FacialControl.Domain.Services.SourceOutputFrame SourceOutputCaptureFrame { get; }
+    public property System.ReadOnlySpan<float> BlendedOutputSpan { get; }
+    public property System.ReadOnlySpan<float> LiveBlendedOutputSpan { get; }
+    public property bool IsLiveWeightSuspended { get; }
+    public property bool IsReplayingSourceOutput { get; }
+    public property bool LayerNamesAreUnique { get; }
+public abstract class Hidano.FacialControl.Domain.Adapters.AdapterBindingBase
+    protected ctor()
+    public field bool Disabled
+    public field string Slug
+    public static method System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Adapters.AdapterBindingBase> SelectEnabled(System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Adapters.AdapterBindingBase> bindings)
+    public virtual method void Dispose()
+    public virtual method void OnFixedTick(float fixedDeltaTime)
+    public virtual method void OnLateTick(float deltaTime)
+    public virtual method void OnStart(in Hidano.FacialControl.Domain.Adapters.AdapterBuildContext ctx)
+    public virtual method void OnTick(float deltaTime)
+public readonly struct Hidano.FacialControl.Domain.Adapters.AdapterBuildContext
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, System.Collections.Generic.IReadOnlyList<string> blendShapeNames, Hidano.FacialControl.Adapters.InputSources.IInputSourceRegistry inputSourceRegistry, Hidano.FacialControl.Domain.Adapters.IFacialOutputBus facialOutputBus, Hidano.FacialControl.Domain.Interfaces.ITimeProvider timeProvider, UnityEngine.GameObject hostGameObject, Hidano.FacialControl.Domain.Interfaces.ILipSyncProvider lipSyncProvider, Hidano.FacialControl.Domain.Interfaces.IActiveExpressionProvider activeExpressionProvider = null, System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Adapters.AdapterBindingBase> adapterBindings = null)
+    public readonly field Hidano.FacialControl.Adapters.InputSources.IInputSourceRegistry InputSourceRegistry
+    public readonly field Hidano.FacialControl.Domain.Adapters.IFacialOutputBus FacialOutputBus
+    public readonly field Hidano.FacialControl.Domain.Interfaces.IActiveExpressionProvider ActiveExpressionProvider
+    public readonly field Hidano.FacialControl.Domain.Interfaces.ILipSyncProvider LipSyncProvider
+    public readonly field Hidano.FacialControl.Domain.Interfaces.ITimeProvider TimeProvider
+    public readonly field Hidano.FacialControl.Domain.Models.FacialProfile Profile
+    public readonly field System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Adapters.AdapterBindingBase> AdapterBindings
+    public readonly field System.Collections.Generic.IReadOnlyList<string> BlendShapeNames
+    public readonly field UnityEngine.GameObject HostGameObject
+public sealed class Hidano.FacialControl.Domain.Adapters.FacialAdapterBindingAttribute : System.Attribute
+    public ctor(string displayName)
+    public property string DisplayName { get; }
+public readonly struct Hidano.FacialControl.Domain.Adapters.GazeSourceDeclaration
+    public ctor(string channelId, bool providesLeftRightPair)
+    public property bool ProvidesLeftRightPair { get; }
+    public property string ChannelId { get; }
+public interface Hidano.FacialControl.Domain.Adapters.IAdapterBindingDeclaredInputs
+    public method System.Collections.Generic.IEnumerable<string> GetDeclaredInputSourceIds()
+public interface Hidano.FacialControl.Domain.Adapters.IAdapterBindingDefaultLayer
+    public property Hidano.FacialControl.Domain.Models.ExclusionMode DefaultLayerExclusionMode { get; }
+    public property string DefaultLayerInputSourceId { get; }
+    public property string DefaultLayerName { get; }
+public interface Hidano.FacialControl.Domain.Adapters.IAdapterBindingDefaultLayerInputs
+    public method System.Collections.Generic.IEnumerable<string> GetDefaultLayerInputSources(string layerName)
+public interface Hidano.FacialControl.Domain.Adapters.IAdapterBindingDynamicInputs
+public interface Hidano.FacialControl.Domain.Adapters.IAdapterBindingInitialDefaults
+    public method void ApplyInitialDefaults()
+public interface Hidano.FacialControl.Domain.Adapters.IAdapterBindingTargetLayerInput
+    public property string ConfiguredTargetLayerInputSourceId { get; }
+    public property string TargetLayerInputSourceId { get; }
+    public property string TargetLayerName { get; }
+public interface Hidano.FacialControl.Domain.Adapters.IAdapterBindingTargetLayerInputs
+    public method System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Adapters.TargetLayerInput> GetTargetLayerInputs(bool configured)
+public interface Hidano.FacialControl.Domain.Adapters.IFacialOutputBus
+    public method void Publish(System.ReadOnlySpan<float> postBlendValues, System.ReadOnlySpan<Hidano.FacialControl.Domain.Models.GazeSnapshot> gazeSnapshots)
+    public method void Subscribe(Hidano.FacialControl.Domain.Adapters.IFacialOutputObserver observer)
+    public method void Unsubscribe(Hidano.FacialControl.Domain.Adapters.IFacialOutputObserver observer)
+    public property bool HasObservers { get; }
+public interface Hidano.FacialControl.Domain.Adapters.IFacialOutputObserver
+    public method void OnFacialOutputPublished(System.ReadOnlySpan<float> postBlendValues, System.ReadOnlySpan<Hidano.FacialControl.Domain.Models.GazeSnapshot> gazeSnapshots)
+public interface Hidano.FacialControl.Domain.Adapters.IGazeChannelConsumer
+    public method void ConfigureGazeChannels(System.Collections.Generic.IReadOnlyList<string> channelIds)
+public interface Hidano.FacialControl.Domain.Adapters.IGazeSourceProvider
+    public method System.Collections.Generic.IEnumerable<Hidano.FacialControl.Domain.Adapters.GazeSourceDeclaration> GetGazeSourceDeclarations()
+public interface Hidano.FacialControl.Domain.Adapters.ILayerSourceValueObserver
+    public method void OnSourceValuesObserved(int layerIdx, int sourceIdx, Hidano.FacialControl.Domain.Interfaces.IInputSource source, Hidano.FacialControl.Domain.Models.InputSourceId sourceId, bool isValid, System.ReadOnlySpan<float> preWeightValues)
+public interface Hidano.FacialControl.Domain.Adapters.IRegistryAttachableAnalogConsumer
+    public method void AttachRegistry(Hidano.FacialControl.Adapters.InputSources.IInputSourceRegistry registry, Hidano.FacialControl.Domain.Models.AdapterSlug slug)
+    public method void DetachRegistry()
+    public property bool IsRegistryAttached { get; }
+public readonly struct Hidano.FacialControl.Domain.Adapters.TargetLayerInput
+    public ctor(string layerName, string inputSourceId)
+    public property string InputSourceId { get; }
+    public property string LayerName { get; }
+public interface Hidano.FacialControl.Domain.Interfaces.IActiveExpressionIdSource
+    public property System.Collections.Generic.IReadOnlyList<string> ActiveExpressionIds { get; }
+public interface Hidano.FacialControl.Domain.Interfaces.IActiveExpressionProvider
+    public method Hidano.FacialControl.Domain.Models.Expression? TryGetTopActiveExpression(string layerName)
+public interface Hidano.FacialControl.Domain.Interfaces.IAnalogInputSource
+    public method bool TryReadAxes(System.Span<float> output)
+    public method bool TryReadScalar(out float value)
+    public method bool TryReadVector2(out float x, out float y)
+    public method void Tick(float deltaTime)
+    public property bool IsValid { get; }
+    public property int AxisCount { get; }
+    public property string Id { get; }
+public interface Hidano.FacialControl.Domain.Interfaces.IBlendCoverageSource
+    public method void WriteBlendCoverage(System.Span<float> coverage)
+    public property bool ProvidesBlendCoverage { get; }
+public interface Hidano.FacialControl.Domain.Interfaces.IExpressionSuppressible
+    public method void SetExpressionSuppression(Hidano.FacialControl.Domain.Services.ExpressionSuppressionState suppression)
+public interface Hidano.FacialControl.Domain.Interfaces.IExpressionWeightSource
+    public method bool TryGetExpressionWeight(string expressionId, out float weight)
+public interface Hidano.FacialControl.Domain.Interfaces.IInputSource
+    public method bool TryWriteValues(System.Span<float> output)
+    public method void Tick(float deltaTime)
+    public property Hidano.FacialControl.Domain.Models.InputSourceType Type { get; }
+    public property System.Collections.BitArray ContributeMask { get; }
+    public property int BlendShapeCount { get; }
+    public property string Id { get; }
+public interface Hidano.FacialControl.Domain.Interfaces.IJsonParser
+    public method Hidano.FacialControl.Domain.Models.FacialProfile ParseProfile(string json)
+    public method string SerializeProfile(Hidano.FacialControl.Domain.Models.FacialProfile profile)
+public interface Hidano.FacialControl.Domain.Interfaces.ILipSyncProvider
+    public method void GetLipSyncValues(System.Span<float> output)
+    public property System.ReadOnlySpan<string> BlendShapeNames { get; }
+public interface Hidano.FacialControl.Domain.Interfaces.IProfileRepository
+    public method Hidano.FacialControl.Domain.Models.FacialProfile LoadProfile(string path)
+    public method void SaveProfile(string path, Hidano.FacialControl.Domain.Models.FacialProfile profile)
+public interface Hidano.FacialControl.Domain.Interfaces.ISourceOutputFrameSink
+    public method void OnCaptureStarted(Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot snapshot, Hidano.FacialControl.Domain.Services.SourceOutputFrame frame)
+    public method void OnCaptureStopped()
+    public method void OnFrameCaptured(Hidano.FacialControl.Domain.Services.SourceOutputFrame frame)
+public interface Hidano.FacialControl.Domain.Interfaces.ISourceOutputFrameSource
+    public method Hidano.FacialControl.Domain.Services.SourceOutputFrame AdvanceFrame(float deltaTime)
+    public method void OnReplayStopped()
+public interface Hidano.FacialControl.Domain.Interfaces.ISuppressionAwareExpressionWeightSource : Hidano.FacialControl.Domain.Interfaces.IExpressionWeightSource
+    public method bool TryGetSuppressedExpressionWeight(string expressionId, Hidano.FacialControl.Domain.Services.ExpressionSuppressionState suppression, out float weight)
+public interface Hidano.FacialControl.Domain.Interfaces.ITimeProvider
+    public property double UnscaledTimeSeconds { get; }
+public interface Hidano.FacialControl.Domain.Interfaces.IWeightInjectionGate
+    public method bool ResumeLiveWeights()
+    public method bool SuspendLiveWeights()
+    public method bool TryInjectLayerWeight(string layerName, float weight)
+    public method void CollectLayerWeights(System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.LayerWeightEntry> buffer)
+    public property bool IsLiveWeightSuspended { get; }
+    public property bool LayerNamesAreUnique { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.AdapterSlug : System.IEquatable<Hidano.FacialControl.Domain.Models.AdapterSlug>
+    public method bool Equals(Hidano.FacialControl.Domain.Models.AdapterSlug other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public override method string ToString()
+    public property string Value { get; }
+    public static method Hidano.FacialControl.Domain.Models.AdapterSlug FromDisplayName(string displayName)
+    public static method Hidano.FacialControl.Domain.Models.AdapterSlug Parse(string input)
+    public static method bool TryParse(string input, out Hidano.FacialControl.Domain.Models.AdapterSlug slug)
+    public static method bool TryParseComposite(string input, out Hidano.FacialControl.Domain.Models.AdapterSlug slug, out string sub)
+    public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.AdapterSlug left, Hidano.FacialControl.Domain.Models.AdapterSlug right)
+    public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.AdapterSlug left, Hidano.FacialControl.Domain.Models.AdapterSlug right)
+public enum Hidano.FacialControl.Domain.Models.AnalogBindingDirection
+    Bipolar = 0
+    Negative = 2
+    Positive = 1
+public readonly struct Hidano.FacialControl.Domain.Models.AnalogBindingEntry
+    public ctor(string sourceId, int sourceAxis, Hidano.FacialControl.Domain.Models.AnalogBindingTargetKind targetKind, string targetIdentifier, Hidano.FacialControl.Domain.Models.AnalogTargetAxis targetAxis)
+    public ctor(string sourceId, int sourceAxis, Hidano.FacialControl.Domain.Models.AnalogBindingTargetKind targetKind, string targetIdentifier, Hidano.FacialControl.Domain.Models.AnalogTargetAxis targetAxis, float scale, Hidano.FacialControl.Domain.Models.AnalogBindingDirection direction)
+    public property Hidano.FacialControl.Domain.Models.AnalogBindingDirection Direction { get; }
+    public property Hidano.FacialControl.Domain.Models.AnalogBindingTargetKind TargetKind { get; }
+    public property Hidano.FacialControl.Domain.Models.AnalogTargetAxis TargetAxis { get; }
+    public property float Scale { get; }
+    public property int SourceAxis { get; }
+    public property string SourceId { get; }
+    public property string TargetIdentifier { get; }
+public enum Hidano.FacialControl.Domain.Models.AnalogBindingTargetKind
+    BlendShape = 0
+public readonly struct Hidano.FacialControl.Domain.Models.AnalogInputBindingProfile
+    public ctor(string version, Hidano.FacialControl.Domain.Models.AnalogBindingEntry[] bindings)
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.AnalogBindingEntry> Bindings { get; }
+    public property string Version { get; }
+public enum Hidano.FacialControl.Domain.Models.AnalogTargetAxis
+    X = 0
+    Y = 1
+    Z = 2
+public readonly struct Hidano.FacialControl.Domain.Models.BlendShapeMapping
+    public ctor(string name, float value, string renderer = null)
+    public property float Value { get; }
+    public property string Name { get; }
+    public property string Renderer { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.BlendShapeSnapshot : System.IEquatable<Hidano.FacialControl.Domain.Models.BlendShapeSnapshot>
+    public ctor(string rendererPath, string name, float value)
+    public method bool Equals(Hidano.FacialControl.Domain.Models.BlendShapeSnapshot other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public property float Value { get; }
+    public property string Name { get; }
+    public property string RendererPath { get; }
+    public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.BlendShapeSnapshot left, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot right)
+    public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.BlendShapeSnapshot left, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot right)
+public readonly struct Hidano.FacialControl.Domain.Models.CacheConfiguration
+    public const int DefaultAnimationClipLruSize = 16
+    public ctor(int animationClipLruSize = 16)
+    public property int AnimationClipLruSize { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.CurveKeyFrame
+    public ctor(float time, float value, float inTangent, float outTangent, float inWeight = 0f, float outWeight = 0f, int weightedMode = 0)
+    public property float InTangent { get; }
+    public property float InWeight { get; }
+    public property float OutTangent { get; }
+    public property float OutWeight { get; }
+    public property float Time { get; }
+    public property float Value { get; }
+    public property int WeightedMode { get; }
+public sealed class Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot
+    public ctor(System.Collections.Generic.IReadOnlyList<string> blendShapeNames, System.Collections.Generic.IReadOnlyList<float> baseValues, System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.LayerConfigSnapshot> layers, System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.ExpressionConfigSnapshot> expressions, System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.GazeChannelConfigSnapshot> gazeChannels)
+    public property System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.ExpressionConfigSnapshot> Expressions { get; }
+    public property System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.GazeChannelConfigSnapshot> GazeChannels { get; }
+    public property System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.LayerConfigSnapshot> Layers { get; }
+    public property System.Collections.Generic.IReadOnlyList<float> BaseValues { get; }
+    public property System.Collections.Generic.IReadOnlyList<string> BlendShapeNames { get; }
+public enum Hidano.FacialControl.Domain.Models.ExclusionMode
+    Blend = 1
+    LastWins = 0
+public readonly struct Hidano.FacialControl.Domain.Models.Expression
+    public const float DefaultTransitionDuration = 0.06666667f
+    public ctor(string id, string name, string layer, Hidano.FacialControl.Domain.Models.LayerOverrideMask overrideMask, string snapshotId, Hidano.FacialControl.Domain.Models.PhonemeOverride[] phonemeOverrides = null, string[] suppressedExpressionIds = null, Hidano.FacialControl.Domain.Models.OverlayOverride[] overlayOverrides = null)
+    public ctor(string id, string name, string layer, float transitionDuration = 0.06666667f, Hidano.FacialControl.Domain.Models.TransitionCurve transitionCurve = default, Hidano.FacialControl.Domain.Models.BlendShapeMapping[] blendShapeValues = null, Hidano.FacialControl.Domain.Models.PhonemeOverride[] phonemeOverrides = null, Hidano.FacialControl.Domain.Models.LayerOverrideMask overrideMask = Hidano.FacialControl.Domain.Models.LayerOverrideMask.None, string[] suppressedExpressionIds = null, Hidano.FacialControl.Domain.Models.OverlayOverride[] overlayOverrides = null)
+    public method bool Suppresses(string expressionId)
+    public method bool TryGetOverlayOverride(string overlayExpressionId, out string expressionId)
+    public method bool TryGetPhonemeOverride(string phoneme, out string expressionId)
+    public override method string ToString()
+    public property Hidano.FacialControl.Domain.Models.LayerOverrideMask OverrideMask { get; }
+    public property Hidano.FacialControl.Domain.Models.TransitionCurve TransitionCurve { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.BlendShapeMapping> BlendShapeValues { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.OverlayOverride> OverlayOverrides { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.PhonemeOverride> PhonemeOverrides { get; }
+    public property System.ReadOnlyMemory<string> SuppressedExpressionIds { get; }
+    public property float TransitionDuration { get; }
+    public property string Id { get; }
+    public property string Layer { get; }
+    public property string Name { get; }
+    public property string SnapshotId { get; }
+public sealed class Hidano.FacialControl.Domain.Models.ExpressionConfigSnapshot
+    public ctor(string id, string layer, Hidano.FacialControl.Domain.Models.LayerOverrideMask overrideMask, System.Collections.Generic.IReadOnlyList<string> suppressedExpressionIds)
+    public property Hidano.FacialControl.Domain.Models.LayerOverrideMask OverrideMask { get; }
+    public property System.Collections.Generic.IReadOnlyList<string> SuppressedExpressionIds { get; }
+    public property string Id { get; }
+    public property string Layer { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.ExpressionSnapshot : System.IEquatable<Hidano.FacialControl.Domain.Models.ExpressionSnapshot>
+    public ctor(string id, float transitionDuration, Hidano.FacialControl.Domain.Models.TransitionCurvePreset transitionCurvePreset, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot[] blendShapes, string[] rendererPaths)
+    public method bool Equals(Hidano.FacialControl.Domain.Models.ExpressionSnapshot other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public property Hidano.FacialControl.Domain.Models.TransitionCurvePreset TransitionCurvePreset { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.BlendShapeSnapshot> BlendShapes { get; }
+    public property System.ReadOnlyMemory<string> RendererPaths { get; }
+    public property float TransitionDuration { get; }
+    public property string Id { get; }
+    public static method Hidano.FacialControl.Domain.Models.ExpressionSnapshot CreateDefault(string id)
+    public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.ExpressionSnapshot left, Hidano.FacialControl.Domain.Models.ExpressionSnapshot right)
+    public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.ExpressionSnapshot left, Hidano.FacialControl.Domain.Models.ExpressionSnapshot right)
+public readonly struct Hidano.FacialControl.Domain.Models.FacialProfile
+    public ctor(string schemaVersion, Hidano.FacialControl.Domain.Models.LayerDefinition[] layers = null, Hidano.FacialControl.Domain.Models.Expression[] expressions = null, string[] rendererPaths = null, Hidano.FacialControl.Domain.Models.InputSourceDeclaration[][] layerInputSources = null, Hidano.FacialControl.Domain.Models.BlendShapeSnapshot[] baseExpression = null)
+    public method Hidano.FacialControl.Domain.Models.Expression? FindExpressionById(string id)
+    public method Hidano.FacialControl.Domain.Models.LayerDefinition? FindLayerByName(string name)
+    public method System.Collections.Generic.List<Hidano.FacialControl.Domain.Models.InvalidLayerReference> ValidateLayerReferences()
+    public method System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.Expression> GetExpressionsByLayer(string layer)
+    public method string GetEffectiveLayer(Hidano.FacialControl.Domain.Models.Expression expression)
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.BlendShapeSnapshot> BaseExpression { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.Expression> Expressions { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.InputSourceDeclaration[]> LayerInputSources { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.LayerDefinition> Layers { get; }
+    public property System.ReadOnlyMemory<string> RendererPaths { get; }
+    public property string SchemaVersion { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.GazeBiasConfigSnapshot
+    public ctor(string expressionId, float amount)
+    public property float Amount { get; }
+    public property string ExpressionId { get; }
+public sealed class Hidano.FacialControl.Domain.Models.GazeChannelConfigSnapshot
+    public ctor(string channelId, float lookUpAngle, float lookDownAngle, float outerYawAngle, float innerYawAngle, System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.GazeBiasConfigSnapshot> biases)
+    public property System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.GazeBiasConfigSnapshot> Biases { get; }
+    public property float InnerYawAngle { get; }
+    public property float LookDownAngle { get; }
+    public property float LookUpAngle { get; }
+    public property float OuterYawAngle { get; }
+    public property string ChannelId { get; }
+public enum Hidano.FacialControl.Domain.Models.GazeSide
+    Left = 1
+    Right = 2
+    Shared = 0
+public readonly struct Hidano.FacialControl.Domain.Models.GazeSnapshot : System.IEquatable<Hidano.FacialControl.Domain.Models.GazeSnapshot>
+    public ctor(string channelId, float x, float y)
+    public method bool Equals(Hidano.FacialControl.Domain.Models.GazeSnapshot other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public property string ExpressionId { get; }
+    public readonly field float X
+    public readonly field float Y
+    public readonly field string ChannelId
+    public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.GazeSnapshot left, Hidano.FacialControl.Domain.Models.GazeSnapshot right)
+    public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.GazeSnapshot left, Hidano.FacialControl.Domain.Models.GazeSnapshot right)
+public static class Hidano.FacialControl.Domain.Models.GazeSourceIdConvention
+    public const string DefaultChannelId = "gaze"
+    public static method bool IsValidChannelId(string channelId)
+    public static method bool TryParse(string sourceId, out string slug, out string channelId, out Hidano.FacialControl.Domain.Models.GazeSide side)
+    public static method string Compose(string slug, string channelId, Hidano.FacialControl.Domain.Models.GazeSide side)
+    public static method string ComposeSub(string channelId, Hidano.FacialControl.Domain.Models.GazeSide side)
+public readonly struct Hidano.FacialControl.Domain.Models.InputBinding : System.IEquatable<Hidano.FacialControl.Domain.Models.InputBinding>
+    public ctor(string actionName, string expressionId)
+    public ctor(string actionName, string expressionId, Hidano.FacialControl.Domain.Models.TriggerMode triggerMode)
+    public method bool Equals(Hidano.FacialControl.Domain.Models.InputBinding other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public property Hidano.FacialControl.Domain.Models.TriggerMode TriggerMode { get; }
+    public property string ActionName { get; }
+    public property string ExpressionId { get; }
+    public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.InputBinding left, Hidano.FacialControl.Domain.Models.InputBinding right)
+    public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.InputBinding left, Hidano.FacialControl.Domain.Models.InputBinding right)
+public readonly struct Hidano.FacialControl.Domain.Models.InputSourceDeclaration
+    public ctor(string id, string optionsJson)
+    public property string Id { get; }
+    public property string OptionsJson { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.InputSourceId : System.IEquatable<Hidano.FacialControl.Domain.Models.InputSourceId>
+    public method bool Equals(Hidano.FacialControl.Domain.Models.InputSourceId other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public override method string ToString()
+    public property bool IsThirdPartyExtension { get; }
+    public property string Value { get; }
+    public static method Hidano.FacialControl.Domain.Models.InputSourceId Parse(string input)
+    public static method bool TryParse(string input, out Hidano.FacialControl.Domain.Models.InputSourceId id)
+    public static operator bool op_Equality(Hidano.FacialControl.Domain.Models.InputSourceId left, Hidano.FacialControl.Domain.Models.InputSourceId right)
+    public static operator bool op_Inequality(Hidano.FacialControl.Domain.Models.InputSourceId left, Hidano.FacialControl.Domain.Models.InputSourceId right)
+public enum Hidano.FacialControl.Domain.Models.InputSourceType
+    ExpressionTrigger = 0
+    ValueProvider = 1
+public readonly struct Hidano.FacialControl.Domain.Models.InvalidLayerReference
+    public ctor(string expressionId, string referencedLayer)
+    public property string ExpressionId { get; }
+    public property string ReferencedLayer { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.LayerConfigSnapshot
+    public ctor(string name, int priority, Hidano.FacialControl.Domain.Models.ExclusionMode exclusionMode)
+    public property Hidano.FacialControl.Domain.Models.ExclusionMode ExclusionMode { get; }
+    public property int Priority { get; }
+    public property string Name { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.LayerDefinition
+    public ctor(string name, int priority, Hidano.FacialControl.Domain.Models.ExclusionMode exclusionMode)
+    public property Hidano.FacialControl.Domain.Models.ExclusionMode ExclusionMode { get; }
+    public property int Priority { get; }
+    public property string Name { get; }
+public enum Hidano.FacialControl.Domain.Models.LayerOverrideMask
+    Bit0 = 1
+    Bit1 = 2
+    Bit10 = 1024
+    Bit11 = 2048
+    Bit12 = 4096
+    Bit13 = 8192
+    Bit14 = 16384
+    Bit15 = 32768
+    Bit16 = 65536
+    Bit17 = 131072
+    Bit18 = 262144
+    Bit19 = 524288
+    Bit2 = 4
+    Bit20 = 1048576
+    Bit21 = 2097152
+    Bit22 = 4194304
+    Bit23 = 8388608
+    Bit24 = 16777216
+    Bit25 = 33554432
+    Bit26 = 67108864
+    Bit27 = 134217728
+    Bit28 = 268435456
+    Bit29 = 536870912
+    Bit3 = 8
+    Bit30 = 1073741824
+    Bit31 = -2147483648
+    Bit4 = 16
+    Bit5 = 32
+    Bit6 = 64
+    Bit7 = 128
+    Bit8 = 256
+    Bit9 = 512
+    None = 0
+public readonly struct Hidano.FacialControl.Domain.Models.LayerWeightEntry
+    public ctor(string layerName, float weight)
+    public property float Weight { get; }
+    public property string LayerName { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.OscConfiguration
+    public const int DefaultReceivePort = 9001
+    public const int DefaultSendPort = 9000
+    public const string DefaultPreset = "vrchat"
+    public ctor(int sendPort = 9000, int receivePort = 9001, string preset = "vrchat", Hidano.FacialControl.Domain.Models.OscMapping[] mapping = null)
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.OscMapping> Mapping { get; }
+    public property int ReceivePort { get; }
+    public property int SendPort { get; }
+    public property string Preset { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.OscMapping
+    public ctor(string oscAddress, string blendShapeName, string layer)
+    public property string BlendShapeName { get; }
+    public property string Layer { get; }
+    public property string OscAddress { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.OverlayOverride : System.IEquatable<Hidano.FacialControl.Domain.Models.OverlayOverride>
+    public ctor(string overlayExpressionId, string expressionId)
+    public method bool Equals(Hidano.FacialControl.Domain.Models.OverlayOverride other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public override method string ToString()
+    public property string ExpressionId { get; }
+    public property string OverlayExpressionId { get; }
+public readonly struct Hidano.FacialControl.Domain.Models.PhonemeOverride : System.IEquatable<Hidano.FacialControl.Domain.Models.PhonemeOverride>
+    public ctor(string phoneme, string expressionId)
+    public method bool Equals(Hidano.FacialControl.Domain.Models.PhonemeOverride other)
+    public override method bool Equals(object obj)
+    public override method int GetHashCode()
+    public override method string ToString()
+    public property string ExpressionId { get; }
+    public property string Phoneme { get; }
+    public static method bool PhonemeEquals(string a, string b)
+public readonly struct Hidano.FacialControl.Domain.Models.TransitionCurve
+    public ctor(Hidano.FacialControl.Domain.Models.TransitionCurveType type, Hidano.FacialControl.Domain.Models.CurveKeyFrame[] keys = null)
+    public property Hidano.FacialControl.Domain.Models.TransitionCurveType Type { get; }
+    public property System.ReadOnlyMemory<Hidano.FacialControl.Domain.Models.CurveKeyFrame> Keys { get; }
+    public static property Hidano.FacialControl.Domain.Models.TransitionCurve Linear { get; }
+public enum Hidano.FacialControl.Domain.Models.TransitionCurvePreset
+    EaseIn = 1
+    EaseInOut = 3
+    EaseOut = 2
+    Linear = 0
+public enum Hidano.FacialControl.Domain.Models.TransitionCurveType
+    Custom = 4
+    EaseIn = 1
+    EaseInOut = 3
+    EaseOut = 2
+    Linear = 0
+public enum Hidano.FacialControl.Domain.Models.TriggerMode
+    Hold = 0
+    Toggle = 1
+public static class Hidano.FacialControl.Domain.Services.ExclusionResolver
+    public static method void ClearOutput(System.Span<float> output)
+    public static method void ClearOutput(float[] output)
+    public static method void ResolveBlend(System.ReadOnlySpan<float> values, float weight, System.Span<float> output)
+    public static method void ResolveBlend(float[] values, float weight, float[] output)
+    public static method void ResolveLastWins(System.ReadOnlySpan<float> fromValues, System.ReadOnlySpan<float> toValues, float weight, System.Span<float> output)
+    public static method void ResolveLastWins(float[] fromValues, float[] toValues, float weight, float[] output)
+    public static method void TakeSnapshot(System.ReadOnlySpan<float> currentValues, System.Span<float> snapshot)
+    public static method void TakeSnapshot(float[] currentValues, float[] snapshot)
+public sealed class Hidano.FacialControl.Domain.Services.ExpressionSuppressionState
+    public ctor(Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot snapshot)
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile)
+    public method float GetFactor(string expressionId)
+    public method void Recompute(Hidano.FacialControl.Domain.Services.IExpressionWeightReader weightReader)
+    public method void SetFactorForTesting(string expressionId, float factor)
+    public property bool HasAny { get; }
+    public property bool HasSuppressors { get; }
+public abstract class Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase : Hidano.FacialControl.Domain.Interfaces.IActiveExpressionIdSource, Hidano.FacialControl.Domain.Interfaces.IExpressionSuppressible, Hidano.FacialControl.Domain.Interfaces.IExpressionWeightSource, Hidano.FacialControl.Domain.Interfaces.IInputSource
+    protected ctor(Hidano.FacialControl.Domain.Models.InputSourceId id, int blendShapeCount, int maxStackDepth, Hidano.FacialControl.Domain.Models.ExclusionMode exclusionMode, System.Collections.Generic.IReadOnlyList<string> blendShapeNames, Hidano.FacialControl.Domain.Models.FacialProfile profile)
+    protected property Hidano.FacialControl.Domain.Models.ExclusionMode ExclusionMode { get; }
+    protected property System.ReadOnlySpan<float> CurrentValues { get; }
+    protected property int MaxStackDepth { get; }
+    protected virtual method void OnStackDepthExceeded()
+    public const int DefaultMaxStackDepth = 16
+    public method System.Collections.Generic.IReadOnlyList<string> GetActiveExpressionIds(string layerName)
+    public method bool TryGetExpressionWeight(string expressionId, out float weight)
+    public method bool TryWriteValues(System.Span<float> output)
+    public method void ResetToExpressionStack(System.Collections.Generic.IReadOnlyList<string> expressionIds)
+    public method void SetExpressionSuppression(Hidano.FacialControl.Domain.Services.ExpressionSuppressionState suppression)
+    public method void Tick(float deltaTime)
+    public method void TriggerOff(string expressionId)
+    public method void TriggerOn(string expressionId)
+    public property Hidano.FacialControl.Domain.Models.InputSourceType Type { get; }
+    public property System.Collections.Generic.IReadOnlyList<string> ActiveExpressionIds { get; }
+    public property int BlendShapeCount { get; }
+    public property string Id { get; }
+    public static method Hidano.FacialControl.Domain.Interfaces.IInputSource AcquireLayerStack(Hidano.FacialControl.Domain.Interfaces.IInputSource source, string layerName, Hidano.FacialControl.Domain.Models.ExclusionMode exclusionMode)
+    public static method bool ReleaseLayerStack(Hidano.FacialControl.Domain.Interfaces.IInputSource layerSource)
+    public virtual property System.Collections.BitArray ContributeMask { get; }
+public sealed class Hidano.FacialControl.Domain.Services.FacialOutputBus : Hidano.FacialControl.Domain.Adapters.IFacialOutputBus
+    public ctor()
+    public method void Publish(System.ReadOnlySpan<float> postBlendValues, System.ReadOnlySpan<Hidano.FacialControl.Domain.Models.GazeSnapshot> gazeSnapshots)
+    public method void Subscribe(Hidano.FacialControl.Domain.Adapters.IFacialOutputObserver observer)
+    public method void Unsubscribe(Hidano.FacialControl.Domain.Adapters.IFacialOutputObserver observer)
+    public property bool HasObservers { get; }
+public interface Hidano.FacialControl.Domain.Services.IExpressionWeightReader
+    public method float ReadExpressionWeight(string expressionId)
+public static class Hidano.FacialControl.Domain.Services.LayerBlender
+    public static method void Blend(Hidano.FacialControl.Domain.Services.LayerBlender.LayerInput[] layers, float[] output)
+    public static method void Blend(System.ReadOnlySpan<Hidano.FacialControl.Domain.Services.LayerBlender.LayerInput> layers, System.Span<float> output)
+public readonly struct Hidano.FacialControl.Domain.Services.LayerBlender.LayerInput
+    public ctor(int priority, float weight, float[] blendShapeValues)
+    public ctor(int priority, float weight, float[] blendShapeValues, System.Collections.BitArray contributeMask)
+    public ctor(int priority, float weight, float[] blendShapeValues, System.Collections.BitArray contributeMask, float[] blendCoverage)
+    public property System.Collections.BitArray ContributeMask { get; }
+    public property System.ReadOnlyMemory<float> BlendCoverage { get; }
+    public property System.ReadOnlyMemory<float> BlendShapeValues { get; }
+    public property float Weight { get; }
+    public property int Priority { get; }
+public sealed class Hidano.FacialControl.Domain.Services.LayerInputSourceAggregator
+    public ctor(Hidano.FacialControl.Domain.Services.LayerInputSourceRegistry registry, int blendShapeCount)
+    public method void Aggregate(float deltaTime, System.ReadOnlySpan<int> priorities, System.ReadOnlySpan<float> layerWeights, System.Span<Hidano.FacialControl.Domain.Services.LayerBlender.LayerInput> outputPerLayer)
+    public method void Aggregate(float deltaTime, System.Span<Hidano.FacialControl.Domain.Services.LayerBlender.LayerInput> outputPerLayer)
+    public method void AggregateAndBlend(float deltaTime, System.ReadOnlySpan<int> priorities, System.ReadOnlySpan<float> layerWeights, System.Span<float> finalOutput)
+    public method void SetSourceOutputCapture(Hidano.FacialControl.Domain.Services.SourceOutputFrame frame, Hidano.FacialControl.Domain.Services.ExpressionSuppressionState suppression)
+    public method void SetSourceValueObserver(Hidano.FacialControl.Domain.Adapters.ILayerSourceValueObserver observer)
+    public method void SetSourcesTickedCallback(System.Action callback)
+    public property int LayerCount { get; }
+public sealed class Hidano.FacialControl.Domain.Services.LayerInputSourceRegistry : System.IDisposable
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, int blendShapeCount, System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, int, Hidano.FacialControl.Domain.Interfaces.IInputSource>> bindings)
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, int blendShapeCount, System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, int, Hidano.FacialControl.Domain.Interfaces.IInputSource>> bindings, System.Collections.Generic.IReadOnlyList<string> bindingSlotIds)
+    public ctor(Hidano.FacialControl.Domain.Models.FacialProfile profile, int blendShapeCount, System.Collections.Generic.IReadOnlyList<System.ValueTuple<int, int, Hidano.FacialControl.Domain.Interfaces.IInputSource>> bindings, System.Collections.Generic.IReadOnlyList<string> bindingSlotIds, int reservedSlotsPerLayer)
+    public method Hidano.FacialControl.Domain.Interfaces.IInputSource GetSource(int layerIdx, int sourceIdx)
+    public method System.Memory<float> GetScratchBuffer(int layerIdx, int sourceIdx)
+    public method bool TryAddSource(int layerIdx, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method bool TryAddSource(int layerIdx, Hidano.FacialControl.Domain.Interfaces.IInputSource source, string slotId)
+    public method bool TryRemoveSource(int layerIdx, Hidano.FacialControl.Domain.Models.InputSourceId id)
+    public method bool TryReplaceSource(int layerIdx, int sourceIdx, Hidano.FacialControl.Domain.Interfaces.IInputSource source)
+    public method int FindSourceIndex(int layerIdx, string slotId)
+    public method int GetSourceCountForLayer(int layerIdx)
+    public method string GetSlotId(int layerIdx, int sourceIdx)
+    public method void Dispose()
+    public property int BlendShapeCount { get; }
+    public property int LayerCount { get; }
+    public property int MaxSourcesPerLayer { get; }
+    public property int ReservedSlotsPerLayer { get; }
+public sealed class Hidano.FacialControl.Domain.Services.SourceOutputFrame
+    public ctor(int layerCount, int slotsPerLayer, int blendShapeCount, System.Collections.Generic.IReadOnlyList<string> expressionIds)
+    public method Hidano.FacialControl.Domain.Models.InputSourceType GetSlotType(int layerIdx, int slotIdx)
+    public method System.ReadOnlySpan<bool> GetSlotContributeMask(int layerIdx, int slotIdx)
+    public method System.ReadOnlySpan<float> GetSlotCoverage(int layerIdx, int slotIdx)
+    public method System.ReadOnlySpan<float> GetSlotValues(int layerIdx, int slotIdx)
+    public method bool GetLayerParticipates(int layerIdx)
+    public method bool IsGazeLeftEye(int index)
+    public method bool IsGazePresent(int index)
+    public method bool IsGazeValid(int index)
+    public method bool IsSlotPresent(int layerIdx, int slotIdx)
+    public method bool IsSlotValid(int layerIdx, int slotIdx)
+    public method bool SlotHasExpressionWeights(int layerIdx, int slotIdx)
+    public method bool SlotProvidesCoverage(int layerIdx, int slotIdx)
+    public method bool TryGetSlotExpressionWeight(int layerIdx, int slotIdx, int expressionHandle, out float weight)
+    public method bool TryGetSlotSuppressedExpressionWeight(int layerIdx, int slotIdx, int expressionHandle, out float weight)
+    public method bool TryGetStateSourceExpressionWeight(int index, int expressionHandle, out float weight)
+    public method float GetGazeX(int index)
+    public method float GetGazeY(int index)
+    public method float GetLayerWeight(int layerIdx)
+    public method int FindExpressionHandle(string expressionId)
+    public method int GetSlotActiveExpressionCount(int layerIdx, int slotIdx)
+    public method int GetSlotActiveExpressionHandle(int layerIdx, int slotIdx, int index)
+    public method int GetStateSourceActiveExpressionCount(int index)
+    public method int GetStateSourceActiveExpressionHandle(int index, int activeIndex)
+    public method int GetSystem1ActivatedHandle(int index)
+    public method string GetExpressionId(int handle)
+    public method string GetGazeChannelId(int index)
+    public method string GetSlotId(int layerIdx, int slotIdx)
+    public method void BeginFrame(float deltaTime)
+    public method void BeginRestoredFrame(long frameIndex, float deltaTime)
+    public method void CaptureGaze(int index, bool isValid, float x, float y)
+    public method void CaptureSlot(int layerIdx, int slotIdx, string slotId, Hidano.FacialControl.Domain.Interfaces.IInputSource source, bool isValid, System.ReadOnlySpan<float> values, Hidano.FacialControl.Domain.Services.ExpressionSuppressionState suppression)
+    public method void CaptureStateSource(int index, Hidano.FacialControl.Domain.Interfaces.IActiveExpressionIdSource activeSource, Hidano.FacialControl.Domain.Interfaces.IExpressionWeightSource weightSource)
+    public method void CaptureSystem1Activated(System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Models.Expression> activated)
+    public method void CopyFrom(Hidano.FacialControl.Domain.Services.SourceOutputFrame source)
+    public method void EnsureSlotsPerLayer(int slotsPerLayer)
+    public method void EnsureStateSourceCapacity(int count)
+    public method void LerpFrom(Hidano.FacialControl.Domain.Services.SourceOutputFrame from, Hidano.FacialControl.Domain.Services.SourceOutputFrame to, float t)
+    public method void Relayout(int layerCount, int slotsPerLayer, int blendShapeCount, System.Collections.Generic.IReadOnlyList<string> expressionIds)
+    public method void RestoreSlot(int layerIdx, int slotIdx, string slotId, Hidano.FacialControl.Domain.Models.InputSourceType type, bool isValid, System.ReadOnlySpan<float> values, System.ReadOnlySpan<bool> contributeMask, bool providesCoverage, System.ReadOnlySpan<float> coverage)
+    public method void RestoreSlotActiveExpressions(int layerIdx, int slotIdx, System.ReadOnlySpan<int> handles)
+    public method void RestoreSlotExpressionWeights(int layerIdx, int slotIdx, bool hasWeights, System.ReadOnlySpan<bool> handled, System.ReadOnlySpan<float> weights, System.ReadOnlySpan<float> suppressedWeights)
+    public method void RestoreStateSource(int index, System.ReadOnlySpan<bool> handled, System.ReadOnlySpan<float> weights, System.ReadOnlySpan<int> activeHandles)
+    public method void RestoreSystem1Activated(System.ReadOnlySpan<int> handles)
+    public method void SetGazeLayout(System.Collections.Generic.IReadOnlyList<string> channelIds, System.Collections.Generic.IReadOnlyList<bool> isLeftEye)
+    public method void SetLayerState(int layerIdx, float weight, bool participates)
+    public method void SetStateSourceCount(int count)
+    public property float DeltaTime { get; }
+    public property int BlendShapeCount { get; }
+    public property int ExpressionCount { get; }
+    public property int GazeCount { get; }
+    public property int LayerCount { get; }
+    public property int LayoutVersion { get; }
+    public property int SlotsPerLayer { get; }
+    public property int StateSourceCapacity { get; }
+    public property int StateSourceCount { get; }
+    public property int System1ActivatedCount { get; }
+    public property long FrameIndex { get; }
+public sealed class Hidano.FacialControl.Domain.Services.SourceOutputReplayPipeline : Hidano.FacialControl.Domain.Interfaces.IExpressionWeightSource, Hidano.FacialControl.Domain.Services.IExpressionWeightReader
+    public ctor(Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot snapshot, System.Collections.Generic.IReadOnlyList<string> currentBlendShapeNames, System.Collections.Generic.IReadOnlyList<float> currentBaseValues)
+    public method bool TryGetExpressionWeight(string expressionId, out float weight)
+    public method void Apply(Hidano.FacialControl.Domain.Services.SourceOutputFrame frame)
+    public property Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot Snapshot { get; }
+    public property Hidano.FacialControl.Domain.Services.SourceOutputFrame CurrentFrame { get; }
+    public property System.ReadOnlySpan<float> Output { get; }
+public sealed class Hidano.FacialControl.Domain.Services.SuppressionStateSourceSet
+    public ctor()
+    public method bool AccumulateWeight(string expressionId, bool found, ref float weight)
+    public method bool Remove(Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method void Add(Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method void Clear()
+    public method void Tick(float deltaTime, Hidano.FacialControl.Domain.Services.LayerInputSourceRegistry registry)
+    public property Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase this[int index] { get; }
+    public property int Count { get; }
+    public static method bool AccumulateRecordedWeight(Hidano.FacialControl.Domain.Services.SourceOutputFrame frame, int expressionHandle, bool found, ref float weight)
+public readonly struct Hidano.FacialControl.Domain.Services.TargetLayerInputAssignment
+    public ctor(int layerIndex, string inputSourceId)
+    public property int LayerIndex { get; }
+    public property string InputSourceId { get; }
+public static class Hidano.FacialControl.Domain.Services.TargetLayerInputSourceResolver
+    public static method Hidano.FacialControl.Domain.Models.InputSourceDeclaration[][] Resolve(Hidano.FacialControl.Domain.Models.FacialProfile profile, System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Adapters.AdapterBindingBase> bindings, System.Collections.Generic.List<string> warnings)
+    public static method System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Services.TargetLayerInputAssignment> ResolveConfigured(System.Collections.Generic.IReadOnlyList<string> layerNames, System.Collections.Generic.IEnumerable<string> declaredInputSourceIds, System.Collections.Generic.IReadOnlyList<Hidano.FacialControl.Domain.Adapters.AdapterBindingBase> bindings, System.Collections.Generic.List<string> warnings)
+public static class Hidano.FacialControl.Domain.Services.TransitionCalculator
+    public static method float ComputeBlendWeight(in Hidano.FacialControl.Domain.Models.TransitionCurve curve, float elapsedTime, float duration)
+    public static method float ComputeProgress(float elapsedTime, float duration)
+    public static method float Evaluate(in Hidano.FacialControl.Domain.Models.TransitionCurve curve, float t)
+public abstract class Hidano.FacialControl.Domain.Services.ValueProviderInputSourceBase : Hidano.FacialControl.Domain.Interfaces.IInputSource
+    protected ctor(Hidano.FacialControl.Domain.Models.InputSourceId id, int blendShapeCount)
+    public abstract method bool TryWriteValues(System.Span<float> output)
+    public property Hidano.FacialControl.Domain.Models.InputSourceType Type { get; }
+    public property int BlendShapeCount { get; }
+    public property string Id { get; }
+    public virtual method void Tick(float deltaTime)
+    public virtual property System.Collections.BitArray ContributeMask { get; }

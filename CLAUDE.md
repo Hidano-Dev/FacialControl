@@ -39,6 +39,10 @@ FacialControl は、3D キャラクターの表情をリアルタイムに制御
 
 ### テスト実行
 ```bash
+# Unity なしの検査（.NET 8 SDK と python3。push の前に回す。CI でも dotnet-and-structure ジョブがすべての push / PR で実行）
+dotnet test dotnet/                  # Domain / Application の Small テストと公開 API の一覧
+python3 scripts/check_structure.py   # ファイルの大きさ・消した型の復活
+
 # テストサイズ静的チェック（Unity 不要。サイズ未宣言・Small の禁止 API・Small asmdef の参照を検査）
 pwsh ./scripts/check-test-sizes.ps1
 
@@ -239,7 +243,7 @@ Tests/
 | 最適化 | プレリリースは通常C#。インターフェース設計でJobs/Burst差し替え可能 |
 
 ### CI/CD
-- GitHub Actions + Linux セルフホストランナー（ラベル `linux-unity`、オンプレ Ubuntu 機、Unity 6000.3.19f1 + Xvfb。2026-10-02 HID-72 で移行、`docs/testing.md`「CI での回し方」）。push / PR ごとに Small・Medium・uLipSync・パッケージバリデーション・テストサイズ静的チェックが自動実行される
+- GitHub Actions + Linux セルフホストランナー（ラベル `linux-unity`、オンプレ Ubuntu 機、Unity 6000.3.19f1 + Xvfb。2026-10-02 HID-72 で移行、`docs/testing.md`「CI での回し方」）。push / PR ごとに Small・Medium・uLipSync・パッケージバリデーション・テストサイズ静的チェックが自動実行される。Unity なしの検査（`dotnet test dotnet/` と `scripts/check_structure.py`）は GitHub のランナー（`ubuntu-latest`）の `dotnet-and-structure` ジョブで走る
 - PR のテスト根拠は CI の結果で示す。CI は Linux で動くため、Windows ローカルでは出ない Linux 固有の赤（パス区切り・ソケット既定値・無効文字集合など）が出ることがある。失敗の内訳はジョブログの「失敗したテスト:」か artifact `*-test-results` の結果 XML で読む
 - Windows 固有の挙動は CI で検証されないので、必要ならローカルの batchmode 結果を PR 本文に併記する
 - TDD 厳守（Red-Green-Refactor）。カバレッジ数値目標は設定しない

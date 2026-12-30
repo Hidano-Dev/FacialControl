@@ -44,7 +44,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
 
             Assert.That(key, Is.EqualTo(ExpressionThumbnailCacheKey.Compute(null, null, ExpressionSnapshot.CreateDefault("y"), 0)),
                 "snapshot の Id はキーに含めない（Expression 名を変えただけでは再生成しない）。");
-            Assert.That(key, Is.EqualTo("5b2a969b42d238a4"));
+            Assert.That(key, Is.EqualTo("b2df72c185b9fad7"));
         }
 
         [Test]
@@ -84,15 +84,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
         }
 
         [Test]
-        public void Compute_BoneRotationChanged_ReturnsDifferentKey()
-        {
-            var a = ExpressionThumbnailCacheKey.Compute(ModelId, ClipId, CreateSnapshotWithBone(10f), Resolution);
-            var b = ExpressionThumbnailCacheKey.Compute(ModelId, ClipId, CreateSnapshotWithBone(12f), Resolution);
-
-            Assert.That(a, Is.Not.EqualTo(b));
-        }
-
-        [Test]
         public void Compute_StringBoundaryShifted_ReturnsDifferentKey()
         {
             // ("ab","c") と ("a","bc") を連結すると同じ文字列になるが、別のキーになること。
@@ -118,19 +109,7 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Thumbnails
                 0.1f,
                 TransitionCurvePreset.Linear,
                 new[] { new BlendShapeSnapshot("Body", "smile", smile), new BlendShapeSnapshot("Body", "blink", 1f) },
-                new BoneSnapshot[0],
                 new[] { "Body" });
-        }
-
-        private static ExpressionSnapshot CreateSnapshotWithBone(float eulerX)
-        {
-            return new ExpressionSnapshot(
-                "expr",
-                0.1f,
-                TransitionCurvePreset.Linear,
-                new BlendShapeSnapshot[0],
-                new[] { new BoneSnapshot("Armature/Head/Jaw", 0f, 0f, 0f, eulerX, 0f, 0f, 1f, 1f, 1f) },
-                new string[0]);
         }
     }
 }

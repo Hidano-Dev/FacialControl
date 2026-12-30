@@ -217,17 +217,17 @@ namespace Hidano.FacialControl.Adapters.OSC
                 return;
             }
 
-            // 稼働中の再呼び出しで自分自身の bind を「使用中」と誤検知し、
-            // ポートが移動してしまうのを防ぐ。
+            // 稼働中の再呼び出しで自分自身の bind を「使用中」と誤検知し、ポートが移動してしまうのを防ぐ。
             if (IsRunning)
             {
                 return;
             }
 
-            if (!OscPortResolver.IsPortAvailable(_port))
+            // このアプリ内の別の受信が同じポートを開いていれば、ソケットを共有して全員が受ける（HID-420）。
+            if (!OscUdpPortHub.IsPortOpen(_port) && !OscPortResolver.IsPortAvailable(_port))
             {
                 Debug.LogWarning(
-                    $"[FacialControl] OSC 受信ポート {_port} は使用中です。他のアプリや同じポートを設定した別の受信が" +
+                    $"[FacialControl] OSC 受信ポート {_port} は使用中です。他のアプリが" +
                     $"占有している間は受信できません。占有しているものを止めるか、送信側と受信側のポートを別の番号に変えてください。");
             }
 

@@ -58,6 +58,39 @@ namespace Hidano.FacialControl.Rec.Domain.Services
         /// </remarks>
         public const double MaxDurationSeconds = 48d * 60 * 60;
 
+        /// <summary>
+        /// 書き出し（Timeline / AnimationClip）できる録画の長さ（開始オフセット + 全フレームの dt の和。Timeline 上の長さ）の上限（6 時間。HID-414）。
+        /// </summary>
+        /// <remarks>
+        /// 収録はこの長さに達する前にテイクを閉じて次のテイクへ切り替える（<see cref="TakeRolloverMarginSeconds"/>）ので、
+        /// 上限を超える REC は新しく作られない。書き出しの入口の検査（<see cref="RequireExportableDuration"/>）は、
+        /// それより前の REC や壊れた Footer を持つ REC を書き出そうとしたときの安全弁。
+        /// 読み込み（<see cref="MaxDurationSeconds"/>）は再生のためにこれより長い REC も受け付ける。
+        /// </remarks>
+        public const double MaxTakeDurationSeconds = 6d * 60 * 60;
+
+        /// <summary>
+        /// 収録が 1 テイクを閉じる時点の、<see cref="MaxTakeDurationSeconds"/> までの余裕（1 秒）。
+        /// </summary>
+        /// <remarks>
+        /// テイクの切り替えはフレームの境界で行うので、閉じるまでにもう 1 フレーム分だけ長さが伸びる。
+        /// 1 フレームの dt（Unity の <c>Time.maximumDeltaTime</c> の既定は 1/3 秒）がこの余裕に収まる限り、閉じたテイクは書き出しの上限を超えない。
+        /// </remarks>
+        public const double TakeRolloverMarginSeconds = 1d;
+
+        /// <summary>収録がテイクを閉じる長さ（開始オフセットを含む）の最大値（<see cref="MaxTakeDurationSeconds"/> − <see cref="TakeRolloverMarginSeconds"/>）。</summary>
+        public const double MaxTakeRolloverSeconds = MaxTakeDurationSeconds - TakeRolloverMarginSeconds;
+
+        /// <summary>
+        /// 書き出しで評価する時刻の数の上限（6 時間を 60 fps で評価した数 = 1,296,000。HID-414）。
+        /// </summary>
+        /// <remarks>
+        /// 数えるのは評価するすべての時刻（等間隔のフレームと、値が跳び得る時刻とその直前の時刻）。
+        /// 評価の回数は長さ × 書き出しのフレームレートなので、長さだけでなくフレームレートを上げても増える。
+        /// 1 回の評価は全チャネルの合成なので、上限が無いと Editor が固まるか OOM になる。
+        /// </remarks>
+        public const long MaxExportSampleCount = 6L * 60 * 60 * 60;
+
         /// <summary>スロット × BlendShape、スロット × Expression、状態入力源 × Expression の配列 1 本の要素数の上限（2^24）。</summary>
         /// <remarks>
         /// 実用の構成（10 レイヤー × 8 入力源 × 2,000 BlendShape × 512 表情）は配列 1 本あたり 16 万要素なので、桁違いの余裕がある。
@@ -163,6 +196,62 @@ namespace Hidano.FacialControl.Rec.Domain.Services
             {
                 return long.MaxValue;
             }
+        }
+
+        /// <summary>
+        /// 書き出す長さ <paramref name="durationSeconds"/>（秒）が <see cref="MaxTakeDurationSeconds"/> 以下でなければ（非有限を含む）
+        /// <see cref="RecExportLimitException"/>（HID-414）。確保・評価の前に呼ぶ。
+        /// </summary>
+        /// <param name="what">何の長さか（エラーの文言。例: "The REC"）。</param>
+        public static void RequireExportableDuration(double durationSeconds, string what)
+        {
+            if (double.IsNaN(durationSeconds) || durationSeconds > MaxTakeDurationSeconds)
+            {
+                throw new RecExportLimitException(
+                    $"{what} is {FormatSeconds(durationSeconds)} long, which exceeds the export limit of "
+                    + $"{FormatSeconds(MaxTakeDurationSeconds)} ({MaxTakeDurationSeconds} seconds). Export a shorter recording.");
+            }
+        }
+
+        /// <summary>
+        /// 長さ <paramref name="durationSeconds"/> を <paramref name="frameRate"/> で評価する時刻の数（0 秒も含めた
+        /// <c>ceil(長さ × フレームレート) + 1</c>）が <see cref="MaxExportSampleCount"/> 以下でなければ <see cref="RecExportLimitException"/>（HID-414）。
+        /// 長さの検査（<see cref="RequireExportableDuration"/>）も行う。
+        /// </summary>
+        public static void RequireExportableSampleCount(double durationSeconds, double frameRate)
+        {
+            RequireExportableDuration(durationSeconds, "The range to export");
+            double samples = Math.Ceiling(Math.Max(0d, durationSeconds) * frameRate) + 1d;
+            if (double.IsNaN(frameRate) || frameRate <= 0d || double.IsNaN(samples))
+            {
+                samples = double.PositiveInfinity;
+            }
+
+            RequireExportableSampleCount(samples, durationSeconds, frameRate);
+        }
+
+        /// <summary>
+        /// 評価する時刻の数 <paramref name="samples"/> が <see cref="MaxExportSampleCount"/> を超えれば <see cref="RecExportLimitException"/>（HID-414）。
+        /// 値が跳び得る時刻を足した後の数を確かめるのに使う。
+        /// </summary>
+        public static void RequireExportableSampleCount(double samples, double durationSeconds, double frameRate)
+        {
+            if (!(samples <= MaxExportSampleCount))
+            {
+                throw new RecExportLimitException(
+                    $"Exporting {FormatSeconds(durationSeconds)} at {frameRate} fps would evaluate {samples} samples, "
+                    + $"which exceeds the limit of {MaxExportSampleCount}. Lower the frame rate or export a shorter range.");
+            }
+        }
+
+        private static string FormatSeconds(double seconds)
+        {
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0d || seconds > TimeSpan.MaxValue.TotalSeconds)
+            {
+                return seconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " s";
+            }
+
+            return TimeSpan.FromSeconds(seconds).ToString(@"d\.hh\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>長さ（秒）が有限・0 以上・<see cref="MaxDurationSeconds"/> 以下か。</summary>

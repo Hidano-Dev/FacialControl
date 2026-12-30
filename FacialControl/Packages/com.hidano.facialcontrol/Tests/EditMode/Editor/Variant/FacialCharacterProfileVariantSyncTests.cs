@@ -91,20 +91,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Editor.Variant
             Assert.That(EditorUtility.IsDirty(variant), Is.False);
         }
 
-        [Test]
-        public void TryResolveEditTarget_Variant_ReturnsBaseWithNotice()
-        {
-            var baseProfile = CreateBaseAsset();
-            var variant = FacialCharacterProfileVariantMenu.CreateVariant(baseProfile, null);
-
-            bool ok = FacialCharacterProfileVariantEditing.TryResolveEditTarget(variant, out var target, out var notice, out var error);
-
-            Assert.That(ok, Is.True);
-            Assert.That(target, Is.SameAs(baseProfile));
-            Assert.That(notice, Is.Not.Empty);
-            Assert.That(error, Is.Null);
-        }
-
         private static void DeleteStreamingAssetsExport(string profileName)
         {
             string exportDir = Path.Combine(

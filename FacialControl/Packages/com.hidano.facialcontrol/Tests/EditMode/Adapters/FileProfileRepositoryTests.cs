@@ -37,16 +37,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters
                     throw new FormatException("シリアライズエラー");
                 return LastSerializedResult;
             }
-
-            public FacialControlConfig ParseConfig(string json)
-            {
-                return new FacialControlConfig("1.0");
-            }
-
-            public string SerializeConfig(FacialControlConfig config)
-            {
-                return "{}";
-            }
         }
 
         // --- ヘルパー ---
@@ -356,16 +346,6 @@ namespace Hidano.FacialControl.Tests.EditMode.Adapters
             }
 
             public string SerializeProfile(FacialProfile profile)
-            {
-                return "{}";
-            }
-
-            public FacialControlConfig ParseConfig(string json)
-            {
-                return new FacialControlConfig("1.0");
-            }
-
-            public string SerializeConfig(FacialControlConfig config)
             {
                 return "{}";
             }

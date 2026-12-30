@@ -68,7 +68,7 @@ namespace Hidano.FacialControl.Domain.Interfaces
         /// index 軸は mesh BlendShape index 空間であり、Aggregator 側の blendShapeCount と同一の軸である。
         /// mapping index や source 固有 index など入力源固有の index 空間を持つ実装は、構築時などに
         /// mesh index へ変換し、この mask を mesh-index 空間で立てる責務を持つ。
-        /// 既存実装（AnalogBlendShapeInputSource, OscInputSource, ValueProviderInputSourceBase,
+        /// 既存実装（AnalogExpressionInputSource, OscInputSource, ValueProviderInputSourceBase,
         /// ExpressionTriggerInputSourceBase など）はこの契約に従う。
         /// UnityEngine 型を含めず、実行中に新規確保しない。
         /// <see cref="TryWriteValues"/> が false を返す場合でも、構造上の contribute 集合として返す。
