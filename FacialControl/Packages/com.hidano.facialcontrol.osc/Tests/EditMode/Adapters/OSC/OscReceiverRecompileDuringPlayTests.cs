@@ -11,7 +11,6 @@ using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Testing;
 using NUnit.Framework;
 using UnityEditor;
-using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
@@ -100,7 +99,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
                 EditorApplication.LockReloadAssemblies();
             }
 
-            if (Application.isPlaying)
+            if (UnityEngine.Application.isPlaying)
             {
                 yield return new ExitPlayMode();
             }
@@ -297,7 +296,7 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
                 }
             }
 
-            string consoleLogPath = Application.consoleLogPath;
+            string consoleLogPath = UnityEngine.Application.consoleLogPath;
             return !string.IsNullOrEmpty(consoleLogPath) && File.Exists(consoleLogPath) ? consoleLogPath : null;
         }
 
@@ -453,13 +452,12 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
         /// <remarks>
         /// テストランナーは実行中のリロードを止めている（<c>LockReloadAssemblies</c>）ので、
         /// テストフレームワークの <c>WaitForDomainReload</c> と同じく、待つ間だけ止めを外し、
-        /// 読み込み直しの要求が片付くまで待つ。片付いたのに続いていれば、リロードは起きなかった。
+        /// 一定時間待つ。待ち終えても続いていれば、リロードは起きなかった。
         /// </remarks>
         private sealed class ReloadScriptsDuringPlay : IEditModeTestYieldInstruction
         {
-            // 要求の印が立つ前・消えた直後にリロードが始まる場合に備え、印が無くてもこの間は待つ。
-            private const double MinimumWaitSeconds = 15.0;
-            private const double ReloadWaitSeconds = 120.0;
+            // リロードが起きればこの列挙ごと捨てられる。この間に起きなければ、効かなかったとみなす。
+            private const double ReloadWaitSeconds = 60.0;
 
             public bool ExpectDomainReload => true;
 
@@ -472,11 +470,8 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
                 try
                 {
                     EditorUtility.RequestScriptReload();
-                    double start = EditorApplication.timeSinceStartup;
-                    while (EditorApplication.timeSinceStartup < start + ReloadWaitSeconds
-                           && (EditorApplication.timeSinceStartup < start + MinimumWaitSeconds
-                               || InternalEditorUtility.IsScriptReloadRequested()
-                               || EditorApplication.isCompiling))
+                    double deadline = EditorApplication.timeSinceStartup + ReloadWaitSeconds;
+                    while (EditorApplication.timeSinceStartup < deadline)
                     {
                         yield return null;
                     }
@@ -493,9 +488,8 @@ namespace Hidano.FacialControl.Osc.Tests.EditMode.Adapters.OSC
 
                 throw new AssertionException(
                     "Play 中のドメインリロードが起きなかった（EditorUtility.RequestScriptReload が効かない）。"
-                    + " isPlaying=" + Application.isPlaying
+                    + " isPlaying=" + UnityEngine.Application.isPlaying
                     + " isCompiling=" + EditorApplication.isCompiling
-                    + " reloadRequested=" + InternalEditorUtility.IsScriptReloadRequested()
                     + " scriptCompilationFailed=" + EditorUtility.scriptCompilationFailed);
             }
         }
