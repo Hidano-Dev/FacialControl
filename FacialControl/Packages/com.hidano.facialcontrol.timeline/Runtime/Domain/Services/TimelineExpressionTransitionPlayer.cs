@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using Hidano.FacialControl.Domain.Interfaces;
 using Hidano.FacialControl.Domain.Models;
 using Hidano.FacialControl.Domain.Services;
 using Hidano.FacialControl.Timeline.Domain.Models;
@@ -18,7 +19,7 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
     /// <para>シーク（<see cref="JumpTo"/>）は、先頭から記録時刻ちょうどの位相で計算し直す（前のフレームが無いので、Bake と同じ位相）。</para>
     /// <para>毎フレームの <see cref="Advance"/> / <see cref="TryWriteValues"/> はヒープ確保しない。メインスレッド専用。</para>
     /// </remarks>
-    public sealed class TimelineExpressionTransitionPlayer
+    public sealed class TimelineExpressionTransitionPlayer : IExpressionWeightSource
     {
         private readonly TimelineStateEvent[] _events;
         private readonly TransitionSource _source;
@@ -129,6 +130,12 @@ namespace Hidano.FacialControl.Timeline.Domain.Services
         /// </summary>
         /// <remarks>内部のバッファを返す（毎フレーム確保しない）。次の <see cref="Advance"/> / <see cref="JumpTo"/> で変わり得る。</remarks>
         public BitArray ContributeMask => _source.ActiveContributeMask;
+
+        /// <summary>表情の今の適用度（値と同じ遷移の進み具合。抑止リストの抑止元に使う。HID-546）。</summary>
+        public bool TryGetExpressionWeight(string expressionId, out float weight)
+        {
+            return _source.TryGetExpressionWeight(expressionId, out weight);
+        }
 
         /// <summary>現在の値を書く。表情が無く遷移も終わっていれば false（レイヤーに寄与しない）。</summary>
         public bool TryWriteValues(Span<float> output)

@@ -37,7 +37,7 @@ FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/InputSources/An
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/Json/SystemTextJsonParser.cs 1048
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/Playable/FacialController.cs 2003
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Adapters/ScriptableObject/Serializable/FacialCharacterProfileConverter.cs 747
-FacialControl/Packages/com.hidano.facialcontrol/Runtime/Application/UseCases/LayerUseCase.cs 1560
+FacialControl/Packages/com.hidano.facialcontrol/Runtime/Application/UseCases/LayerUseCase.cs 1558
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Domain/Services/ExpressionTriggerInputSourceBase.cs 1304
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Domain/Services/SourceOutputFrame.cs 1139
 FacialControl/Packages/com.hidano.facialcontrol/Runtime/Domain/Services/SourceOutputReplayPipeline.cs 557

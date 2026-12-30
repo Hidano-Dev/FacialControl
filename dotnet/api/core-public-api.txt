@@ -618,6 +618,16 @@ public sealed class Hidano.FacialControl.Domain.Services.SourceOutputReplayPipel
     public property Hidano.FacialControl.Domain.Models.DownstreamConfigSnapshot Snapshot { get; }
     public property Hidano.FacialControl.Domain.Services.SourceOutputFrame CurrentFrame { get; }
     public property System.ReadOnlySpan<float> Output { get; }
+public sealed class Hidano.FacialControl.Domain.Services.SuppressionStateSourceSet
+    public ctor()
+    public method bool AccumulateWeight(string expressionId, bool found, ref float weight)
+    public method bool Remove(Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method void Add(Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase source)
+    public method void Clear()
+    public method void Tick(float deltaTime, Hidano.FacialControl.Domain.Services.LayerInputSourceRegistry registry)
+    public property Hidano.FacialControl.Domain.Services.ExpressionTriggerInputSourceBase this[int index] { get; }
+    public property int Count { get; }
+    public static method bool AccumulateRecordedWeight(Hidano.FacialControl.Domain.Services.SourceOutputFrame frame, int expressionHandle, bool found, ref float weight)
 public readonly struct Hidano.FacialControl.Domain.Services.TargetLayerInputAssignment
     public ctor(int layerIndex, string inputSourceId)
     public property int LayerIndex { get; }

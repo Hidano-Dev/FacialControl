@@ -234,6 +234,7 @@ namespace Hidano.FacialControl.Timeline.Adapters.Session
                 }
 
                 TriggerOffAll(connection.StateSink);
+                connection.StateSink.SetExpressionWeightSource(null);
                 connection.ValueSink.Invalidate();
             }
 
